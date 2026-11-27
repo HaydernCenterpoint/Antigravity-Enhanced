@@ -15,6 +15,7 @@
   "scripts": {
     "app": "node cli/desktop-app.mjs",
     "desktop": "node cli/desktop-app.mjs",
+    "build:desktop": "node cli/desktop-app.mjs --build-only --force",
     "studio": "node cli/studio.mjs",
     "daemon": "node sidecars/daemon/main.mjs",
     "inject": "node cli/inject.mjs",

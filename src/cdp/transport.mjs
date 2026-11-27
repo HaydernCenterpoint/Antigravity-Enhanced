@@ -31,7 +31,16 @@ export function isEligibleTarget(target) {
     return false;
   }
 
-  if (/^(?:untitled|launchpad)$/i.test(title) || /\/launchpad(?:\.html)?(?:[?#]|$)/i.test(lowUrl)) {
+  if (
+    /^(?:untitled|launchpad)$/i.test(title) ||
+    /\bconfig studio\b/i.test(title) ||
+    /\/launchpad(?:\.html)?(?:[?#]|$)/i.test(lowUrl)
+  ) {
+    return false;
+  }
+
+  // Never self-inject Antigravity's overlay runtime into Atelier's own Config Studio page
+  if (/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):19420(?:\/|\?|$)/i.test(lowUrl)) {
     return false;
   }
 

@@ -86,6 +86,20 @@ test('isEligibleTarget filters Antigravity windows accurately', () => {
     title: 'Plugin',
     webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/3',
   }), false);
+
+  assert.equal(isEligibleTarget({
+    type: 'page',
+    url: 'http://127.0.0.1:19420/?desktop=1',
+    title: 'Antigravity Enhanced — Config Studio',
+    webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/4',
+  }), false);
+
+  assert.equal(isEligibleTarget({
+    type: 'page',
+    url: 'http://localhost:19420/',
+    title: 'Antigravity',
+    webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/5',
+  }), false);
 });
 
 test('AtelierInjector default lean bundle excludes unused WebGL2 renderer and caches SHA-256 digest', () => {

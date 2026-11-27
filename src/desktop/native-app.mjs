@@ -16,6 +16,7 @@ export const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 export const STUDIO_APP_NAME = 'Antigravity Enhanced Studio';
 export const STUDIO_BINARY_NAME = 'AntigravityEnhancedStudio.exe';
+export const DIST_BINARY_NAME = 'Antigravity Enhanced.exe';
 export const STUDIO_WINDOW_TITLE = 'Antigravity Enhanced — Config Studio';
 export const DESKTOP_USER_AGENT_TOKEN = 'AntigravityEnhancedDesktop/1.0';
 export const SINGLE_INSTANCE_MUTEX = 'Local\\AntigravityEnhancedStudioSingleInstance';
@@ -37,6 +38,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -265,6 +267,21 @@ namespace AntigravityEnhancedStudio {
       [MarshalAs(UnmanagedType.Interface)] ICoreWebView2AcceleratorKeyPressedEventArgs args);
   }
 
+  [ComImport, ComVisible(true), InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("0f99a40c-e962-4207-9e92-e3d542eff849")]
+  public interface ICoreWebView2WebMessageReceivedEventArgs {
+    [PreserveSig] int get_Source([MarshalAs(UnmanagedType.LPWStr)] out string source);
+    [PreserveSig] int get_WebMessageAsJson([MarshalAs(UnmanagedType.LPWStr)] out string webMessageAsJson);
+    [PreserveSig] int TryGetWebMessageAsString([MarshalAs(UnmanagedType.LPWStr)] out string webMessageAsString);
+  }
+
+  [ComImport, ComVisible(true), InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("57213f19-00e6-49fa-8e07-898ea01ecbd2")]
+  public interface ICoreWebView2WebMessageReceivedEventHandler {
+    [PreserveSig]
+    int Invoke(
+      [MarshalAs(UnmanagedType.Interface)] ICoreWebView2 sender,
+      [MarshalAs(UnmanagedType.Interface)] ICoreWebView2WebMessageReceivedEventArgs args);
+  }
+
   [ComImport, ComVisible(true), InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("76eceacb-0462-4d94-ac83-423a6793775e")]
   public interface ICoreWebView2 {
     [PreserveSig] int get_Settings([MarshalAs(UnmanagedType.Interface)] out ICoreWebView2Settings settings);
@@ -298,7 +315,7 @@ namespace AntigravityEnhancedStudio {
     [PreserveSig] int Reload();
     [PreserveSig] int PostWebMessageAsJson([MarshalAs(UnmanagedType.LPWStr)] string webMessageAsJson);
     [PreserveSig] int PostWebMessageAsString([MarshalAs(UnmanagedType.LPWStr)] string webMessageAsString);
-    [PreserveSig] int add_WebMessageReceived(IntPtr eventHandler, out long token);
+    [PreserveSig] int add_WebMessageReceived([MarshalAs(UnmanagedType.Interface)] ICoreWebView2WebMessageReceivedEventHandler eventHandler, out long token);
     [PreserveSig] int remove_WebMessageReceived(long token);
     [PreserveSig] int CallDevToolsProtocolMethod([MarshalAs(UnmanagedType.LPWStr)] string methodName, [MarshalAs(UnmanagedType.LPWStr)] string parametersAsJson, IntPtr handler);
     [PreserveSig] int get_BrowserProcessId(out uint value);
@@ -315,7 +332,10 @@ namespace AntigravityEnhancedStudio {
   internal static class NativeWin32 {
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    public const int DWMWA_BORDER_COLOR = 34;
     public const int DWMWA_CAPTION_COLOR = 35;
+    public const int DWMWCP_ROUND = 2;
     public const int SW_RESTORE = 9;
     public const int SW_SHOW = 5;
     public const uint LOAD_WITH_ALTERED_SEARCH_PATH = 0x00000008;
@@ -401,16 +421,24 @@ namespace AntigravityEnhancedStudio {
     public static extern bool SetProcessDpiAwarenessContext(IntPtr dpiContext);
 
     public static void ApplyDarkTitlebar(IntPtr hwnd) {
+      ApplyTitlebarTheme(hwnd, true);
+    }
+
+    public static void ApplyTitlebarTheme(IntPtr hwnd, bool isDark) {
       if (hwnd == IntPtr.Zero) return;
       try {
-        int dark = 1;
+        int dark = isDark ? 1 : 0;
         int hr = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
         if (hr != 0) {
           DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, ref dark, sizeof(int));
         }
-        // Seamless #0b0d12 caption bar color on Windows 11 22000+ (COLORREF = 0x00BBGGRR)
-        int captionColor = 0x00120D0B;
+        // Material 3 Dark (#171B23) vs Light (#EFF3FC) seamless Windows 11 caption & border (COLORREF = 0x00BBGGRR)
+        int captionColor = isDark ? 0x00231B17 : 0x00FCF3EF;
         DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
+        int cornerPref = DWMWCP_ROUND;
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
+        int borderColor = isDark ? 0x0044342E : 0x00E0D2C8;
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
       } catch {
         // Non-fatal on older Windows builds
       }
@@ -538,8 +566,8 @@ namespace AntigravityEnhancedStudio {
       SelfTestExitCode = 1;
 
       Text = opts.Title;
-      BackColor = Color.FromArgb(11, 13, 18);
-      ForeColor = Color.FromArgb(227, 227, 227);
+      BackColor = Color.FromArgb(17, 19, 24);
+      ForeColor = Color.FromArgb(230, 233, 242);
       MinimumSize = new Size(900, 620);
       KeyPreview = true;
 
@@ -904,19 +932,19 @@ namespace AntigravityEnhancedStudio {
       }
       _controller = controller;
 
-      // Apply #0b0d12 dark WebView2 background immediately so zero white flash occurs
+      // Apply #111318 Material 3 dark surface WebView2 background immediately so zero white flash occurs
       try {
         ICoreWebView2Controller2 ctrl2 = controller as ICoreWebView2Controller2;
         if (ctrl2 != null) {
           COREWEBVIEW2_COLOR bg;
           bg.A = 255;
-          bg.R = 11;
-          bg.G = 13;
-          bg.B = 18;
+          bg.R = 17;
+          bg.G = 19;
+          bg.B = 24;
           int bgHr = ctrl2.put_DefaultBackgroundColor(bg);
           COREWEBVIEW2_COLOR readBack;
           if (bgHr == 0 && ctrl2.get_DefaultBackgroundColor(out readBack) == 0) {
-            _darkBgVerified = (readBack.R == 11 && readBack.G == 13 && readBack.B == 18);
+            _darkBgVerified = (readBack.R == 17 && readBack.G == 19 && readBack.B == 24);
           }
         }
       } catch {
@@ -940,8 +968,8 @@ namespace AntigravityEnhancedStudio {
           settings.put_AreDefaultScriptDialogsEnabled(1);
           settings.put_IsStatusBarEnabled(0);
           settings.put_AreDevToolsEnabled(1);
-          settings.put_AreDefaultContextMenusEnabled(1);
-          settings.put_IsZoomControlEnabled(1);
+          settings.put_AreDefaultContextMenusEnabled(0);
+          settings.put_IsZoomControlEnabled(0);
           ICoreWebView2Settings2 settings2 = settings as ICoreWebView2Settings2;
           if (settings2 != null) {
             string currentUa;
@@ -977,6 +1005,10 @@ namespace AntigravityEnhancedStudio {
         AccelKeyHandler accelHandler = new AccelKeyHandler(this);
         _comHandlers.Add(accelHandler);
         _controller.add_AcceleratorKeyPressed(accelHandler, out token);
+
+        WebMessageHandler msgHandler = new WebMessageHandler(this);
+        _comHandlers.Add(msgHandler);
+        _webview.add_WebMessageReceived(msgHandler, out token);
       } catch {
         // Non-fatal
       }
@@ -1034,6 +1066,26 @@ namespace AntigravityEnhancedStudio {
         // Ignore
       }
       FinishSelfTest(ok != 0, ok != 0 ? "ok" : ("WebErrorStatus=" + errStatus));
+    }
+
+    internal void OnWebMessageReceived(ICoreWebView2WebMessageReceivedEventArgs args) {
+      if (args == null) return;
+      try {
+        string raw = null;
+        if (args.TryGetWebMessageAsString(out raw) != 0 || string.IsNullOrEmpty(raw)) {
+          args.get_WebMessageAsJson(out raw);
+        }
+        if (string.IsNullOrEmpty(raw)) return;
+        if (raw.IndexOf("studio-theme", StringComparison.OrdinalIgnoreCase) >= 0) {
+          bool isLight = raw.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0;
+          BeginInvoke(new Action(delegate {
+            BackColor = isLight ? Color.FromArgb(247, 249, 255) : Color.FromArgb(17, 19, 24);
+            NativeWin32.ApplyTitlebarTheme(Handle, !isLight);
+          }));
+        }
+      } catch {
+        // Non-fatal
+      }
     }
 
     internal void OnAcceleratorKeyPressed(ICoreWebView2AcceleratorKeyPressedEventArgs args) {
@@ -1172,9 +1224,106 @@ namespace AntigravityEnhancedStudio {
         return 0;
       }
     }
+
+    [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
+    public sealed class WebMessageHandler : ICoreWebView2WebMessageReceivedEventHandler {
+      private readonly StudioForm _owner;
+      internal WebMessageHandler(StudioForm owner) { _owner = owner; }
+      public int Invoke(ICoreWebView2 sender, ICoreWebView2WebMessageReceivedEventArgs args) {
+        _owner.OnWebMessageReceived(args);
+        return 0;
+      }
+    }
   }
 
   internal static class Program {
+    private static string FindRepoRoot() {
+      try {
+        string dir = AppDomain.CurrentDomain.BaseDirectory;
+        for (int i = 0; i < 6 && !string.IsNullOrEmpty(dir); i++) {
+          if (File.Exists(Path.Combine(dir, "cli", "studio.mjs"))) {
+            return dir;
+          }
+          DirectoryInfo parent = Directory.GetParent(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+          dir = parent != null ? parent.FullName : null;
+        }
+      } catch {
+        // Non-fatal
+      }
+      return "";
+    }
+
+    private static string FindNodeExe() {
+      try {
+        string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (string part in pathEnv.Split(';')) {
+          string p = (part ?? "").Trim().Trim('"');
+          if (string.IsNullOrEmpty(p)) continue;
+          string candidate = Path.Combine(p, "node.exe");
+          if (File.Exists(candidate)) return candidate;
+        }
+      } catch { }
+      string[] fallbacks = new string[] {
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "nodejs", "node.exe")
+      };
+      foreach (string f in fallbacks) {
+        if (!string.IsNullOrEmpty(f) && File.Exists(f)) return f;
+      }
+      return "node.exe";
+    }
+
+    private static bool CheckStudioHealthy(Uri baseUri) {
+      try {
+        string healthUrl = string.Format(CultureInfo.InvariantCulture, "http://127.0.0.1:{0}/api/health", baseUri.Port);
+        HttpWebRequest req = (HttpWebRequest)WebRequest.Create(healthUrl);
+        req.Method = "GET";
+        req.Timeout = 280;
+        req.ReadWriteTimeout = 280;
+        req.Proxy = null;
+        using (HttpWebResponse res = (HttpWebResponse)req.GetResponse()) {
+          return ((int)res.StatusCode >= 200 && (int)res.StatusCode < 300);
+        }
+      } catch {
+        return false;
+      }
+    }
+
+    private static void EnsureStudioBackendRunning(StudioOptions opts) {
+      Uri baseUri;
+      if (!Uri.TryCreate(opts.Url, UriKind.Absolute, out baseUri)) {
+        baseUri = new Uri("http://127.0.0.1:19420/?desktop=1");
+      }
+      string repoRoot = FindRepoRoot();
+      if (!string.IsNullOrEmpty(repoRoot)) {
+        string dataDir = Path.Combine(repoRoot, ".atelier-data");
+        if (string.IsNullOrEmpty(opts.UserDataDir)) opts.UserDataDir = Path.Combine(dataDir, "webview2-profile");
+        if (string.IsNullOrEmpty(opts.StatePath)) opts.StatePath = Path.Combine(dataDir, "desktop-window.json");
+        if (string.IsNullOrEmpty(opts.PidPath)) opts.PidPath = Path.Combine(dataDir, "desktop-app.pid");
+        if (string.IsNullOrEmpty(opts.IconPath)) opts.IconPath = Path.Combine(dataDir, "bin", "antigravity-studio.ico");
+      }
+      if (CheckStudioHealthy(baseUri)) return;
+      if (string.IsNullOrEmpty(repoRoot)) return;
+      string studioScript = Path.Combine(repoRoot, "cli", "studio.mjs");
+      if (!File.Exists(studioScript)) return;
+      try {
+        ProcessStartInfo psi = new ProcessStartInfo();
+        psi.FileName = FindNodeExe();
+        psi.Arguments = string.Format(CultureInfo.InvariantCulture, "\\"{0}\\" --port {1}", studioScript, baseUri.Port);
+        psi.WorkingDirectory = repoRoot;
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.WindowStyle = ProcessWindowStyle.Hidden;
+        Process.Start(psi);
+      } catch {
+        return;
+      }
+      DateTime deadline = DateTime.UtcNow.AddMilliseconds(5000);
+      while (DateTime.UtcNow < deadline) {
+        Thread.Sleep(120);
+        if (CheckStudioHealthy(baseUri)) break;
+      }
+    }
     private static string GetArg(string[] args, string key, string fallback) {
       for (int i = 0; i < args.Length; i++) {
         if (string.Equals(args[i], key, StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) {
@@ -1278,6 +1427,7 @@ namespace AntigravityEnhancedStudio {
             FocusExistingInstance(opts.Title, focusMsg);
             return 0;
           }
+          EnsureStudioBackendRunning(opts);
           Application.EnableVisualStyles();
           Application.SetCompatibleTextRenderingDefault(false);
           using (StudioForm form = new StudioForm(opts, focusMsg)) {
@@ -1776,10 +1926,26 @@ export function buildNativeStudioBinary(options = {}) {
   }
 
   fs.writeFileSync(paths.sourceHashPath, `${NATIVE_HOST_SOURCE_HASH}\n`, 'utf8');
+
+  let distBinaryPath = null;
+  const shouldPublishDist = options.publishDist === true || (options.publishDist !== false && !options.dataDir);
+  if (shouldPublishDist) {
+    try {
+      const distDir = path.join(REPO_ROOT, 'dist');
+      fs.mkdirSync(distDir, { recursive: true });
+      const targetDist = path.join(distDir, DIST_BINARY_NAME);
+      fs.copyFileSync(paths.binaryPath, targetDist);
+      distBinaryPath = targetDist;
+    } catch {
+      // Non-fatal if dist/Antigravity Enhanced.exe is currently open & locked
+    }
+  }
+
   return {
     built: true,
     cached: false,
     binaryPath: paths.binaryPath,
+    distBinaryPath,
     iconPath: iconInfo.iconPath,
     hash: NATIVE_HOST_SOURCE_HASH,
     sizeBytes: stat.size,
@@ -1991,12 +2157,14 @@ foreach ($lnkPath in @($inputObj.targets)) {
 [PSCustomObject]@{ ok = $true; shortcuts = @($created) } | ConvertTo-Json -Depth 4 -Compress
 `;
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const distExe = path.join(repoRoot, 'dist', DIST_BINARY_NAME);
+  const directExe = fs.existsSync(distExe) ? distExe : fs.existsSync(paths.binaryPath) ? paths.binaryPath : '';
   const payload = {
     targets,
-    targetPath: wscriptPath,
-    arguments: `//B //NoLogo "${vbsPath}"`,
+    targetPath: directExe || wscriptPath,
+    arguments: directExe ? '' : `//B //NoLogo "${vbsPath}"`,
     workingDirectory: repoRoot,
-    iconLocation: `${iconInfo.iconPath},0`,
+    iconLocation: directExe ? `${directExe},0` : `${iconInfo.iconPath},0`,
     description: 'Antigravity Enhanced — Config Studio',
   };
 

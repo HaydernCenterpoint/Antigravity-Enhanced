@@ -1285,3 +1285,41 @@ test('Eco mode default, hidden-document GPU pause, strict video VRAM teardown, f
 
   win.__AG_ATELIER__.destroy();
 });
+
+test('built-in browser pane preserves frosted chrome, single-layer omnibox, disjoint path(evenodd) cutout, and Studio self-injection guard', () => {
+  const cfg = validateConfig(DEFAULT_CONFIG);
+  const css = compileThemeCss(cfg, '');
+
+  // Single-layer omnibox URL input: never override Tailwind .text-transparent or .bg-transparent
+  assert.equal(css.includes(':not(.text-transparent)'), true);
+  assert.equal(css.includes('input[type="text"]:not(.bg-transparent)'), true);
+  assert.equal(css.includes('input[type="search"]:not(.bg-transparent)'), true);
+
+  // Seamless frosted dark glass on both Side Panel tab strip & Browser navigation bar when browser hole is active
+  assert.equal(css.includes(':not([data-testid="builtin-browser-pane"])'), true);
+  assert.equal(css.includes(':not([data-side-panel-strip="true"]):not([data-ag-atelier-side-strip="1"])'), true);
+  assert.equal(css.includes('[data-testid="builtin-browser-pane"] > :not([data-has-browser-hole="true"]):not([data-browser-hole="true"])'), true);
+
+  // Body stays transparent under browser hole so WebContentsView shows cleanly without black bleed
+  assert.equal(/body:is\(\[data-has-browser-hole="true"\],\s*\[data-has-drawer-browser-hole="true"\]\)\{\s*background-color:\s*transparent !important/.test(css), true);
+
+  // Compiled CSS stays comfortably under the 64 KiB Chromium boot cache limit
+  assert.equal(Buffer.byteLength(css, 'utf8') < 64000, true);
+
+  // Disjoint path(evenodd, ...) cutout eliminates the 1px Skia polygon bridge seam
+  assert.equal(RUNTIME_SRC.includes('`path(evenodd,'), true);
+  assert.equal(RUNTIME_SRC.includes('`polygon(evenodd,'), false);
+  assert.equal(RUNTIME_SRC.includes('[data-side-panel-body="true"] .browser-hole-ancestor'), true);
+
+  // Self-injection guard: in-app-runtime bails out immediately when evaluated inside Config Studio
+  const studioCtx = {
+    document: {
+      title: 'Antigravity Enhanced — Config Studio',
+      getElementById: (id) => (id === 'atelier-app' ? { id: 'atelier-app' } : null),
+    },
+    window: null,
+  };
+  studioCtx.window = studioCtx;
+  vm.runInNewContext(RUNTIME_SRC, studioCtx);
+  assert.equal(studioCtx.__AG_ATELIER__, undefined);
+});

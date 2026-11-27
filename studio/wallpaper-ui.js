@@ -91,6 +91,8 @@ export function renderWallpaperTab(container, state, ctx) {
     makeToggleRow,
     makeRangeField,
     makeCustomSelect,
+    makeConnectedGroup,
+    makeCheckSvg,
     formatWallpaperKind,
     formatBytes,
     formatTemplate,
@@ -150,14 +152,25 @@ export function renderWallpaperTab(container, state, ctx) {
   }
 
   // 1. Compact Backdrop & Eco Control Strip
-  const fitSelect = makeCustomSelect({
-    value: cfg.wallpaper.fit,
-    options: [
-      { value: 'cover', label: tr.wp.fitCover },
-      { value: 'contain', label: tr.wp.fitContain },
-    ],
-    onChange: (v) => patchConfig({ wallpaper: { fit: v } }, tr.toast.saved),
-  });
+  const fitSelect =
+    typeof makeConnectedGroup === 'function'
+      ? makeConnectedGroup({
+          value: cfg.wallpaper.fit,
+          ariaLabel: tr.wp.fit,
+          options: [
+            { value: 'cover', label: tr.wp.fitCover },
+            { value: 'contain', label: tr.wp.fitContain },
+          ],
+          onChange: (v) => patchConfig({ wallpaper: { fit: v } }, tr.toast.saved),
+        })
+      : makeCustomSelect({
+          value: cfg.wallpaper.fit,
+          options: [
+            { value: 'cover', label: tr.wp.fitCover },
+            { value: 'contain', label: tr.wp.fitContain },
+          ],
+          onChange: (v) => patchConfig({ wallpaper: { fit: v } }, tr.toast.saved),
+        });
 
   container.appendChild(
     el('section', { className: 'panel panel-compact' }, [
@@ -635,39 +648,85 @@ export function renderWallpaperTab(container, state, ctx) {
     ]);
   }
 
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const searchIconSvg = document.createElementNS(SVG_NS, 'svg');
+  searchIconSvg.setAttribute('class', 'm3-search-icon');
+  searchIconSvg.setAttribute('viewBox', '0 0 24 24');
+  searchIconSvg.setAttribute('fill', 'none');
+  searchIconSvg.setAttribute('stroke', 'currentColor');
+  searchIconSvg.setAttribute('stroke-width', '1.8');
+  searchIconSvg.setAttribute('stroke-linecap', 'round');
+  searchIconSvg.setAttribute('stroke-linejoin', 'round');
+  searchIconSvg.setAttribute('aria-hidden', 'true');
+  const sc = document.createElementNS(SVG_NS, 'circle');
+  sc.setAttribute('cx', '11');
+  sc.setAttribute('cy', '11');
+  sc.setAttribute('r', '7');
+  const sl = document.createElementNS(SVG_NS, 'path');
+  sl.setAttribute('d', 'M20 20l-3.5-3.5');
+  searchIconSvg.appendChild(sc);
+  searchIconSvg.appendChild(sl);
+
   const searchInput = el('input', {
     type: 'text',
-    className: 'input',
+    className: 'm3-search-input',
     value: state.weSearch,
     placeholder: tr.wp.searchPlaceholder,
   });
+  const searchClearBtn = el('button', {
+    type: 'button',
+    className: `m3-search-clear${state.weSearch ? ' visible' : ''}`,
+    'aria-label': 'Clear search',
+    textContent: '×',
+    onClick: () => {
+      state.weSearch = '';
+      searchInput.value = '';
+      searchClearBtn.classList.remove('visible');
+      renderFilteredGallery(galleryWrap);
+      searchInput.focus();
+    },
+  });
   searchInput.addEventListener('input', () => {
     state.weSearch = searchInput.value;
+    searchClearBtn.classList.toggle('visible', Boolean(searchInput.value));
     renderFilteredGallery(galleryWrap);
   });
+  const searchBar = el('div', { className: 'm3-search-bar' }, [searchIconSvg, searchInput, searchClearBtn]);
 
   const filterKeys = ['all', 'video', 'web', 'scene', 'installed'];
   const filterSeg = el(
     'div',
     { className: 'filter-seg', role: 'group' },
-    filterKeys.map((fk) =>
-      el('button', {
-        type: 'button',
-        className: `seg-btn${state.weFilter === fk ? ' active' : ''}`,
-        textContent: tr.wp.filters[fk],
-        onClick: () => {
-          state.weFilter = fk;
-          refreshFilterSeg();
-          renderFilteredGallery(galleryWrap);
+    filterKeys.map((fk) => {
+      const isAct = state.weFilter === fk;
+      return el(
+        'button',
+        {
+          type: 'button',
+          className: `seg-btn${isAct ? ' active' : ''}`,
+          'aria-pressed': isAct ? 'true' : 'false',
+          onClick: () => {
+            state.weFilter = fk;
+            refreshFilterSeg();
+            renderFilteredGallery(galleryWrap);
+          },
         },
-      })
-    )
+        [
+          el('span', { className: 'seg-check', 'aria-hidden': 'true' }, [
+            typeof makeCheckSvg === 'function' ? makeCheckSvg('seg-check-icon') : '✓',
+          ]),
+          el('span', { textContent: tr.wp.filters[fk] }),
+        ]
+      );
+    })
   );
 
   function refreshFilterSeg() {
     const btns = filterSeg.querySelectorAll('button');
     btns.forEach((b, idx) => {
-      b.className = `seg-btn${state.weFilter === filterKeys[idx] ? ' active' : ''}`;
+      const isAct = state.weFilter === filterKeys[idx];
+      b.className = `seg-btn${isAct ? ' active' : ''}`;
+      b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
     });
   }
 
@@ -787,7 +846,7 @@ export function renderWallpaperTab(container, state, ctx) {
       customPathChips.length > 0 ? el('div', { className: 'path-chip-list' }, customPathChips) : null,
       lookupBox,
       el('div', { className: 'wp-toolbar' }, [
-        el('div', { className: 'wp-search-wrap' }, [searchInput]),
+        el('div', { className: 'wp-search-wrap' }, [searchBar]),
         filterSeg,
       ]),
       galleryWrap,

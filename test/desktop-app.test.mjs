@@ -350,6 +350,7 @@ test('Studio HTML, VBS launcher, and package.json uphold zero-dep and native pol
   assert.equal(pkg.devDependencies, undefined);
   assert.equal(pkg.scripts.app, 'node cli/desktop-app.mjs');
   assert.equal(pkg.scripts.desktop, 'node cli/desktop-app.mjs');
+  assert.equal(pkg.scripts['build:desktop'], 'node cli/desktop-app.mjs --build-only --force');
 
   const html = fs.readFileSync(path.join(REPO_ROOT, 'studio', 'index.html'), 'utf8');
   assert.ok(html.includes('Antigravity Enhanced'));
@@ -368,6 +369,7 @@ test('Redesigned Studio enforces Left Sidebar workstation shell, Eco/Advisor wir
   const html = fs.readFileSync(path.join(studioDir, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(studioDir, 'styles.css'), 'utf8');
   const appJs = fs.readFileSync(path.join(studioDir, 'app.js'), 'utf8');
+  const motionJs = fs.readFileSync(path.join(studioDir, 'm3-motion.js'), 'utf8');
   const wpJs = fs.readFileSync(path.join(studioDir, 'wallpaper-ui.js'), 'utf8');
   const i18nJs = fs.readFileSync(path.join(studioDir, 'i18n.js'), 'utf8');
 
@@ -377,18 +379,34 @@ test('Redesigned Studio enforces Left Sidebar workstation shell, Eco/Advisor wir
   assert.ok(html.includes('id="sidebar-nav"'));
   assert.ok(html.includes('id="sidebar-footer"'));
   assert.ok(html.includes('id="pane-header"'));
+  assert.ok(html.includes('id="rail-toggle-btn"'));
+  assert.ok(html.includes('id="studio-progress"'));
   assert.equal(html.includes('class="tab-bar"'), false);
   assert.equal(html.includes('class="topbar"'), false);
 
   assert.ok(css.includes('grid-template-columns: 236px minmax(0, 1fr)'));
   assert.ok(css.includes('@media (max-width: 820px)'));
   assert.ok(css.includes('aspect-ratio: 16 / 9'));
+  // Material 3 Expressive tokens, spring motion, switches, sliders, connected button groups, ripple, snackbar
+  assert.ok(css.includes('--md-sys-color-surface-container'));
+  assert.ok(css.includes('--md-motion-spring-fast-spatial'));
+  assert.ok(css.includes('.m3-switch-control'));
+  assert.ok(css.includes('.m3-slider-tooltip'));
+  assert.ok(css.includes('.m3-connected-group'));
+  assert.ok(css.includes('.m3-search-bar'));
+  assert.ok(css.includes('.m3-ripple-wave'));
+  assert.ok(css.includes('.nav-active-pill'));
+  assert.ok(css.includes('@media (prefers-reduced-motion: reduce)'));
+  assert.ok(motionJs.includes('initMaterialRipples'));
+  assert.ok(motionJs.includes('syncVerticalNavIndicator'));
+  assert.ok(motionJs.includes('applyDynamicAccent'));
 
   // 2. Native App pill completely removed across all Studio assets
   for (const [name, content] of [
     ['index.html', html],
     ['styles.css', css],
     ['app.js', appJs],
+    ['m3-motion.js', motionJs],
     ['wallpaper-ui.js', wpJs],
     ['i18n.js', i18nJs],
   ]) {

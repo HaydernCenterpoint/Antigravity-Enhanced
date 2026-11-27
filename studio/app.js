@@ -1,4 +1,12 @@
 import { DICT, LANGUAGES } from './i18n.js';
+import {
+  animateTabEntrance,
+  applyDynamicAccent,
+  initMaterialRipples,
+  prefersReducedMotion,
+  setMenuOpen,
+  syncVerticalNavIndicator,
+} from './m3-motion.js';
 import { renderWallpaperTab } from './wallpaper-ui.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -80,6 +88,56 @@ function makeDesktopWindowSvg(className) {
   ]);
 }
 
+function makeSunMoonIcon(isLight) {
+  if (isLight) {
+    return makeSvgIcon('studio-theme-icon', [
+      { d: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z' },
+    ]);
+  }
+  return makeSvgIcon('studio-theme-icon', [
+    { tag: 'circle', cx: '12', cy: '12', r: '4' },
+    { d: 'M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41' },
+  ]);
+}
+
+function getStudioSurfaceMode() {
+  try {
+    return localStorage.getItem('ag_studio_surface_mode') === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+function applyStudioSurfaceMode(mode) {
+  const next = mode === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.studioTheme = next;
+  try {
+    localStorage.setItem('ag_studio_surface_mode', next);
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    if (window.chrome?.webview?.postMessage) {
+      window.chrome.webview.postMessage(JSON.stringify({ type: 'studio-theme', mode: next }));
+    }
+  } catch {
+    // Browser mode without WebView2 bridge
+  }
+}
+
+applyStudioSurfaceMode(getStudioSurfaceMode());
+
+function makeCheckSvg(className = 'm3-check-svg') {
+  return makeSvgIcon(className, [{ d: 'M5 12.5l4.2 4.2L19 7' }]);
+}
+
+function makeCodeChipSvg() {
+  return makeSvgIcon('m3-chip-icon', [
+    { d: 'M8 7l-5 5 5 5' },
+    { d: 'M16 7l5 5-5 5' },
+  ]);
+}
+
 function makeChevronSvg() {
   return makeSvgIcon('m3-dropdown-chevron', [{ d: 'M6 9l6 6 6-6' }]);
 }
@@ -87,9 +145,7 @@ function makeChevronSvg() {
 function closeAllDropdowns(except = null) {
   for (const node of document.querySelectorAll('.m3-dropdown.open')) {
     if (node !== except) {
-      node.classList.remove('open');
-      const btn = node.querySelector('.m3-dropdown-trigger');
-      if (btn) btn.setAttribute('aria-expanded', 'false');
+      setMenuOpen(node, false);
     }
   }
 }
@@ -112,10 +168,9 @@ export function makeCustomSelect({ value, options, onChange }) {
       'aria-expanded': 'false',
       onClick: (ev) => {
         ev.stopPropagation();
-        const willOpen = !wrap.classList.contains('open');
+        const willOpen = !wrap.classList.contains('open') || wrap.classList.contains('is-closing');
         closeAllDropdowns(willOpen ? wrap : null);
-        wrap.classList.toggle('open', willOpen);
-        trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        setMenuOpen(wrap, willOpen);
       },
     },
     [el('span', { className: 'm3-dropdown-label', textContent: current.label }), makeChevronSvg()]
@@ -151,6 +206,34 @@ export function makeCustomSelect({ value, options, onChange }) {
   wrap.appendChild(trigger);
   wrap.appendChild(menu);
   return wrap;
+}
+
+export function makeConnectedGroup({ value, options, onChange, ariaLabel = '' }) {
+  const group = el(
+    'div',
+    { className: 'm3-connected-group', role: 'group', 'aria-label': ariaLabel || undefined },
+    options.map((opt) => {
+      const active = String(opt.value) === String(value);
+      return el(
+        'button',
+        {
+          type: 'button',
+          className: `seg-btn${active ? ' active' : ''}`,
+          'aria-pressed': active ? 'true' : 'false',
+          onClick: () => {
+            if (String(opt.value) !== String(value)) {
+              onChange(opt.value);
+            }
+          },
+        },
+        [
+          el('span', { className: 'seg-check', 'aria-hidden': 'true' }, [makeCheckSvg('seg-check-icon')]),
+          el('span', { textContent: opt.label }),
+        ]
+      );
+    })
+  );
+  return group;
 }
 
 export function formatBytes(bytes) {
@@ -208,13 +291,43 @@ const state = {
   openingDesktopApp: false,
 };
 
+const studioShell = document.getElementById('atelier-app');
+const railToggleBtn = document.getElementById('rail-toggle-btn');
 const sidebarNav = document.getElementById('sidebar-nav');
 const sidebarFooter = document.getElementById('sidebar-footer');
+const paneHeaderCopy = document.querySelector('.pane-header-copy');
 const paneTitle = document.getElementById('pane-title');
 const paneSubtitle = document.getElementById('pane-subtitle');
 const paneActions = document.getElementById('pane-actions');
+const studioProgress = document.getElementById('studio-progress');
 const tabBody = document.getElementById('tab-body');
 const toastContainer = document.getElementById('toast-container');
+
+initMaterialRipples(document);
+
+if (railToggleBtn && studioShell) {
+  railToggleBtn.addEventListener('click', () => {
+    const collapsed = studioShell.classList.toggle('rail-collapsed');
+    railToggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    requestAnimationFrame(() => syncVerticalNavIndicator(sidebarNav));
+  });
+}
+
+window.addEventListener('resize', () => syncVerticalNavIndicator(sidebarNav));
+
+function syncLinearProgress() {
+  if (!studioProgress) return;
+  const busy = Boolean(
+    state.advisorLoading ||
+      state.perfLoading ||
+      state.autostartLoading ||
+      state.autostartBusy ||
+      state.capturingId ||
+      state.optimizingId
+  );
+  studioProgress.classList.toggle('active', busy);
+  studioProgress.setAttribute('aria-hidden', busy ? 'false' : 'true');
+}
 
 let hiddenUploadInput = null;
 
@@ -259,9 +372,18 @@ function t() {
 }
 
 export function showToast(message) {
-  const node = el('div', { className: 'toast', textContent: message });
+  const node = el('div', { className: 'toast', role: 'status', textContent: message });
   toastContainer.appendChild(node);
-  setTimeout(() => node.remove(), 3200);
+  requestAnimationFrame(() => node.classList.add('is-visible'));
+  setTimeout(() => {
+    if (prefersReducedMotion()) {
+      node.remove();
+      return;
+    }
+    node.classList.remove('is-visible');
+    node.classList.add('is-leaving');
+    setTimeout(() => node.remove(), 220);
+  }, 3000);
 }
 
 export async function apiJson(url, options = {}) {
@@ -296,20 +418,29 @@ export async function patchConfig(patch, toastMsg) {
   }
 }
 
-export function applyPayload(payload) {
+export function applyPayload(payload, opts = {}) {
   const prevCss = state.payload?.customCss;
   state.payload = payload;
   if (typeof payload.customCss === 'string' && prevCss !== payload.customCss) {
     state.customCssDraft = payload.customCss;
   }
-  renderAll();
+  const activePreset = (payload.presets || []).find((p) => p.id === payload.config?.theme?.preset);
+  const dynamicSeed =
+    payload.config?.theme?.accentColor ||
+    activePreset?.tokens?.['--primary'] ||
+    (activePreset?.swatches && activePreset.swatches[2]) ||
+    '#A8C7FA';
+  applyDynamicAccent(dynamicSeed);
+  renderAll(opts);
 }
 
 function switchTab(id) {
   if (!NAV_TABS.includes(id)) return;
+  const prevIdx = NAV_TABS.indexOf(state.activeTab);
+  const nextIdx = NAV_TABS.indexOf(id);
   const changed = state.activeTab !== id;
   state.activeTab = id;
-  renderAll();
+  renderAll({ tabChanged: changed, direction: nextIdx >= prevIdx ? 1 : -1 });
   if (changed) {
     const scroller = tabBody.parentElement;
     if (scroller) scroller.scrollTop = 0;
@@ -339,15 +470,43 @@ document.addEventListener('keydown', (ev) => {
 
 function renderSidebarNav() {
   const tr = t();
+  const vaultCount = Array.isArray(state.payload?.vault) ? state.payload.vault.length : 0;
   const defs = [
-    ['theme', tr.tabs.theme, 'Alt+1'],
-    ['wallpaper', tr.tabs.wallpaper, 'Alt+2'],
-    ['css', tr.tabs.css, 'Alt+3'],
-    ['status', tr.tabs.status, 'Alt+4'],
+    ['theme', tr.tabs.theme, 'Alt+1', ''],
+    ['wallpaper', tr.tabs.wallpaper, 'Alt+2', vaultCount > 0 ? String(vaultCount) : ''],
+    ['css', tr.tabs.css, 'Alt+3', ''],
+    ['status', tr.tabs.status, 'Alt+4', ''],
   ];
 
+  // Update existing nav items in place so the sliding .nav-active-pill animates cleanly without teardown
+  const existingBtns = sidebarNav.querySelectorAll(':scope > .nav-item');
+  if (existingBtns.length === defs.length) {
+    defs.forEach(([id, label, kbd, badge], idx) => {
+      const btn = existingBtns[idx];
+      const active = state.activeTab === id;
+      btn.className = `nav-item${active ? ' active' : ''}`;
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      btn.title = `${label} (${kbd})`;
+      const lblEl = btn.querySelector('.nav-label');
+      if (lblEl) lblEl.textContent = label;
+      let badgeEl = btn.querySelector('.nav-badge');
+      if (badge) {
+        if (!badgeEl) {
+          badgeEl = el('span', { className: 'nav-badge', textContent: badge });
+          btn.insertBefore(badgeEl, btn.querySelector('.nav-kbd'));
+        } else {
+          badgeEl.textContent = badge;
+        }
+      } else if (badgeEl) {
+        badgeEl.remove();
+      }
+    });
+    requestAnimationFrame(() => syncVerticalNavIndicator(sidebarNav));
+    return;
+  }
+
   while (sidebarNav.firstChild) sidebarNav.removeChild(sidebarNav.firstChild);
-  for (const [id, label, kbd] of defs) {
+  for (const [id, label, kbd, badge] of defs) {
     const active = state.activeTab === id;
     sidebarNav.appendChild(
       el(
@@ -363,11 +522,13 @@ function renderSidebarNav() {
         [
           makeNavIcon(id),
           el('span', { className: 'nav-label', textContent: label }),
+          badge ? el('span', { className: 'nav-badge', textContent: badge }) : null,
           el('span', { className: 'nav-kbd', textContent: kbd }),
         ]
       )
     );
   }
+  requestAnimationFrame(() => syncVerticalNavIndicator(sidebarNav));
 }
 
 function renderSidebarFooter() {
@@ -448,10 +609,9 @@ function renderSidebarFooter() {
       title: `${currentLangOpt.abbr} · ${currentLangOpt.name}`,
       onClick: (ev) => {
         ev.stopPropagation();
-        const willOpen = !langPicker.classList.contains('open');
+        const willOpen = !langPicker.classList.contains('open') || langPicker.classList.contains('is-closing');
         closeAllDropdowns(willOpen ? langPicker : null);
-        langPicker.classList.toggle('open', willOpen);
-        langTrigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        setMenuOpen(langPicker, willOpen);
       },
     },
     [
@@ -568,6 +728,26 @@ function renderPaneHeader() {
 
   while (paneActions.firstChild) paneActions.removeChild(paneActions.firstChild);
 
+  const curSurface = document.documentElement.dataset.studioTheme === 'light' ? 'light' : 'dark';
+  paneActions.appendChild(
+    el(
+      'button',
+      {
+        type: 'button',
+        className: 'm3-icon-btn studio-theme-btn',
+        id: 'studio-theme-toggle',
+        'aria-label': curSurface === 'light' ? 'Switch to dark surface' : 'Switch to light surface',
+        title: curSurface === 'light' ? 'Dark Mode' : 'Light Mode',
+        onClick: () => {
+          const next = document.documentElement.dataset.studioTheme === 'light' ? 'dark' : 'light';
+          applyStudioSurfaceMode(next);
+          renderPaneHeader();
+        },
+      },
+      [makeSunMoonIcon(curSurface === 'light')]
+    )
+  );
+
   if (state.activeTab === 'theme') {
     paneActions.appendChild(
       el('button', {
@@ -638,15 +818,21 @@ function renderPaneHeader() {
 }
 
 export function makeToggleRow(label, desc, checked, onChange) {
-  const input = el('input', { type: 'checkbox', className: 'switch' });
+  const input = el('input', { type: 'checkbox', className: 'm3-switch-input' });
   input.checked = Boolean(checked);
   input.addEventListener('change', () => onChange(input.checked));
+  const control = el('span', { className: 'm3-switch-control' }, [
+    input,
+    el('span', { className: 'm3-switch-track', 'aria-hidden': 'true' }, [
+      el('span', { className: 'm3-switch-thumb' }, [makeCheckSvg('m3-switch-icon')]),
+    ]),
+  ]);
   return el('label', { className: 'field-row' }, [
     el('div', { className: 'field-col' }, [
       el('span', { className: 'field-label', textContent: label }),
       desc ? el('span', { className: 'field-hint', textContent: desc }) : null,
     ]),
-    input,
+    control,
   ]);
 }
 
@@ -657,17 +843,49 @@ export function makeRangeField(label, value, unit, min, max, step, onCommit) {
     if (step < 1) return `${num.toFixed(2)}${unit}`;
     return `${num}${unit}`;
   };
-  const valEl = el('span', { className: 'numeric-readout', textContent: fmt(value) });
-  const slider = el('input', { type: 'range', min: String(min), max: String(max), step: String(step) });
-  slider.value = String(value);
-  slider.addEventListener('input', () => {
-    valEl.textContent = fmt(slider.value);
+  const calcPct = (raw) => {
+    const span = Math.max(0.0001, Number(max) - Number(min));
+    const pct = ((Number(raw) - Number(min)) / span) * 100;
+    return `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`;
+  };
+  const initialLabel = fmt(value);
+  const initialPct = calcPct(value);
+  const valEl = el('span', { className: 'numeric-readout', textContent: initialLabel });
+  const tooltip = el('span', { className: 'm3-slider-tooltip', textContent: initialLabel, 'aria-hidden': 'true' });
+  const slider = el('input', {
+    type: 'range',
+    className: 'm3-slider',
+    min: String(min),
+    max: String(max),
+    step: String(step),
   });
-  slider.addEventListener('change', () => onCommit(Number(slider.value)));
+  slider.value = String(value);
+  const wrap = el('div', { className: 'm3-slider-wrap' }, [tooltip, slider]);
+  wrap.style.setProperty('--pct', initialPct);
+  slider.style.setProperty('--pct', initialPct);
+
+  slider.addEventListener('pointerdown', () => wrap.classList.add('is-dragging'));
+  const endDrag = () => wrap.classList.remove('is-dragging');
+  slider.addEventListener('pointerup', endDrag);
+  slider.addEventListener('pointercancel', endDrag);
+  slider.addEventListener('blur', endDrag);
+
+  slider.addEventListener('input', () => {
+    const formatted = fmt(slider.value);
+    const pct = calcPct(slider.value);
+    valEl.textContent = formatted;
+    tooltip.textContent = formatted;
+    wrap.style.setProperty('--pct', pct);
+    slider.style.setProperty('--pct', pct);
+  });
+  slider.addEventListener('change', () => {
+    endDrag();
+    onCommit(Number(slider.value));
+  });
 
   return el('div', { className: 'field-col' }, [
     el('div', { className: 'field-row' }, [el('span', { className: 'field-label', textContent: label }), valEl]),
-    slider,
+    wrap,
   ]);
 }
 
@@ -689,17 +907,19 @@ function renderThemeTab() {
     ]),
   ]);
 
-  // 2. Presets (3x2 grid) + Appearance Mode & Custom Accent
+  // 2. Presets (3x2 grid) + Appearance Mode (M3 Connected Group) & Custom Accent
   const presetCards = presets.map((p) => {
     const swatches = (p.swatches || []).map((hex) =>
       el('span', { className: 'swatch-chip', style: { background: hex } })
     );
     const toneLabel = p.appearance === 'light' ? tr.theme.toneLight : tr.theme.toneDark;
+    const isActive = cfg.theme.preset === p.id;
     return el(
       'button',
       {
         type: 'button',
-        className: `preset-card${cfg.theme.preset === p.id ? ' active' : ''}`,
+        className: `preset-card${isActive ? ' active' : ''}`,
+        'aria-pressed': isActive ? 'true' : 'false',
         onClick: () =>
           patchConfig(
             {
@@ -714,7 +934,10 @@ function renderThemeTab() {
       [
         el('div', { className: 'field-row' }, [
           el('span', { className: 'preset-name', textContent: p.name[lang] || p.name.en || p.id }),
-          el('span', { className: 'preset-tone', textContent: toneLabel }),
+          el('div', { className: 'inline-group' }, [
+            el('span', { className: 'preset-tone', textContent: toneLabel }),
+            el('span', { className: 'preset-check-badge', 'aria-hidden': 'true' }, [makeCheckSvg('m3-check-xs')]),
+          ]),
         ]),
         el('div', { className: 'swatch-strip' }, swatches),
         el('div', { className: 'preset-desc', textContent: p.description[lang] || p.description.en || '' }),
@@ -722,8 +945,9 @@ function renderThemeTab() {
     );
   });
 
-  const modeSelect = makeCustomSelect({
+  const modeSelect = makeConnectedGroup({
     value: cfg.theme.mode,
+    ariaLabel: tr.theme.modeTitle,
     options: [
       { value: 'auto', label: tr.theme.modeAuto },
       { value: 'dark', label: tr.theme.modeDark },
@@ -860,8 +1084,9 @@ function renderThemeTab() {
     onChange: (v) => patchConfig({ composer: { contextMaxTokensOverride: Number(v) } }, tr.toast.saved),
   });
 
-  const logoSpeedSelect = makeCustomSelect({
+  const logoSpeedSelect = makeConnectedGroup({
     value: cfg.theme.animatedLogoSpeed || 'normal',
+    ariaLabel: tr.theme.animatedLogoSpeed,
     options: [
       { value: 'slow', label: tr.theme.speedSlow },
       { value: 'normal', label: tr.theme.speedNormal },
@@ -991,12 +1216,15 @@ function renderCssTab() {
     el('div', { className: 'css-snippets-row' }, [
       el('span', { className: 'field-hint', textContent: `${tr.css.snippetsLabel}:` }),
       ...snippets.map((s) =>
-        el('button', {
-          type: 'button',
-          className: 'btn sm',
-          textContent: s.label,
-          onClick: () => appendSnippet(s.code),
-        })
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'm3-chip',
+            onClick: () => appendSnippet(s.code),
+          },
+          [makeCodeChipSvg(), el('span', { textContent: s.label })]
+        )
       ),
     ]),
     editor,
@@ -1395,11 +1623,19 @@ export function formatWallpaperKind(kind, item = null) {
   return String(kind || '');
 }
 
-function renderAll() {
+function renderAll(opts = {}) {
   if (!state.payload) return;
+  const tabChanged = Boolean(opts.tabChanged);
   renderSidebarNav();
   renderSidebarFooter();
   renderPaneHeader();
+  syncLinearProgress();
+
+  if (tabChanged && paneHeaderCopy && !prefersReducedMotion()) {
+    paneHeaderCopy.classList.remove('title-swap');
+    void paneHeaderCopy.offsetWidth;
+    paneHeaderCopy.classList.add('title-swap');
+  }
 
   while (tabBody.firstChild) tabBody.removeChild(tabBody.firstChild);
   if (state.activeTab === 'theme') {
@@ -1418,6 +1654,8 @@ function renderAll() {
       makeToggleRow,
       makeRangeField,
       makeCustomSelect,
+      makeConnectedGroup,
+      makeCheckSvg,
       formatWallpaperKind,
       formatBytes,
       formatTemplate,
@@ -1426,6 +1664,12 @@ function renderAll() {
     renderCssTab();
   } else {
     renderStatusTab();
+  }
+
+  if (tabChanged) {
+    animateTabEntrance(tabBody, opts.direction ?? 1);
+  } else {
+    tabBody.classList.remove('pane-enter-down', 'pane-enter-up');
   }
 }
 
