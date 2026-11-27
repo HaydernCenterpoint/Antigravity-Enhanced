@@ -106,7 +106,11 @@ export function buildEcoVideoArgs(inputPath, outputPath, options = {}) {
     'error',
     '-i',
     path.resolve(inputPath),
+    '-map',
+    '0:v:0',
     '-an',
+    '-sn',
+    '-dn',
     '-vf',
     buildScaleFilter(maxWidth, maxHeight, fps),
     '-c:v',
@@ -182,18 +186,23 @@ export function buildSpritesheetVideoArgs({
 }
 
 /**
- * Builds ffmpeg arguments to extract a single 480px-wide JPEG thumbnail from any video or large image.
+ * Builds ffmpeg arguments to extract a single JPEG thumbnail from any video or large image.
  */
 export function buildThumbnailArgs(inputPath, outputPath, options = {}) {
   const maxWidth = Math.max(120, Math.min(960, Math.round(Number(options.maxWidth) || 480))) & ~1;
   const quality = Math.max(2, Math.min(12, Math.round(Number(options.quality) || 4)));
+  const rawSeek = Number(options.seekSec);
+  const seekSec = Number.isFinite(rawSeek) && rawSeek > 0 ? Math.min(10, rawSeek) : 0;
 
   return [
     '-hide_banner',
     '-loglevel',
     'error',
+    ...(seekSec > 0 ? ['-ss', String(seekSec)] : []),
     '-i',
     path.resolve(inputPath),
+    '-map',
+    '0:v:0',
     '-frames:v',
     '1',
     '-vf',
@@ -475,10 +484,20 @@ export async function convertSpritesheetToVideo(options = {}) {
 }
 
 /**
- * Generates a cached 480px-wide JPEG thumbnail atomically via ffmpeg.
+ * Generates a cached JPEG thumbnail atomically via ffmpeg.
+ * When `seekSec > 0` and `fallbackToFirstFrame` is enabled, automatically falls back to frame 0
+ * if the clip is shorter than `seekSec` or fast-seek yields an empty frame.
  */
 export async function generateThumbnailFile(options = {}) {
-  const { inputPath, outputPath, maxWidth = 480, quality = 4, timeoutMs = 15000 } = options;
+  const {
+    inputPath,
+    outputPath,
+    maxWidth = 480,
+    quality = 4,
+    seekSec = 0,
+    fallbackToFirstFrame = false,
+    timeoutMs = 15000,
+  } = options;
   if (!inputPath || !fs.existsSync(inputPath)) {
     const err = new Error('Thumbnail source file not found');
     err.code = 'NOT_FOUND';
@@ -493,15 +512,26 @@ export async function generateThumbnailFile(options = {}) {
   }
 
   const resolvedOut = path.resolve(outputPath);
-  const tmpOut = `${resolvedOut}.tmp-${process.pid}-${Date.now()}.jpg`;
-  const args = buildThumbnailArgs(inputPath, tmpOut, { maxWidth, quality });
+  const runOnce = (targetSeek) => {
+    const tmpOut = `${resolvedOut}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 6)}.jpg`;
+    const args = buildThumbnailArgs(inputPath, tmpOut, { maxWidth, quality, seekSec: targetSeek });
+    return runFfmpegAtomic({
+      ffmpegPath: ffmpeg,
+      args,
+      tmpPath: tmpOut,
+      outputPath: resolvedOut,
+      minBytes: 128,
+      timeoutMs,
+    });
+  };
 
-  return runFfmpegAtomic({
-    ffmpegPath: ffmpeg,
-    args,
-    tmpPath: tmpOut,
-    outputPath: resolvedOut,
-    minBytes: 128,
-    timeoutMs,
-  });
+  const primarySeek = Number.isFinite(Number(seekSec)) && Number(seekSec) > 0 ? Number(seekSec) : 0;
+  try {
+    return await runOnce(primarySeek);
+  } catch (err) {
+    if (primarySeek > 0 && fallbackToFirstFrame) {
+      return await runOnce(0);
+    }
+    throw err;
+  }
 }

@@ -534,4 +534,17 @@ test('Redesigned Studio enforces Left Sidebar workstation shell, Eco/Advisor wir
   assert.ok(wpJs.includes('/convert-video'));
   assert.ok(wpJs.includes('/optimize-eco'));
   assert.ok(wpJs.includes('advisor-panel'));
+
+  // 4. Local Media Upload Dropzone (XHR progress + drag-and-drop + auto-apply) & 16-Preset Filterable Gallery
+  assert.ok(appJs.includes('new XMLHttpRequest()'));
+  assert.ok(appJs.includes('xhr.upload.onprogress'));
+  assert.ok(appJs.includes('/api/wallpapers/upload?apply='));
+  assert.ok(appJs.includes('X-Filename'));
+  assert.ok(appJs.includes('presetFilter'));
+  assert.ok(appJs.includes('preset-filter-seg'));
+  assert.ok(wpJs.includes('wp-upload-dropzone'));
+  assert.ok(wpJs.includes('dragenter'));
+  assert.ok(wpJs.includes('wp-upload-bar-fill'));
+  assert.ok(css.includes('minmax(172px, 1fr)'));
+  assert.ok(css.includes('.wp-upload-dropzone.is-dragover'));
 });

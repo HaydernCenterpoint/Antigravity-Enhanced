@@ -408,6 +408,37 @@ test('parseImageHeaderBuffer parses PNG, APNG, JPEG, static/animated GIF, and VP
   assert.equal(animWebp.frameCount, 3);
   assert.equal(animWebp.fps, 20);
 
+  // BMP header (positive & negative top-down height)
+  const bmpBuf = Buffer.alloc(54);
+  bmpBuf[0] = 0x42;
+  bmpBuf[1] = 0x4d;
+  bmpBuf.writeUInt32LE(40, 14);
+  bmpBuf.writeInt32LE(1600, 18);
+  bmpBuf.writeInt32LE(-900, 22);
+  const bmp = parseImageHeaderBuffer(bmpBuf);
+  assert.equal(bmp.format, 'bmp');
+  assert.equal(bmp.width, 1600);
+  assert.equal(bmp.height, 900);
+  assert.equal(bmp.isAnimatedImage, false);
+
+  // AVIF static & animated (avis) ISO BMFF header with ispe box
+  const avifFtyp = Buffer.alloc(24);
+  avifFtyp.writeUInt32BE(24, 0);
+  avifFtyp.write('ftyp', 4, 4, 'ascii');
+  avifFtyp.write('avif', 8, 4, 'ascii');
+  avifFtyp.write('mif1', 16, 4, 'ascii');
+  avifFtyp.write('avif', 20, 4, 'ascii');
+  const avifIspe = Buffer.alloc(20);
+  avifIspe.writeUInt32BE(20, 0);
+  avifIspe.write('ispe', 4, 4, 'ascii');
+  avifIspe.writeUInt32BE(2560, 12);
+  avifIspe.writeUInt32BE(1440, 16);
+  const avif = parseImageHeaderBuffer(Buffer.concat([avifFtyp, avifIspe]));
+  assert.equal(avif.format, 'avif');
+  assert.equal(avif.width, 2560);
+  assert.equal(avif.height, 1440);
+  assert.equal(avif.isAnimatedImage, false);
+
   // Invalid buffers
   assert.equal(parseImageHeaderBuffer(Buffer.from('not an image')), null);
   assert.equal(parseImageHeaderBuffer(Buffer.alloc(0)), null);
@@ -713,6 +744,19 @@ test('analyzeWallpaperRisk returns safe/none for lightweight static images and e
     { canCaptureWe: false }
   );
   assert.equal(sceneNoWe.conversion.canConvertToVideo, false);
+
+  // MKV and MOV local videos flag container compatibility and recommend Eco MP4 conversion
+  for (const ext of ['mkv', 'mov']) {
+    const containerRisk = analyzeWallpaperRisk(
+      { id: `vid-${ext}`, kind: 'video', mediaRel: `media.${ext}`, sizeBytes: 4 * 1024 * 1024 },
+      { width: 1920, height: 1080, fps: 30, codec: 'h264', container: ext, hasAudio: false, sizeBytes: 4 * 1024 * 1024 },
+      highHw,
+      { glassBlurPx: 0, ecoMode: true }
+    );
+    assert.ok(containerRisk.risks.some((r) => r.code === 'non-hw-codec-or-audio'));
+    assert.equal(containerRisk.conversion.canConvertToVideo, true);
+    assert.equal(containerRisk.conversion.strategy, 'video-eco-transcode');
+  }
 });
 
 // ---------------------------------------------------------------------------

@@ -22,9 +22,14 @@ import {
   VIDEO_PROFILES,
   analyzeVaultWallpapers,
   detectHardwareProfile,
+  invalidateProbeCacheForPath,
   resolveVideoProfile,
 } from '../wallpaper/resource-advisor.mjs';
-import { getMimeType } from '../wallpaper/vault.mjs';
+import {
+  MAX_UPLOAD_BYTES,
+  getMimeType,
+  validateUploadFilename,
+} from '../wallpaper/vault.mjs';
 import { THUMB_THRESHOLD_BYTES, findFfmpegPath, generateThumbnailFile } from '../wallpaper/video-optimizer.mjs';
 import { detectCaptureTools, getCaptureStatus } from '../wallpaper/we-capture.mjs';
 import { fetchWorkshopMetadata, parseWorkshopInput } from '../wallpaper/workshop-lookup.mjs';
@@ -39,8 +44,16 @@ const ALLOWED_HOST_RE = /^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i;
 const ALLOWED_ORIGIN_RE = /^(?:https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?|app:\/\/.*|vscode-file:\/\/.*|file:\/\/.*|null)$/i;
 
 const MAX_JSON_BODY = 1024 * 1024; // 1 MiB
-const MAX_MEDIA_UPLOAD_BODY = 160 * 1024 * 1024; // 160 MiB
+export const MAX_MEDIA_UPLOAD_BODY = MAX_UPLOAD_BYTES; // 512 MiB
+const MAX_JSON_UPLOAD_BODY = 64 * 1024 * 1024; // 64 MiB for legacy JSON base64 payloads
 const MAX_HOT_MEDIA_CACHE_BYTES = 20 * 1024 * 1024; // 20 MiB RAM hot cache for active wallpaper
+
+function createHttpError(statusCode, message, code) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  if (code) err.code = code;
+  return err;
+}
 
 export function isAllowedHost(hostHeader) {
   if (!hostHeader || typeof hostHeader !== 'string') return false;
@@ -53,11 +66,12 @@ export function isAllowedOrigin(originHeader) {
   return ALLOWED_ORIGIN_RE.test(originHeader.trim());
 }
 
-function sendJson(res, status, data, origin) {
+function sendJson(res, status, data, origin, extraHeaders = {}) {
   const body = JSON.stringify(data);
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    ...extraHeaders,
   };
   if (origin && isAllowedOrigin(origin)) {
     headers['Access-Control-Allow-Origin'] = origin;
@@ -76,47 +90,221 @@ function sendText(res, status, text, contentType = 'text/plain; charset=utf-8') 
 
 function readBodyBuffer(req, maxBytes = MAX_JSON_BODY) {
   return new Promise((resolve, reject) => {
+    const rawCl = req.headers['content-length'];
+    if (rawCl !== undefined) {
+      const cl = Number(rawCl);
+      if (Number.isFinite(cl) && cl > maxBytes) {
+        req.pause();
+        reject(createHttpError(413, 'Request payload too large', 'PAYLOAD_TOO_LARGE'));
+        return;
+      }
+    }
+
     const chunks = [];
     let total = 0;
+    let settled = false;
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      req.pause();
+      reject(err);
+    };
+
     req.on('data', (chunk) => {
+      if (settled) return;
       total += chunk.length;
       if (total > maxBytes) {
-        req.destroy();
-        reject(new Error('Request payload too large'));
+        fail(createHttpError(413, 'Request payload too large', 'PAYLOAD_TOO_LARGE'));
         return;
       }
       chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+    req.on('aborted', () => fail(createHttpError(400, 'Request aborted by client', 'UPLOAD_ABORTED')));
+    req.on('error', (err) => fail(createHttpError(400, err.message || 'Request stream error', 'STREAM_ERROR')));
   });
 }
 
 async function readJsonBody(req) {
   const buf = await readBodyBuffer(req, MAX_JSON_BODY);
   if (buf.length === 0) return {};
-  return JSON.parse(buf.toString('utf8'));
+  try {
+    return JSON.parse(buf.toString('utf8'));
+  } catch {
+    throw createHttpError(400, 'Invalid JSON body', 'INVALID_JSON');
+  }
 }
 
-function parseMediaUploadPayload(req, rawBuf) {
+function decodeHeaderValue(raw, headerName) {
+  if (raw === undefined || raw === null) return '';
+  try {
+    return decodeURIComponent(String(raw));
+  } catch {
+    throw createHttpError(400, `Invalid ${headerName} header encoding`, 'INVALID_FILENAME');
+  }
+}
+
+function parseMediaUploadPayload(req, rawBuf, { videosOnly = false } = {}) {
   const contentType = String(req.headers['content-type'] || '').toLowerCase();
   if (contentType.includes('application/json')) {
-    const json = JSON.parse(rawBuf.toString('utf8'));
+    let json;
+    try {
+      json = JSON.parse(rawBuf.toString('utf8'));
+    } catch {
+      throw createHttpError(400, 'Invalid JSON upload payload', 'INVALID_JSON');
+    }
     if (!json || typeof json.dataBase64 !== 'string' || typeof json.filename !== 'string') {
-      throw new Error('Expected { filename, dataBase64 }');
+      throw createHttpError(400, 'Expected { filename, dataBase64 }', 'INVALID_UPLOAD_PAYLOAD');
+    }
+    const validated = validateUploadFilename(json.filename, { videosOnly });
+    const buffer = Buffer.from(json.dataBase64, 'base64');
+    if (buffer.length === 0) {
+      throw createHttpError(400, 'Empty upload payload', 'EMPTY_UPLOAD');
     }
     return {
-      filename: path.basename(json.filename),
-      buffer: Buffer.from(json.dataBase64, 'base64'),
+      filename: validated.filename,
+      buffer,
       title: typeof json.title === 'string' ? json.title : '',
     };
   }
 
-  const rawFilename = req.headers['x-filename'];
-  const filename = rawFilename ? path.basename(decodeURIComponent(String(rawFilename))) : 'upload.bin';
+  const decodedName = decodeHeaderValue(req.headers['x-filename'], 'X-Filename');
+  const validated = validateUploadFilename(decodedName, { videosOnly });
   const rawTitle = req.headers['x-title'];
-  const title = rawTitle ? decodeURIComponent(String(rawTitle)) : '';
-  return { filename, buffer: rawBuf, title };
+  let title = '';
+  if (rawTitle !== undefined && rawTitle !== null) {
+    try {
+      title = decodeURIComponent(String(rawTitle));
+    } catch {
+      title = String(rawTitle);
+    }
+  }
+  return { filename: validated.filename, buffer: rawBuf, title };
+}
+
+function streamRequestToTempFile(req, { tempDir, maxBytes }) {
+  return new Promise((resolve, reject) => {
+    const rawCl = req.headers['content-length'];
+    if (rawCl !== undefined) {
+      const cl = Number(rawCl);
+      if (Number.isFinite(cl) && cl > maxBytes) {
+        req.pause();
+        const limitMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+        reject(createHttpError(413, `Upload exceeds maximum size of ${limitMb} MiB`, 'PAYLOAD_TOO_LARGE'));
+        return;
+      }
+      if (Number.isFinite(cl) && cl === 0) {
+        reject(createHttpError(400, 'Empty upload payload', 'EMPTY_UPLOAD'));
+        return;
+      }
+    }
+
+    fs.mkdirSync(tempDir, { recursive: true });
+    const tempFilePath = path.join(
+      tempDir,
+      `upload-${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.part`
+    );
+    const writeStream = fs.createWriteStream(tempFilePath, { flags: 'wx' });
+
+    let totalBytes = 0;
+    let settled = false;
+    let aborted = false;
+    let reqEnded = false;
+
+    const unlinkTemp = () => {
+      try {
+        if (fs.existsSync(tempFilePath)) fs.rmSync(tempFilePath, { force: true });
+      } catch {
+        // Non-fatal cleanup error
+      }
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      aborted = true;
+      req.pause();
+
+      if (writeStream.closed) {
+        unlinkTemp();
+        reject(err);
+        return;
+      }
+      let finalized = false;
+      const done = () => {
+        if (finalized) return;
+        finalized = true;
+        unlinkTemp();
+        reject(err);
+      };
+      writeStream.once('close', done);
+      if (!writeStream.destroyed) {
+        writeStream.destroy();
+      }
+    };
+
+    req.on('data', (chunk) => {
+      if (aborted || settled) return;
+      totalBytes += chunk.length;
+      if (totalBytes > maxBytes) {
+        const limitMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+        fail(createHttpError(413, `Upload exceeds maximum size of ${limitMb} MiB`, 'PAYLOAD_TOO_LARGE'));
+        return;
+      }
+      if (!writeStream.write(chunk)) {
+        req.pause();
+      }
+    });
+
+    writeStream.on('drain', () => {
+      if (!aborted && !settled) {
+        req.resume();
+      }
+    });
+
+    req.on('end', () => {
+      if (aborted || settled) return;
+      reqEnded = true;
+      writeStream.end();
+    });
+
+    req.on('aborted', () => {
+      fail(createHttpError(400, 'Upload aborted by client', 'UPLOAD_ABORTED'));
+    });
+
+    req.on('close', () => {
+      if (!reqEnded && !settled) {
+        fail(createHttpError(400, 'Upload connection closed prematurely', 'UPLOAD_ABORTED'));
+      }
+    });
+
+    req.on('error', (err) => {
+      fail(createHttpError(400, err.message || 'Upload stream error', 'UPLOAD_ERROR'));
+    });
+
+    writeStream.on('error', (err) => {
+      fail(createHttpError(500, err.message || 'Failed to write upload temporary file', 'UPLOAD_WRITE_ERROR'));
+    });
+
+    writeStream.on('finish', () => {
+      if (aborted || settled) return;
+      if (!reqEnded) {
+        fail(createHttpError(400, 'Upload stream ended prematurely', 'UPLOAD_ABORTED'));
+        return;
+      }
+      if (totalBytes <= 0) {
+        fail(createHttpError(400, 'Empty upload payload', 'EMPTY_UPLOAD'));
+        return;
+      }
+      settled = true;
+      resolve({ tempFilePath, sizeBytes: totalBytes });
+    });
+  });
 }
 
 export function parseByteRange(rangeHeader, total) {
@@ -448,6 +636,8 @@ export class AtelierServer {
     this.hardwareProfileProvider =
       typeof options.hardwareProfileProvider === 'function' ? options.hardwareProfileProvider : null;
     this.thumbsDir = path.join(this.store.paths.dataDir, 'thumbs');
+    this.probeCachePath = path.join(this.store.paths.dataDir, 'media-probe-cache.json');
+    this.uploadTmpDir = path.join(this.vault.wallpapersDir, '.tmp-uploads');
     this._weToolsReadyCache = { ts: 0, available: null };
     this.autostartOptions = options.autostartOptions || {};
     this.desktopLauncher =
@@ -456,6 +646,8 @@ export class AtelierServer {
       typeof options.desktopStatusProvider === 'function' ? options.desktopStatusProvider : getDesktopStatus;
     this.weScanTtlMs = options.weScanTtlMs ?? WE_SCAN_CACHE_TTL_MS;
     this.maxHotMediaBytes = options.maxHotMediaBytes ?? MAX_HOT_MEDIA_CACHE_BYTES;
+    const rawMaxUpload = Number(options.maxMediaUploadBytes);
+    this.maxMediaUploadBytes = Number.isFinite(rawMaxUpload) && rawMaxUpload > 0 ? rawMaxUpload : MAX_MEDIA_UPLOAD_BODY;
 
     this.server = null;
     this.port = null;
@@ -534,8 +726,11 @@ export class AtelierServer {
       return sendJson(res, 404, { error: 'Wallpaper not found' }, origin);
     }
 
+    const previewCandidate =
+      !preferredRel && item.previewRel ? this.vault.resolveMediaFile(vaultId, item.previewRel) : null;
     const source =
       (preferredRel ? this.vault.resolveMediaFile(vaultId, preferredRel) : null) ||
+      (previewCandidate && previewCandidate.mimeType.startsWith('image/') ? previewCandidate : null) ||
       this.vault.resolveMediaFile(vaultId, '') ||
       (item.previewRel ? this.vault.resolveMediaFile(vaultId, item.previewRel) : null);
     if (!source) {
@@ -550,14 +745,18 @@ export class AtelierServer {
     }
 
     const isSmallStaticImage =
-      (source.mimeType === 'image/jpeg' || source.mimeType === 'image/png' || source.mimeType === 'image/webp') &&
+      (source.mimeType === 'image/jpeg' ||
+        source.mimeType === 'image/png' ||
+        source.mimeType === 'image/webp' ||
+        source.mimeType === 'image/avif' ||
+        source.mimeType === 'image/bmp') &&
       stat.size <= THUMB_THRESHOLD_BYTES;
     if (isSmallStaticImage) {
       return streamFileWithRange(req, res, source.filePath, source.mimeType, { 'X-Atelier-Thumb': 'fallback' });
     }
 
     const safeId = String(vaultId).replace(/[^a-zA-Z0-9._-]/g, '-');
-    const thumbFile = `${safeId}-${Math.trunc(stat.mtimeMs)}.jpg`;
+    const thumbFile = `${safeId}-${Math.trunc(stat.mtimeMs)}-${stat.size}.jpg`;
     const thumbPath = path.resolve(this.thumbsDir, thumbFile);
 
     if (isPathInside(this.thumbsDir, thumbPath)) {
@@ -633,6 +832,69 @@ export class AtelierServer {
     }
   }
 
+  invalidateAdvisorProbeCache(vaultId) {
+    if (!vaultId) return;
+    try {
+      invalidateProbeCacheForPath(path.join(this.vault.wallpapersDir, vaultId), this.probeCachePath);
+    } catch {
+      // Non-fatal cache invalidation error
+    }
+  }
+
+  /**
+   * Receives a wallpaper upload via either memory-safe streaming to disk (raw binary + X-Filename)
+   * or backward-compatible JSON base64 (`application/json`).
+   */
+  async receiveMediaUpload(req, { videosOnly = false } = {}) {
+    const contentType = String(req.headers['content-type'] || '').toLowerCase();
+    if (contentType.includes('application/json')) {
+      const jsonLimit = Math.min(this.maxMediaUploadBytes, MAX_JSON_UPLOAD_BODY);
+      const raw = await readBodyBuffer(req, jsonLimit);
+      const parsed = parseMediaUploadPayload(req, raw, { videosOnly });
+      return {
+        filename: parsed.filename,
+        buffer: parsed.buffer,
+        title: parsed.title,
+        tempFilePath: '',
+        moveFile: false,
+      };
+    }
+
+    if (contentType.includes('multipart/form-data') && !req.headers['x-filename']) {
+      throw createHttpError(
+        400,
+        'Send raw binary file stream with X-Filename header or application/json payload',
+        'UNSUPPORTED_CONTENT_TYPE'
+      );
+    }
+
+    const decodedName = decodeHeaderValue(req.headers['x-filename'], 'X-Filename');
+    const validated = validateUploadFilename(decodedName, { videosOnly });
+
+    let title = '';
+    const rawTitle = req.headers['x-title'];
+    if (rawTitle !== undefined && rawTitle !== null) {
+      try {
+        title = decodeURIComponent(String(rawTitle));
+      } catch {
+        title = String(rawTitle);
+      }
+    }
+
+    const streamed = await streamRequestToTempFile(req, {
+      tempDir: this.uploadTmpDir,
+      maxBytes: this.maxMediaUploadBytes,
+    });
+
+    return {
+      filename: validated.filename,
+      filePath: streamed.tempFilePath,
+      tempFilePath: streamed.tempFilePath,
+      title,
+      moveFile: true,
+    };
+  }
+
   buildAdvisorSnapshot({ forceRefresh = false } = {}) {
     const hardware = this.hardwareProfileProvider
       ? this.hardwareProfileProvider({ forceRefresh })
@@ -642,7 +904,7 @@ export class AtelierServer {
     const analysis = analyzeVaultWallpapers(vaultItems, hardware, cfg, {
       wallpapersDir: this.vault.wallpapersDir,
       dataDir: this.store.paths.dataDir,
-      cachePath: path.join(this.store.paths.dataDir, 'media-probe-cache.json'),
+      cachePath: this.probeCachePath,
       ffprobePath: this.ffprobePath,
       canCaptureWe: this.isWeCaptureToolsReady(),
       forceRefresh,
@@ -1157,18 +1419,44 @@ export class AtelierServer {
         return sendJson(res, 200, getCaptureStatus({ binDir, activeJob: this.activeCaptureJob }), origin);
       }
       if (req.method === 'POST' && pathname === '/api/wallpapers/upload') {
-        const raw = await readBodyBuffer(req, MAX_MEDIA_UPLOAD_BODY);
-        const parsed = parseMediaUploadPayload(req, raw);
-        const installed = this.vault.installFromUpload(parsed);
-        const autoApply = url.searchParams.get('apply') === '1';
-        if (autoApply) {
-          this.store.update({ wallpaper: { activeId: installed.id, enabled: true } });
-          this.warmActiveMediaCache();
-          await this.syncCdpIfConfigured();
+        let upload = null;
+        try {
+          upload = await this.receiveMediaUpload(req, { videosOnly: false });
+          let installed = this.vault.installFromUpload({
+            filename: upload.filename,
+            buffer: upload.buffer,
+            filePath: upload.filePath,
+            title: upload.title,
+            moveFile: Boolean(upload.moveFile),
+            maxBytes: this.maxMediaUploadBytes,
+          });
+          if (installed.kind === 'video') {
+            installed = await this.vault.generateVideoPreview(installed.id, {
+              ffmpegPath: this.ffmpegPath,
+              thumbGenFn: this.thumbGenFn,
+              maxWidth: 640,
+            });
+          }
+          this.invalidateAdvisorProbeCache(installed.id);
+          const autoApply = url.searchParams.get('apply') === '1';
+          if (autoApply) {
+            this.store.update({ wallpaper: { activeId: installed.id, enabled: true } });
+            this.evictActiveMediaCache();
+            this.warmActiveMediaCache();
+            await this.syncCdpIfConfigured();
+          }
+          const payload = this.buildRuntimePayload();
+          this.broadcast('vault-updated', payload);
+          return sendJson(res, 201, { item: installed, ...payload }, origin);
+        } finally {
+          if (upload?.tempFilePath) {
+            try {
+              if (fs.existsSync(upload.tempFilePath)) fs.rmSync(upload.tempFilePath, { force: true });
+            } catch {
+              // Non-fatal temp cleanup
+            }
+          }
         }
-        const payload = this.buildRuntimePayload();
-        this.broadcast('vault-updated', payload);
-        return sendJson(res, 201, { item: installed, ...payload }, origin);
       }
 
       const wpApplyMatch = /^\/api\/wallpapers\/([a-zA-Z0-9._-]+)\/apply$/.exec(pathname);
@@ -1247,14 +1535,43 @@ export class AtelierServer {
       const wpAttachMatch = /^\/api\/wallpapers\/([a-zA-Z0-9._-]+)\/attach-video$/.exec(pathname);
       if (req.method === 'POST' && wpAttachMatch) {
         const vaultId = wpAttachMatch[1];
-        const raw = await readBodyBuffer(req, MAX_MEDIA_UPLOAD_BODY);
-        const parsed = parseMediaUploadPayload(req, raw);
-        const updatedItem = this.vault.attachCustomVideo(vaultId, parsed);
-        this.warmActiveMediaCache();
-        await this.syncCdpIfConfigured();
-        const payload = this.buildRuntimePayload();
-        this.broadcast('vault-updated', payload);
-        return sendJson(res, 200, { item: updatedItem, ...payload }, origin);
+        if (!this.vault.get(vaultId)) {
+          return sendJson(res, 404, { error: 'Wallpaper not found' }, origin);
+        }
+        let upload = null;
+        try {
+          upload = await this.receiveMediaUpload(req, { videosOnly: true });
+          let updatedItem = this.vault.attachCustomVideo(vaultId, {
+            filename: upload.filename,
+            buffer: upload.buffer,
+            filePath: upload.filePath,
+            moveFile: Boolean(upload.moveFile),
+            maxBytes: this.maxMediaUploadBytes,
+          });
+          this.removeThumbsForVaultId(vaultId);
+          this.invalidateAdvisorProbeCache(vaultId);
+          if (!updatedItem.previewRel) {
+            updatedItem = await this.vault.generateVideoPreview(vaultId, {
+              ffmpegPath: this.ffmpegPath,
+              thumbGenFn: this.thumbGenFn,
+              maxWidth: 640,
+            });
+          }
+          this.evictActiveMediaCache();
+          this.warmActiveMediaCache();
+          await this.syncCdpIfConfigured();
+          const payload = this.buildRuntimePayload();
+          this.broadcast('vault-updated', payload);
+          return sendJson(res, 200, { item: updatedItem, ...payload }, origin);
+        } finally {
+          if (upload?.tempFilePath) {
+            try {
+              if (fs.existsSync(upload.tempFilePath)) fs.rmSync(upload.tempFilePath, { force: true });
+            } catch {
+              // Non-fatal temp cleanup
+            }
+          }
+        }
       }
 
       const wpThumbMatch = /^\/api\/wallpapers\/([a-zA-Z0-9._-]+)\/thumb$/.exec(pathname);
@@ -1273,6 +1590,7 @@ export class AtelierServer {
         if (body?.revert === true) {
           try {
             const reverted = this.vault.revertEcoOptimization(vaultId);
+            this.invalidateAdvisorProbeCache(vaultId);
             if (this.store.get().wallpaper.activeId === vaultId) {
               this.evictActiveMediaCache();
               this.warmActiveMediaCache();
@@ -1337,6 +1655,7 @@ export class AtelierServer {
             preset: body?.preset,
             durationSec: body?.durationSec,
           });
+          this.invalidateAdvisorProbeCache(vaultId);
           if (this.store.get().wallpaper.activeId === vaultId) {
             this.evictActiveMediaCache();
             this.warmActiveMediaCache();
@@ -1380,6 +1699,7 @@ export class AtelierServer {
         const removed = this.vault.remove(vaultId);
         if (!removed) return sendJson(res, 404, { error: 'Wallpaper not found' }, origin);
         this.removeThumbsForVaultId(vaultId);
+        this.invalidateAdvisorProbeCache(vaultId);
         if (this.store.get().wallpaper.activeId === vaultId) {
           this.store.update({ wallpaper: { activeId: '', enabled: false } });
           this.evictActiveMediaCache();
@@ -1555,7 +1875,12 @@ export class AtelierServer {
       const mediaMatch = /^\/api\/media\/([a-zA-Z0-9._-]+)\/(.+)$/.exec(pathname);
       if ((req.method === 'GET' || req.method === 'HEAD') && mediaMatch) {
         const vaultId = mediaMatch[1];
-        const relPath = decodeURIComponent(mediaMatch[2]);
+        let relPath;
+        try {
+          relPath = decodeURIComponent(mediaMatch[2]);
+        } catch {
+          return sendJson(res, 400, { error: 'Invalid media path' }, origin);
+        }
         if (url.searchParams.get('thumb') === '1') {
           return await this.serveThumbnail(req, res, vaultId, relPath, origin);
         }
@@ -1629,7 +1954,25 @@ export class AtelierServer {
 
       return sendJson(res, 404, { error: 'Not found' }, origin);
     } catch (err) {
-      return sendJson(res, 500, { error: err.message || 'Internal server error' }, origin);
+      if (res.headersSent || res.writableEnded) return;
+      const status =
+        Number.isInteger(err?.statusCode) && err.statusCode >= 400 && err.statusCode < 600
+          ? err.statusCode
+          : err instanceof SyntaxError
+            ? 400
+            : 500;
+      const extraHeaders = status === 413 || !req.complete ? { Connection: 'close' } : {};
+      return sendJson(
+        res,
+        status,
+        {
+          error: err?.message || 'Internal server error',
+          ...(err?.code ? { code: err.code } : {}),
+          ...(status === 413 ? { maxBytes: this.maxMediaUploadBytes } : {}),
+        },
+        origin,
+        extraHeaders
+      );
     }
   }
 

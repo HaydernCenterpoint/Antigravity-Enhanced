@@ -266,9 +266,18 @@ document.documentElement.dataset.desktopMode = IS_DESKTOP_HOST ? 'desktop' : 'br
 
 const NAV_TABS = ['theme', 'wallpaper', 'css', 'status'];
 
+export const IMAGE_ACCEPT = '.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp';
+export const VIDEO_ACCEPT = '.mp4,.webm,.mov,.m4v,.mkv';
+export const ALL_MEDIA_ACCEPT = `${IMAGE_ACCEPT},${VIDEO_ACCEPT}`;
+export const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
+const ALLOWED_UPLOAD_EXTS = new Set(
+  ALL_MEDIA_ACCEPT.split(',').map((ext) => ext.trim().toLowerCase())
+);
+
 const state = {
   activeTab: 'theme',
   payload: null,
+  presetFilter: 'all',
   weScan: null,
   weSearch: '',
   weFilter: 'all',
@@ -276,6 +285,16 @@ const state = {
   customCssDraft: '',
   capturingId: '',
   optimizingId: '',
+  upload: {
+    active: false,
+    autoApply: true,
+    fileName: '',
+    fileIndex: 0,
+    totalFiles: 0,
+    loadedBytes: 0,
+    totalBytes: 0,
+    percent: 0,
+  },
   advisor: null,
   advisorLoading: false,
   advisorError: '',
@@ -315,10 +334,23 @@ if (railToggleBtn && studioShell) {
 
 window.addEventListener('resize', () => syncVerticalNavIndicator(sidebarNav));
 
+// Prevent browser/WebView2 navigation when dropping media files outside the dropzone
+window.addEventListener('dragover', (ev) => {
+  if (ev.dataTransfer?.types && Array.from(ev.dataTransfer.types).includes('Files')) {
+    ev.preventDefault();
+  }
+});
+window.addEventListener('drop', (ev) => {
+  if (ev.dataTransfer?.types && Array.from(ev.dataTransfer.types).includes('Files')) {
+    ev.preventDefault();
+  }
+});
+
 function syncLinearProgress() {
   if (!studioProgress) return;
   const busy = Boolean(
-    state.advisorLoading ||
+    state.upload.active ||
+      state.advisorLoading ||
       state.perfLoading ||
       state.autostartLoading ||
       state.autostartBusy ||
@@ -329,38 +361,209 @@ function syncLinearProgress() {
   studioProgress.setAttribute('aria-hidden', busy ? 'false' : 'true');
 }
 
+function getFileExtension(fileName) {
+  const clean = String(fileName || '').trim();
+  const dot = clean.lastIndexOf('.');
+  return dot >= 0 ? clean.slice(dot).toLowerCase() : '';
+}
+
+function uploadSingleFileXhr(file, { apply = true, onProgress } = {}) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/wallpapers/upload?apply=${apply ? '1' : '0'}`, true);
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    xhr.responseType = 'text';
+
+    xhr.upload.onprogress = (ev) => {
+      const total = ev.lengthComputable && ev.total > 0 ? ev.total : Number(file.size || 0);
+      const loaded = Math.min(Number(ev.loaded || 0), total > 0 ? total : Number(ev.loaded || 0));
+      const percent = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
+      if (typeof onProgress === 'function') {
+        onProgress({ loaded, total, percent });
+      }
+    };
+
+    xhr.onload = () => {
+      let data = null;
+      try {
+        data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data) {
+        resolve(data);
+        return;
+      }
+      reject(new Error(data?.error || `HTTP ${xhr.status}`));
+    };
+
+    xhr.onerror = () => reject(new Error('Network error'));
+    xhr.onabort = () => reject(new Error('Upload canceled'));
+    xhr.send(file);
+  });
+}
+
+export function syncUploadProgressDom() {
+  const up = state.upload;
+  const tr = t();
+  const fillEl = document.getElementById('wp-upload-bar-fill');
+  const trackEl = document.getElementById('wp-upload-progress-track');
+  const pctEl = document.getElementById('wp-upload-pct');
+  const bytesEl = document.getElementById('wp-upload-bytes');
+  const fileEl = document.getElementById('wp-upload-file');
+
+  const pct = Math.max(0, Math.min(100, Math.round(Number(up.percent || 0))));
+  if (fillEl) {
+    fillEl.style.width = `${pct}%`;
+  }
+  if (trackEl) {
+    trackEl.setAttribute('aria-valuenow', String(pct));
+  }
+  if (pctEl) {
+    pctEl.textContent = `${pct}%`;
+  }
+  if (bytesEl) {
+    bytesEl.textContent = `${formatBytes(up.loadedBytes)} / ${formatBytes(up.totalBytes)}`;
+  }
+  if (fileEl) {
+    fileEl.textContent =
+      up.totalFiles > 1
+        ? formatTemplate(tr.wp.uploadProgressFile, {
+            index: up.fileIndex,
+            total: up.totalFiles,
+            name: up.fileName,
+          })
+        : up.fileName || tr.wp.uploadUploading;
+  }
+}
+
+export async function uploadLocalWallpapers(fileList) {
+  if (state.upload.active) return;
+  const rawFiles = Array.from(fileList || []).filter(Boolean);
+  if (rawFiles.length === 0) return;
+
+  const tr = t();
+  const validFiles = [];
+  for (const file of rawFiles) {
+    const ext = getFileExtension(file.name);
+    if (!ALLOWED_UPLOAD_EXTS.has(ext)) {
+      showToast(formatTemplate(tr.wp.uploadUnsupported, { name: file.name }));
+      continue;
+    }
+    if (Number(file.size || 0) > MAX_UPLOAD_BYTES) {
+      showToast(formatTemplate(tr.wp.uploadTooLarge, { name: file.name }));
+      continue;
+    }
+    validFiles.push(file);
+  }
+  if (validFiles.length === 0) return;
+
+  state.upload.active = true;
+  state.upload.totalFiles = validFiles.length;
+  state.upload.fileIndex = 1;
+  state.upload.fileName = validFiles[0].name;
+  state.upload.loadedBytes = 0;
+  state.upload.totalBytes = Number(validFiles[0].size || 0);
+  state.upload.percent = 0;
+  renderAll();
+  syncUploadProgressDom();
+
+  let lastPayload = null;
+  let lastSucceededName = '';
+  let lastApplied = false;
+  let successCount = 0;
+
+  try {
+    for (let i = 0; i < validFiles.length; i++) {
+      const file = validFiles[i];
+      const shouldApply = Boolean(state.upload.autoApply) && i === validFiles.length - 1;
+      state.upload.fileIndex = i + 1;
+      state.upload.fileName = file.name;
+      state.upload.loadedBytes = 0;
+      state.upload.totalBytes = Number(file.size || 0);
+      state.upload.percent = 0;
+      syncUploadProgressDom();
+
+      try {
+        const data = await uploadSingleFileXhr(file, {
+          apply: shouldApply,
+          onProgress: ({ loaded, total, percent }) => {
+            state.upload.loadedBytes = loaded;
+            state.upload.totalBytes = total;
+            state.upload.percent = percent;
+            syncUploadProgressDom();
+          },
+        });
+        state.upload.loadedBytes = Number(file.size || state.upload.totalBytes || 0);
+        state.upload.percent = 100;
+        syncUploadProgressDom();
+        lastPayload = data;
+        lastSucceededName = data?.item?.title || file.name;
+        lastApplied = shouldApply;
+        successCount += 1;
+      } catch (err) {
+        showToast(
+          formatTemplate(tr.toast.wpUploadError, {
+            name: file.name,
+            error: err?.message || tr.wp.uploadFailed,
+          })
+        );
+      }
+    }
+  } finally {
+    state.upload.active = false;
+    state.upload.fileName = '';
+    state.upload.fileIndex = 0;
+    state.upload.totalFiles = 0;
+    state.upload.loadedBytes = 0;
+    state.upload.totalBytes = 0;
+    state.upload.percent = 0;
+
+    if (lastPayload) {
+      applyPayload(lastPayload);
+      refreshAdvisor(true);
+      refreshPerf();
+    } else {
+      renderAll();
+    }
+  }
+
+  if (successCount === 1) {
+    showToast(
+      formatTemplate(lastApplied ? tr.toast.wpUploadedApplied : tr.toast.wpUploaded, {
+        name: lastSucceededName,
+      })
+    );
+  } else if (successCount > 1) {
+    showToast(formatTemplate(tr.toast.wpUploadedMulti, { n: successCount }));
+  }
+}
+
 let hiddenUploadInput = null;
 
-function ensureUploadInput() {
-  if (hiddenUploadInput) return hiddenUploadInput;
-  hiddenUploadInput = el('input', {
-    type: 'file',
-    accept: '.mp4,.webm,.mov,.m4v,.jpg,.jpeg,.png,.webp,.gif',
-    style: { display: 'none' },
-  });
-  hiddenUploadInput.addEventListener('change', async () => {
-    const file = hiddenUploadInput.files?.[0];
-    hiddenUploadInput.value = '';
-    if (!file) return;
-    const tr = t();
-    try {
-      const res = await fetch('/api/wallpapers/upload?apply=1', {
-        method: 'POST',
-        headers: { 'X-Filename': encodeURIComponent(file.name) },
-        body: file,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || tr.wp.uploadFailed);
-      applyPayload(data);
-      refreshAdvisor();
-      refreshPerf();
-      showToast(tr.toast.wpInstalled);
-    } catch (err) {
-      showToast(err.message);
-    }
-  });
-  document.body.appendChild(hiddenUploadInput);
-  return hiddenUploadInput;
+export function openLocalMediaPicker(kind = 'all') {
+  if (state.upload.active) return;
+  if (!hiddenUploadInput) {
+    hiddenUploadInput = el('input', {
+      type: 'file',
+      multiple: 'true',
+      accept: ALL_MEDIA_ACCEPT,
+      style: { display: 'none' },
+    });
+    hiddenUploadInput.addEventListener('change', () => {
+      const files = Array.from(hiddenUploadInput.files || []);
+      hiddenUploadInput.value = '';
+      if (files.length > 0) {
+        uploadLocalWallpapers(files);
+      }
+    });
+    document.body.appendChild(hiddenUploadInput);
+  }
+  hiddenUploadInput.accept =
+    kind === 'image' ? IMAGE_ACCEPT : kind === 'video' ? VIDEO_ACCEPT : ALL_MEDIA_ACCEPT;
+  hiddenUploadInput.multiple = true;
+  hiddenUploadInput.click();
 }
 
 function normalizeLang(code) {
@@ -767,14 +970,14 @@ function renderPaneHeader() {
         },
       })
     );
-    paneActions.appendChild(
-      el('button', {
-        type: 'button',
-        className: 'btn primary sm',
-        textContent: tr.wp.uploadLocal,
-        onClick: () => ensureUploadInput().click(),
-      })
-    );
+    const uploadHeaderBtn = el('button', {
+      type: 'button',
+      className: 'btn primary sm',
+      textContent: state.upload.active ? tr.wp.uploadUploading : tr.wp.uploadLocal,
+      onClick: () => openLocalMediaPicker('all'),
+    });
+    uploadHeaderBtn.disabled = state.upload.active;
+    paneActions.appendChild(uploadHeaderBtn);
   } else if (state.activeTab === 'css') {
     paneActions.appendChild(
       el('button', {
@@ -905,43 +1108,139 @@ function renderThemeTab() {
     ]),
   ]);
 
-  // 2. Presets (3x2 grid) + Appearance Mode (M3 Connected Group) & Custom Accent
-  const presetCards = presets.map((p) => {
-    const swatches = (p.swatches || []).map((hex) =>
+  // 2. 16-Preset M3 Expressive Gallery + Appearance Mode & Custom Accent
+  const darkCount = presets.filter((p) => p.appearance !== 'light').length;
+  const lightCount = presets.filter((p) => p.appearance === 'light').length;
+  if (!['all', 'dark', 'light'].includes(state.presetFilter)) {
+    state.presetFilter = 'all';
+  }
+
+  const presetFilterDefs = [
+    { value: 'all', label: formatTemplate(tr.theme.presetFilterAll, { n: presets.length }) },
+    { value: 'dark', label: formatTemplate(tr.theme.presetFilterDark, { n: darkCount }) },
+    { value: 'light', label: formatTemplate(tr.theme.presetFilterLight, { n: lightCount }) },
+  ];
+
+  const presetGridWrap = el('div', { className: 'preset-grid-host' });
+
+  function buildPresetCard(p) {
+    const rawSwatches =
+      Array.isArray(p.swatches) && p.swatches.length > 0
+        ? p.swatches.slice(0, 4)
+        : [
+            p.tokens?.['--background'] || '#0F131D',
+            p.tokens?.['--card'] || '#181E2C',
+            p.tokens?.['--primary'] || '#A8C7FA',
+            p.tokens?.['--foreground'] || '#E6EDF7',
+          ];
+    const swatches = rawSwatches.map((hex) =>
       el('span', { className: 'swatch-chip', style: { background: hex } })
     );
-    const toneLabel = p.appearance === 'light' ? tr.theme.toneLight : tr.theme.toneDark;
+    const isLight = p.appearance === 'light';
+    const toneLabel = isLight ? tr.theme.toneLight : tr.theme.toneDark;
     const isActive = cfg.theme.preset === p.id;
+    const pName =
+      typeof p.name === 'string'
+        ? p.name
+        : p.name?.[lang] || p.name?.en || p.name?.vi || p.id;
+    const pDesc =
+      typeof p.description === 'string'
+        ? p.description
+        : p.description?.[lang] || p.description?.en || p.description?.vi || '';
+    const accentHex = p.tokens?.['--primary'] || rawSwatches[2] || '#A8C7FA';
+
     return el(
       'button',
       {
         type: 'button',
         className: `preset-card${isActive ? ' active' : ''}`,
         'aria-pressed': isActive ? 'true' : 'false',
-        onClick: () =>
+        'data-preset-id': p.id,
+        'data-appearance': isLight ? 'light' : 'dark',
+        style: { '--preset-accent': accentHex },
+        onClick: () => {
+          if (!cfg.theme.accentColor && accentHex) {
+            applyDynamicAccent(accentHex);
+          }
           patchConfig(
             {
               theme: {
                 preset: p.id,
-                ...(p.appearance === 'light' ? { lightPreset: p.id } : { darkPreset: p.id }),
+                ...(isLight ? { lightPreset: p.id } : { darkPreset: p.id }),
               },
             },
             tr.toast.saved
-          ),
+          );
+        },
       },
       [
-        el('div', { className: 'field-row' }, [
-          el('span', { className: 'preset-name', textContent: p.name[lang] || p.name.en || p.id }),
-          el('div', { className: 'inline-group' }, [
-            el('span', { className: 'preset-tone', textContent: toneLabel }),
-            el('span', { className: 'preset-check-badge', 'aria-hidden': 'true' }, [makeCheckSvg('m3-check-xs')]),
+        el('div', { className: 'preset-card-top' }, [
+          el('span', { className: `preset-tone ${isLight ? 'is-light' : 'is-dark'}` }, [
+            el('span', { className: 'preset-tone-dot', 'aria-hidden': 'true' }),
+            el('span', { textContent: toneLabel }),
+          ]),
+          el('span', { className: 'preset-check-badge', 'aria-hidden': 'true' }, [
+            makeCheckSvg('m3-check-xs'),
           ]),
         ]),
-        el('div', { className: 'swatch-strip' }, swatches),
-        el('div', { className: 'preset-desc', textContent: p.description[lang] || p.description.en || '' }),
+        el('div', { className: 'swatch-strip', 'aria-hidden': 'true' }, swatches),
+        el('div', { className: 'preset-card-copy' }, [
+          el('span', { className: 'preset-name', title: pName, textContent: pName }),
+          el('div', { className: 'preset-desc', textContent: pDesc }),
+        ]),
       ]
     );
-  });
+  }
+
+  function renderPresetGrid() {
+    while (presetGridWrap.firstChild) presetGridWrap.removeChild(presetGridWrap.firstChild);
+    const filtered = presets.filter((p) => {
+      if (state.presetFilter === 'dark') return p.appearance !== 'light';
+      if (state.presetFilter === 'light') return p.appearance === 'light';
+      return true;
+    });
+    if (filtered.length === 0) {
+      presetGridWrap.appendChild(el('p', { className: 'panel-desc', textContent: tr.theme.presetsEmpty }));
+      return;
+    }
+    presetGridWrap.appendChild(
+      el('div', { className: 'preset-grid' }, filtered.map((p) => buildPresetCard(p)))
+    );
+  }
+
+  const presetFilterSeg = el(
+    'div',
+    { className: 'preset-filter-seg', role: 'group', 'aria-label': tr.theme.presetsTitle },
+    presetFilterDefs.map((def) => {
+      const isAct = state.presetFilter === def.value;
+      return el(
+        'button',
+        {
+          type: 'button',
+          className: `seg-btn${isAct ? ' active' : ''}`,
+          'aria-pressed': isAct ? 'true' : 'false',
+          'data-preset-filter': def.value,
+          onClick: () => {
+            if (state.presetFilter === def.value) return;
+            state.presetFilter = def.value;
+            const btns = presetFilterSeg.querySelectorAll('button');
+            btns.forEach((btn, idx) => {
+              const active = presetFilterDefs[idx].value === state.presetFilter;
+              btn.className = `seg-btn${active ? ' active' : ''}`;
+              btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+            renderPresetGrid();
+          },
+        },
+        [
+          el('span', { className: 'seg-check', 'aria-hidden': 'true' }, [makeCheckSvg('seg-check-icon')]),
+          el('span', { textContent: def.label }),
+        ]
+      );
+    })
+  );
+
+  renderPresetGrid();
 
   const modeSelect = makeConnectedGroup({
     value: cfg.theme.mode,
@@ -964,9 +1263,12 @@ function renderThemeTab() {
     patchConfig({ theme: { accentColor: colorPicker.value.toUpperCase() } }, tr.toast.saved)
   );
 
-  const presetsPanel = el('section', { className: 'panel' }, [
-    el('h2', { className: 'panel-title', textContent: tr.theme.presetsTitle }),
-    el('div', { className: 'preset-grid' }, presetCards),
+  const presetsPanel = el('section', { className: 'panel', id: 'presets-panel' }, [
+    el('div', { className: 'preset-panel-head' }, [
+      el('h2', { className: 'panel-title', textContent: tr.theme.presetsTitle }),
+      presetFilterSeg,
+    ]),
+    presetGridWrap,
     el('hr', { className: 'panel-divider' }),
     el('div', { className: 'grid-2' }, [
       el('div', { className: 'field-col' }, [
@@ -1649,6 +1951,8 @@ function renderAll(opts = {}) {
       refreshWeScan,
       refreshAdvisor,
       refreshPerf,
+      uploadLocalWallpapers,
+      openLocalMediaPicker,
       makeToggleRow,
       makeRangeField,
       makeCustomSelect,

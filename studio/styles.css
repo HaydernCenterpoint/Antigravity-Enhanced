@@ -147,6 +147,15 @@ html[data-studio-theme="light"] .we-thumb-badge {
   background: rgba(255, 255, 255, 0.92);
 }
 
+html[data-studio-theme="light"] .btn.tonal:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 24%, var(--md-sys-color-surface-container-highest));
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 42%, transparent);
+}
+
+html[data-studio-theme="light"] .swatch-chip {
+  border-color: rgba(24, 28, 36, 0.14);
+}
+
 .studio-theme-icon {
   width: 18px;
   height: 18px;
@@ -1089,11 +1098,45 @@ html[data-studio-theme="light"] .brand-title {
 }
 
 /* ============================================================================
- * M3 Expressive Preset Cards (Selectable Filled/Outlined Cards)
+ * M3 Expressive Preset Gallery (16-Preset Filterable Cards & Swatch Previews)
  * ========================================================================== */
+.preset-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.preset-filter-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.preset-filter-seg .seg-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.preset-filter-seg .seg-btn:first-child {
+  border-top-left-radius: var(--md-sys-shape-full);
+  border-bottom-left-radius: var(--md-sys-shape-full);
+  padding-left: 14px;
+}
+
+.preset-filter-seg .seg-btn:last-child {
+  border-top-right-radius: var(--md-sys-shape-full);
+  border-bottom-right-radius: var(--md-sys-shape-full);
+  padding-right: 14px;
+}
+
 .preset-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
   gap: 12px;
 }
 
@@ -1102,8 +1145,8 @@ html[data-studio-theme="light"] .brand-title {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 14px 16px;
+  gap: 10px;
+  padding: 12px 13px 13px;
   border-radius: var(--md-sys-shape-lg);
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container-high);
@@ -1120,23 +1163,34 @@ html[data-studio-theme="light"] .brand-title {
 }
 
 .preset-card:active {
-  transform: scale(0.975);
+  transform: scale(0.97);
   border-radius: var(--md-sys-shape-xl);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .preset-card:hover {
-    background: var(--md-sys-color-surface-container-highest);
-    border-color: var(--md-sys-color-outline-strong);
+    background: color-mix(in srgb, var(--preset-accent, var(--md-sys-color-primary)) 8%, var(--md-sys-color-surface-container-highest));
+    border-color: color-mix(in srgb, var(--preset-accent, var(--md-sys-color-primary)) 46%, var(--md-sys-color-outline-strong));
     transform: translateY(-2px);
     box-shadow: var(--md-sys-elev-2);
   }
 }
 
 .preset-card.active {
-  background: var(--md-sys-color-secondary-container);
+  background: color-mix(in srgb, var(--preset-accent, var(--md-sys-color-primary)) 16%, var(--md-sys-color-secondary-container));
   border-color: var(--md-sys-color-primary);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 34%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 42%, transparent),
+    0 6px 18px -6px color-mix(in srgb, var(--preset-accent, var(--md-sys-color-primary)) 34%, transparent),
+    var(--md-sys-elev-1);
+}
+
+.preset-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
 }
 
 .preset-check-badge {
@@ -1145,10 +1199,11 @@ html[data-studio-theme="light"] .brand-title {
   justify-content: center;
   width: 20px;
   height: 20px;
+  flex-shrink: 0;
   border-radius: var(--md-sys-shape-full);
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
-  transform: scale(0.5);
+  transform: scale(0.45);
   opacity: 0;
   transition:
     transform 280ms var(--md-motion-spring-fast-spatial),
@@ -1172,41 +1227,101 @@ html[data-studio-theme="light"] .brand-title {
   display: block;
 }
 
-.preset-name {
-  font-size: 13.5px;
+.preset-tone {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--md-sys-shape-full);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
+  font-size: 10.5px;
   font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--md-sys-color-on-surface-variant);
+  line-height: 1;
+}
+
+.preset-tone-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--md-sys-shape-full);
+  flex-shrink: 0;
+}
+
+.preset-tone.is-dark .preset-tone-dot {
+  background: #8AB4F8;
+}
+
+.preset-tone.is-light .preset-tone-dot {
+  background: #F5A623;
+}
+
+.preset-card.active .preset-tone {
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 38%, transparent);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, var(--md-sys-color-surface-container));
   color: var(--md-sys-color-on-surface);
 }
 
-.preset-tone {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--md-sys-color-on-surface-muted);
-}
-
 .swatch-strip {
-  display: flex;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: 1.3fr 1.05fr 1.15fr 0.75fr;
+  gap: 3px;
+  width: 100%;
+  height: 22px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid var(--md-sys-color-outline-variant);
 }
 
 .swatch-chip {
-  width: 22px;
-  height: 10px;
-  border-radius: var(--md-sys-shape-full);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  border: 1px solid rgba(128, 138, 160, 0.22);
   transition: transform 240ms var(--md-motion-spring-fast-spatial);
+}
+
+.swatch-chip:first-child {
+  border-top-left-radius: 7px;
+  border-bottom-left-radius: 7px;
+}
+
+.swatch-chip:last-child {
+  border-top-right-radius: 7px;
+  border-bottom-right-radius: 7px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .preset-card:hover .swatch-chip {
-    transform: scaleY(1.18);
+    transform: scaleY(1.1);
   }
 }
 
+.preset-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.preset-name {
+  font-family: var(--st-font-sans);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--md-sys-color-on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .preset-desc {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--md-sys-color-on-surface-variant);
-  line-height: 1.38;
+  line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -2175,6 +2290,276 @@ input[type="range"].m3-slider:active::-webkit-slider-thumb {
   transform: scale(1);
 }
 
+/* Compact M3 Expressive Switch Variant */
+.m3-switch-control.compact {
+  width: 40px;
+  height: 24px;
+}
+
+.m3-switch-control.compact .m3-switch-track {
+  width: 40px;
+  height: 24px;
+}
+
+.m3-switch-control.compact .m3-switch-thumb {
+  left: 3px;
+  width: 14px;
+  height: 14px;
+}
+
+.m3-switch-control.compact .m3-switch-input:checked + .m3-switch-track .m3-switch-thumb {
+  width: 18px;
+  height: 18px;
+  transform: translate3d(15px, -50%, 0) scale(1);
+}
+
+.m3-switch-control.compact:active .m3-switch-thumb {
+  width: 20px;
+  height: 20px;
+}
+
+.m3-switch-control.compact:active .m3-switch-input:checked + .m3-switch-track .m3-switch-thumb {
+  width: 20px;
+  height: 20px;
+  transform: translate3d(13px, -50%, 0);
+}
+
+/* ============================================================================
+ * M3 Expressive Local Media Upload Card / Dropzone (Vault Top)
+ * ========================================================================== */
+.wp-upload-dropzone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 16px 18px;
+  border-radius: var(--md-sys-shape-lg);
+  border: 1.5px dashed var(--md-sys-color-outline-strong);
+  cursor: pointer;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--md-sys-color-primary) 6%, var(--md-sys-color-surface-container-low)),
+    var(--md-sys-color-surface-container-high)
+  );
+  transition:
+    border-color 180ms var(--md-motion-ease-out),
+    background-color 180ms var(--md-motion-ease-out),
+    box-shadow 220ms var(--md-motion-ease-out),
+    transform 240ms var(--md-motion-spring-fast-spatial);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wp-upload-dropzone:hover:not(.is-uploading) {
+    border-color: color-mix(in srgb, var(--md-sys-color-primary) 54%, var(--md-sys-color-outline));
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--md-sys-color-primary) 10%, var(--md-sys-color-surface-container-low)),
+      var(--md-sys-color-surface-container-high)
+    );
+  }
+}
+
+.wp-upload-dropzone.is-dragover {
+  border-style: solid;
+  border-color: var(--md-sys-color-primary);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, var(--md-sys-color-surface-container-high));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--md-sys-color-primary) 24%, transparent),
+    var(--md-sys-elev-2);
+  transform: scale(1.006);
+}
+
+.wp-upload-dropzone.is-uploading {
+  cursor: default;
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 52%, var(--md-sys-color-outline-variant));
+}
+
+.wp-upload-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.wp-upload-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.wp-upload-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--md-sys-shape-md);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 28%, transparent);
+  transition:
+    transform 260ms var(--md-motion-spring-fast-spatial),
+    background-color 180ms var(--md-motion-ease-out),
+    color 180ms var(--md-motion-ease-out);
+}
+
+.wp-upload-dropzone.is-dragover .wp-upload-icon-badge {
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  transform: scale(1.08) translateY(-1px);
+}
+
+.wp-upload-hero-svg {
+  width: 20px;
+  height: 20px;
+}
+
+.wp-upload-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wp-upload-title {
+  font-family: var(--st-font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--md-sys-color-on-surface);
+}
+
+.wp-upload-desc {
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+  line-height: 1.4;
+}
+
+.wp-upload-dropzone.is-dragover .wp-upload-desc {
+  color: var(--md-sys-color-primary);
+  font-weight: 500;
+}
+
+.wp-upload-auto-apply {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 8px 5px 12px;
+  border-radius: var(--md-sys-shape-full);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container);
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+  transition: border-color 160ms var(--md-motion-ease-out), background-color 160ms var(--md-motion-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wp-upload-auto-apply:hover {
+    border-color: var(--md-sys-color-outline-strong);
+  }
+}
+
+.wp-upload-auto-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface-variant);
+  white-space: nowrap;
+}
+
+.wp-upload-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.wp-upload-formats {
+  font-size: 11.5px;
+  color: var(--md-sys-color-on-surface-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes wp-upload-sheen {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+.wp-upload-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  animation: m3-pane-enter-down 200ms var(--md-motion-ease-out);
+}
+
+.wp-upload-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wp-upload-file-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.wp-upload-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.wp-upload-bytes {
+  font-family: var(--st-font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface-muted);
+}
+
+.wp-upload-progress-track {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  border-radius: var(--md-sys-shape-full);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 16%, var(--md-sys-color-surface-container-highest));
+  overflow: hidden;
+}
+
+.wp-upload-bar-fill {
+  position: relative;
+  height: 100%;
+  width: 0%;
+  border-radius: var(--md-sys-shape-full);
+  background: var(--md-sys-color-primary);
+  overflow: hidden;
+  transition: width 120ms linear;
+}
+
+.wp-upload-bar-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.36), transparent);
+  animation: wp-upload-sheen 1.4s var(--md-motion-ease-out) infinite;
+}
+
 /* ============================================================================
  * M3 Wallpaper Media Cards (16:9 Grid)
  * ========================================================================== */
@@ -2547,7 +2932,7 @@ input[type="range"].m3-slider:active::-webkit-slider-thumb {
 
 @media (max-width: 900px) {
   .preset-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
   }
   .autostart-grid {
     grid-template-columns: minmax(0, 1fr);

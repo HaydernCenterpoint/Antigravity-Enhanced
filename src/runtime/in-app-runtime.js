@@ -30,12 +30,22 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const PRESET_SWATCHES = [
-    { id: 'midnight-glass', label: 'Midnight', bg: '#090D16', accent: '#38BDF8' },
-    { id: 'obsidian-slate', label: 'Obsidian', bg: '#0B0C10', accent: '#818CF8' },
-    { id: 'tokyo-night', label: 'Tokyo', bg: '#1A1B26', accent: '#7AA2F7' },
-    { id: 'frosted-daylight', label: 'Daylight', bg: '#F3F6FB', accent: '#2563EB' },
-    { id: 'warm-paper', label: 'Paper', bg: '#F7F4EC', accent: '#C25934' },
-    { id: 'nord-snow', label: 'Nord', bg: '#ECEFF4', accent: '#5E81AC' },
+    { id: 'midnight-glass', label: 'Midnight', bg: '#090D16', accent: '#38BDF8', appearance: 'dark' },
+    { id: 'obsidian-slate', label: 'Obsidian', bg: '#0B0C10', accent: '#818CF8', appearance: 'dark' },
+    { id: 'tokyo-night', label: 'Tokyo', bg: '#1A1B26', accent: '#7AA2F7', appearance: 'dark' },
+    { id: 'sakura', label: 'Sakura', bg: '#140D15', accent: '#F472B6', appearance: 'dark' },
+    { id: 'crimson', label: 'Crimson', bg: '#12090C', accent: '#F43F5E', appearance: 'dark' },
+    { id: 'catppuccin-mocha', label: 'Mocha', bg: '#1E1E2E', accent: '#CBA6F7', appearance: 'dark' },
+    { id: 'dracula', label: 'Dracula', bg: '#282A36', accent: '#BD93F9', appearance: 'dark' },
+    { id: 'rose-pine', label: 'Rosé Pine', bg: '#191724', accent: '#EBBCBA', appearance: 'dark' },
+    { id: 'gruvbox', label: 'Gruvbox', bg: '#1D2021', accent: '#FABD2F', appearance: 'dark' },
+    { id: 'cyberpunk', label: 'Cyberpunk', bg: '#0D091A', accent: '#FF2E97', appearance: 'dark' },
+    { id: 'emerald', label: 'Emerald', bg: '#091512', accent: '#34D399', appearance: 'dark' },
+    { id: 'amethyst', label: 'Amethyst', bg: '#110D1D', accent: '#A855F7', appearance: 'dark' },
+    { id: 'frosted-daylight', label: 'Daylight', bg: '#F3F6FB', accent: '#2563EB', appearance: 'light' },
+    { id: 'warm-paper', label: 'Paper', bg: '#F7F4EC', accent: '#B94F2A', appearance: 'light' },
+    { id: 'nord-snow', label: 'Nord', bg: '#ECEFF4', accent: '#4C6F99', appearance: 'light' },
+    { id: 'sakura-day', label: 'Sakura Day', bg: '#FFF5F8', accent: '#DB2777', appearance: 'light' },
   ];
 
   const MODEL_BRAND_RULES = [
@@ -699,6 +709,7 @@
   let holeTrackUntil = 0;
   let holeStableFrames = 0;
   let lastClipPath = '';
+  let lastWpTopPx = null;
   let auxAnimSplit = null;
   let auxAnimMode = '';
   let auxAnimTimer = null;
@@ -1296,6 +1307,40 @@
     }
   }
 
+  function measureWallpaperTopOffset() {
+    const topBar = G.document.querySelector('.agy-shell > .shrink-0.flex.bg-sidebar');
+    if (!topBar || typeof topBar.getBoundingClientRect !== 'function') return 0;
+    try {
+      const rect = topBar.getBoundingClientRect();
+      if (!rect) return 0;
+      const h = Number(rect.height);
+      const b = Number(rect.bottom);
+      if (Number.isFinite(h) && h >= 16 && h <= 64 && Number.isFinite(b) && b > 0) {
+        return Math.round(b);
+      }
+    } catch {
+      // Ignore layout read errors in headless/mock environments
+    }
+    return 0;
+  }
+
+  function syncWallpaperTopOffset(wpRoot = null) {
+    const wpTop = measureWallpaperTopOffset();
+    const pxVal = `${wpTop}px`;
+    const html = G.document.documentElement;
+    if (lastWpTopPx !== wpTop) {
+      lastWpTopPx = wpTop;
+      if (html && html.style.getPropertyValue('--atelier-wp-top') !== pxVal) {
+        html.style.setProperty('--atelier-wp-top', pxVal);
+      }
+    }
+    const rootNode = wpRoot || G.document.getElementById(WALLPAPER_ID);
+    if (rootNode && rootNode.style.getPropertyValue('--atelier-wp-top') !== pxVal) {
+      rootNode.style.setProperty('--atelier-wp-top', pxVal);
+    }
+    return wpTop;
+  }
+
   function syncBrowserHoleCutout(refreshObservations = false) {
     const html = G.document.documentElement;
     const body = G.document.body;
@@ -1321,6 +1366,8 @@
       }
       return;
     }
+
+    const wpTop = syncWallpaperTopOffset(wpRoot);
 
     if (refreshObservations || observedHoleTargets.size <= 1) {
       syncSidePanelStates();
@@ -1349,20 +1396,24 @@
     const rects = collectBrowserHoleRects();
     const vw = Math.max(1, G.innerWidth || html?.clientWidth || 1920);
     const vh = Math.max(1, G.innerHeight || html?.clientHeight || 1080);
+    const outerW = vw;
+    const outerH = Math.max(1, vh - wpTop);
 
     if (wpRoot && rects.length > 0) {
       // Disjoint subpaths via path(evenodd, ...) eliminate the 1px Skia bridge seam artifact produced by polygon(evenodd, ...)
-      const outerPath = `M 0 0 H ${vw} V ${vh} H 0 Z`;
+      const outerPath = `M 0 0 H ${outerW} V ${outerH} H 0 Z`;
       const cutouts = rects
         .map((r) => {
-          const x1 = Math.max(0, Math.min(vw, Math.floor(r.left)));
-          const y1 = Math.max(0, Math.min(vh, Math.floor(r.top)));
-          const x2 = Math.max(0, Math.min(vw, Math.ceil(r.right)));
-          const y2 = Math.max(0, Math.min(vh, Math.ceil(r.bottom)));
+          const x1 = Math.max(0, Math.min(outerW, Math.floor(r.left)));
+          const y1 = Math.max(0, Math.min(outerH, Math.floor(r.top - wpTop)));
+          const x2 = Math.max(0, Math.min(outerW, Math.ceil(r.right)));
+          const y2 = Math.max(0, Math.min(outerH, Math.ceil(r.bottom - wpTop)));
+          if (y2 <= y1 || x2 <= x1) return '';
           return `M ${x1} ${y1} H ${x2} V ${y2} H ${x1} Z`;
         })
+        .filter(Boolean)
         .join(' ');
-      const nextClip = `path(evenodd, "${outerPath} ${cutouts}")`;
+      const nextClip = cutouts ? `path(evenodd, "${outerPath} ${cutouts}")` : '';
       if (lastClipPath !== nextClip) {
         wpRoot.style.clipPath = nextClip;
         lastClipPath = nextClip;
@@ -1553,8 +1604,9 @@
       : (mediaNode.videoHeight || mediaNode.naturalHeight || 0);
     if (natW <= 0 || natH <= 0) return;
 
+    const wpTop = syncWallpaperTopOffset(wpRoot);
     const boxW = Math.max(1, G.innerWidth || G.document.documentElement?.clientWidth || 1);
-    const boxH = Math.max(1, G.innerHeight || G.document.documentElement?.clientHeight || 1);
+    const boxH = Math.max(1, (G.innerHeight || G.document.documentElement?.clientHeight || 1) - wpTop);
     const configuredFit = state.config?.wallpaper?.fit || 'cover';
     const framingSig = `${configuredFit}|${boxW}x${boxH}|${natW}x${natH}`;
     if (lastFramingMediaNode === mediaNode && lastFramingSig === framingSig) {
@@ -1838,6 +1890,7 @@
       G.document.body.insertBefore(rootEl, G.document.body.firstChild);
     }
 
+    syncWallpaperTopOffset(rootEl);
     syncBrowserHoleCutout();
 
     const verTag = wp.sizeBytes || wp.extractorVersion || '';
@@ -5013,7 +5066,33 @@
           }
           .m3-switch:active .m3-switch-thumb { width: 21px; height: 21px; }
           .m3-switch[aria-checked="true"]:active .m3-switch-thumb { width: 22px; height: 22px; transform: translate3d(14px, -50%, 0); }
-          .preset-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+          .preset-grid {
+            display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+            max-height: 174px; overflow-y: auto; padding-right: 2px;
+            overscroll-behavior: contain;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+          }
+          :host([data-m3-theme="light"]) .preset-grid {
+            scrollbar-color: rgba(15, 23, 42, 0.22) transparent;
+          }
+          .preset-grid::-webkit-scrollbar { width: 4px; }
+          .preset-grid::-webkit-scrollbar-track { background: transparent; }
+          .preset-grid::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.22); border-radius: 999px;
+          }
+          .preset-grid::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.38);
+          }
+          :host([data-m3-theme="light"]) .preset-grid::-webkit-scrollbar-thumb {
+            background: rgba(15, 23, 42, 0.20);
+          }
+          :host([data-m3-theme="light"]) .preset-grid::-webkit-scrollbar-thumb:hover {
+            background: rgba(15, 23, 42, 0.36);
+          }
+          .preset-chip-label {
+            min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+          }
           .preset-chip {
             position: relative; overflow: hidden;
             display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px;
@@ -5582,12 +5661,13 @@
                 {
                   type: 'button',
                   className: `preset-chip${isAct ? ' active' : ''}`,
+                  'data-preset-id': p.id,
                   'aria-pressed': isAct ? 'true' : 'false',
                   onClick: () =>
                     pushConfigPatch({
                       theme: {
                         preset: p.id,
-                        ...(p.id === 'frosted-daylight' || p.id === 'warm-paper' || p.id === 'nord-snow'
+                        ...(p.appearance === 'light'
                           ? { lightPreset: p.id }
                           : { darkPreset: p.id }),
                       },
@@ -5595,7 +5675,7 @@
                 },
                 [
                   el('span', { className: 'swatch', style: { background: p.bg, borderColor: p.accent } }),
-                  el('span', { textContent: p.label }),
+                  el('span', { className: 'preset-chip-label', textContent: p.label }),
                   el('span', { className: 'preset-chip-chk', textContent: '✓', 'aria-hidden': 'true' }),
                 ]
               );
@@ -6434,6 +6514,7 @@
     holeTrackUntil = 0;
     holeStableFrames = 0;
     lastClipPath = '';
+    lastWpTopPx = null;
     clearAuxPanelAnim(false);
     onAuxSashPointerUp();
     lastDockedState = null;
@@ -6558,6 +6639,7 @@
       html.removeAttribute('data-ag-atelier-browser-hole');
       html.removeAttribute('data-ag-atelier-hole-clipped');
       html.removeAttribute('data-ag-atelier-hidden');
+      html.style.removeProperty('--atelier-wp-top');
       if (html.dataset && 'agAtelierHidden' in html.dataset) delete html.dataset.agAtelierHidden;
       html.style.removeProperty('--atelier-boot-bg');
     }

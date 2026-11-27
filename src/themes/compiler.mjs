@@ -100,7 +100,10 @@ html {
 
 #ag-atelier-wallpaper-root {
   position: fixed;
-  inset: 0;
+  top: var(--atelier-wp-top, 0px);
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: -1;
   pointer-events: none;
   overflow: hidden;

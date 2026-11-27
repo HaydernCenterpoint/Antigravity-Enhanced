@@ -53,6 +53,52 @@ function formatHardwareLine(hw) {
   return parts.join(' · ');
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function makeWpSvgIcon(className, paths, strokeWidth = '1.8') {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', className);
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', strokeWidth);
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const spec of paths) {
+    const node = document.createElementNS(SVG_NS, spec.tag || 'path');
+    for (const [attr, val] of Object.entries(spec)) {
+      if (attr === 'tag') continue;
+      node.setAttribute(attr, String(val));
+    }
+    svg.appendChild(node);
+  }
+  return svg;
+}
+
+function makeUploadIconSvg(className = 'btn-icon') {
+  return makeWpSvgIcon(className, [
+    { d: 'M12 16V4' },
+    { d: 'M7.5 8.5L12 4l4.5 4.5' },
+    { d: 'M4 15.5v2.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2.5' },
+  ]);
+}
+
+function makeImageIconSvg(className = 'btn-icon') {
+  return makeWpSvgIcon(className, [
+    { tag: 'rect', x: '3', y: '4', width: '18', height: '16', rx: '2.5' },
+    { tag: 'circle', cx: '8.5', cy: '9.5', r: '1.5' },
+    { d: 'M21 15l-4.5-4.5L7 20' },
+  ]);
+}
+
+function makeVideoIconSvg(className = 'btn-icon') {
+  return makeWpSvgIcon(className, [
+    { tag: 'rect', x: '2.5', y: '5', width: '19', height: '14', rx: '2.5' },
+    { d: 'M10 9.5l5 2.5-5 2.5v-5z' },
+  ]);
+}
+
 function makeThumbNode(el, src, alt, fallbackText, activeLabel) {
   const wrap = el('div', { className: 'we-thumb' });
   if (src) {
@@ -88,6 +134,8 @@ export function renderWallpaperTab(container, state, ctx) {
     refreshWeScan,
     refreshAdvisor,
     refreshPerf,
+    uploadLocalWallpapers,
+    openLocalMediaPicker,
     makeToggleRow,
     makeRangeField,
     makeCustomSelect,
@@ -348,7 +396,211 @@ export function renderWallpaperTab(container, state, ctx) {
 
   container.appendChild(el('section', { className: 'panel panel-compact', id: 'advisor-panel' }, advisorChildren));
 
-  // 3. Installed Wallpaper Vault
+  // 3. Installed Wallpaper Vault (with Prominent M3 Expressive Local Media Upload Dropzone)
+  const uploadState = state.upload || {
+    active: false,
+    autoApply: true,
+    fileName: '',
+    fileIndex: 0,
+    totalFiles: 0,
+    loadedBytes: 0,
+    totalBytes: 0,
+    percent: 0,
+  };
+  const isUploading = Boolean(uploadState.active);
+
+  const autoApplyInput = el('input', { type: 'checkbox', className: 'm3-switch-input' });
+  autoApplyInput.checked = uploadState.autoApply !== false;
+  autoApplyInput.disabled = isUploading;
+  autoApplyInput.addEventListener('change', () => {
+    if (state.upload) {
+      state.upload.autoApply = autoApplyInput.checked;
+    }
+  });
+  const autoApplyControl = el('label', { className: 'wp-upload-auto-apply' }, [
+    el('span', { className: 'wp-upload-auto-label', textContent: tr.wp.uploadAutoApply }),
+    el('span', { className: 'm3-switch-control compact' }, [
+      autoApplyInput,
+      el('span', { className: 'm3-switch-track', 'aria-hidden': 'true' }, [
+        el('span', { className: 'm3-switch-thumb' }, [
+          typeof makeCheckSvg === 'function' ? makeCheckSvg('m3-switch-icon') : '✓',
+        ]),
+      ]),
+    ]),
+  ]);
+
+  const uploadDescEl = el('div', {
+    className: 'wp-upload-desc',
+    textContent: tr.wp.uploadDesc,
+  });
+
+  const pickAllBtn = el(
+    'button',
+    {
+      type: 'button',
+      className: 'btn primary sm',
+      onClick: (ev) => {
+        ev.stopPropagation();
+        if (typeof openLocalMediaPicker === 'function') openLocalMediaPicker('all');
+      },
+    },
+    [
+      makeUploadIconSvg('btn-icon'),
+      el('span', { textContent: isUploading ? tr.wp.uploadUploading : tr.wp.uploadPickAll }),
+    ]
+  );
+  pickAllBtn.disabled = isUploading;
+
+  const pickImageBtn = el(
+    'button',
+    {
+      type: 'button',
+      className: 'btn tonal sm',
+      onClick: (ev) => {
+        ev.stopPropagation();
+        if (typeof openLocalMediaPicker === 'function') openLocalMediaPicker('image');
+      },
+    },
+    [makeImageIconSvg('btn-icon'), el('span', { textContent: tr.wp.uploadPickImage })]
+  );
+  pickImageBtn.disabled = isUploading;
+
+  const pickVideoBtn = el(
+    'button',
+    {
+      type: 'button',
+      className: 'btn tonal sm',
+      onClick: (ev) => {
+        ev.stopPropagation();
+        if (typeof openLocalMediaPicker === 'function') openLocalMediaPicker('video');
+      },
+    },
+    [makeVideoIconSvg('btn-icon'), el('span', { textContent: tr.wp.uploadPickVideo })]
+  );
+  pickVideoBtn.disabled = isUploading;
+
+  const currentPct = Math.max(0, Math.min(100, Math.round(Number(uploadState.percent || 0))));
+  const uploadProgressNode = isUploading
+    ? el('div', { className: 'wp-upload-progress', id: 'wp-upload-progress' }, [
+        el('div', { className: 'wp-upload-progress-meta' }, [
+          el('span', {
+            className: 'wp-upload-file-name',
+            id: 'wp-upload-file',
+            textContent:
+              uploadState.totalFiles > 1
+                ? formatTemplate(tr.wp.uploadProgressFile, {
+                    index: uploadState.fileIndex || 1,
+                    total: uploadState.totalFiles,
+                    name: uploadState.fileName || '',
+                  })
+                : uploadState.fileName || tr.wp.uploadUploading,
+          }),
+          el('div', { className: 'wp-upload-stats' }, [
+            el('span', {
+              className: 'wp-upload-bytes',
+              id: 'wp-upload-bytes',
+              textContent: `${formatBytes(uploadState.loadedBytes)} / ${formatBytes(uploadState.totalBytes)}`,
+            }),
+            el('span', {
+              className: 'numeric-readout',
+              id: 'wp-upload-pct',
+              textContent: `${currentPct}%`,
+            }),
+          ]),
+        ]),
+        el(
+          'div',
+          {
+            className: 'wp-upload-progress-track',
+            id: 'wp-upload-progress-track',
+            role: 'progressbar',
+            'aria-valuemin': '0',
+            'aria-valuemax': '100',
+            'aria-valuenow': String(currentPct),
+          },
+          [
+            el('div', {
+              className: 'wp-upload-bar-fill',
+              id: 'wp-upload-bar-fill',
+              style: { width: `${currentPct}%` },
+            }),
+          ]
+        ),
+      ])
+    : null;
+
+  const uploadDropzone = el(
+    'div',
+    {
+      className: `wp-upload-dropzone${isUploading ? ' is-uploading' : ''}`,
+      id: 'wp-upload-dropzone',
+    },
+    [
+      el('div', { className: 'wp-upload-head' }, [
+        el('div', { className: 'wp-upload-hero' }, [
+          el('div', { className: 'wp-upload-icon-badge', 'aria-hidden': 'true' }, [
+            makeUploadIconSvg('wp-upload-hero-svg'),
+          ]),
+          el('div', { className: 'wp-upload-copy' }, [
+            el('div', { className: 'wp-upload-title', textContent: tr.wp.uploadTitle }),
+            uploadDescEl,
+          ]),
+        ]),
+        autoApplyControl,
+      ]),
+      el('div', { className: 'wp-upload-actions' }, [
+        el('div', { className: 'inline-group' }, [pickAllBtn, pickImageBtn, pickVideoBtn]),
+        el('span', { className: 'wp-upload-formats', textContent: tr.wp.uploadFormats }),
+      ]),
+      uploadProgressNode,
+    ]
+  );
+
+  let dragDepth = 0;
+  uploadDropzone.addEventListener('dragenter', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (state.upload?.active) return;
+    dragDepth += 1;
+    uploadDropzone.classList.add('is-dragover');
+    uploadDescEl.textContent = tr.wp.uploadDropActive;
+  });
+  uploadDropzone.addEventListener('dragover', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.dataTransfer) {
+      ev.dataTransfer.dropEffect = state.upload?.active ? 'none' : 'copy';
+    }
+  });
+  uploadDropzone.addEventListener('dragleave', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) {
+      uploadDropzone.classList.remove('is-dragover');
+      uploadDescEl.textContent = tr.wp.uploadDesc;
+    }
+  });
+  uploadDropzone.addEventListener('drop', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    dragDepth = 0;
+    uploadDropzone.classList.remove('is-dragover');
+    uploadDescEl.textContent = tr.wp.uploadDesc;
+    if (state.upload?.active) return;
+    const files = Array.from(ev.dataTransfer?.files || []);
+    if (files.length > 0 && typeof uploadLocalWallpapers === 'function') {
+      uploadLocalWallpapers(files);
+    }
+  });
+  uploadDropzone.addEventListener('click', (ev) => {
+    if (state.upload?.active) return;
+    if (ev.target?.closest?.('button, label, input, a')) return;
+    if (typeof openLocalMediaPicker === 'function') {
+      openLocalMediaPicker('all');
+    }
+  });
+
   const vaultListEl =
     vault.length === 0
       ? el('p', { className: 'panel-desc', textContent: tr.wp.emptyVault })
@@ -358,7 +610,7 @@ export function renderWallpaperTab(container, state, ctx) {
           vault.map((vItem) => {
             const attachInput = el('input', {
               type: 'file',
-              accept: '.mp4,.webm,.mov,.m4v',
+              accept: '.mp4,.webm,.mov,.m4v,.mkv',
               style: { display: 'none' },
             });
             attachInput.addEventListener('change', async () => {
@@ -561,11 +813,12 @@ export function renderWallpaperTab(container, state, ctx) {
         );
 
   container.appendChild(
-    el('section', { className: 'panel' }, [
+    el('section', { className: 'panel', id: 'vault-panel' }, [
       el('div', { className: 'panel-head' }, [
         el('h2', { className: 'panel-title', textContent: tr.wp.vaultTitle }),
         el('span', { className: 'numeric-readout', textContent: formatTemplate(tr.wp.itemCount, { n: vault.length }) }),
       ]),
+      uploadDropzone,
       vaultListEl,
     ])
   );
@@ -648,7 +901,6 @@ export function renderWallpaperTab(container, state, ctx) {
     ]);
   }
 
-  const SVG_NS = 'http://www.w3.org/2000/svg';
   const searchIconSvg = document.createElementNS(SVG_NS, 'svg');
   searchIconSvg.setAttribute('class', 'm3-search-icon');
   searchIconSvg.setAttribute('viewBox', '0 0 24 24');

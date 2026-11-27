@@ -4,7 +4,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { scanWallpaperEngineLibrary } from '../src/wallpaper/discovery.mjs';
+import {
+  buildMultiDriveCandidates,
+  clearDiscoveryCache,
+  discoverSteamRoots,
+  getMountedWindowsDrives,
+  inferSteamRootFromPath,
+  isWallpaperEngineInstallDir,
+  normalizeDiscoveryPath,
+  normalizePathKey,
+  parseWallpaperEngineConfig,
+  parseWindowsProbeOutput,
+  probeWindowsWallpaperEngineHost,
+  scanWallpaperEngineLibrary,
+} from '../src/wallpaper/discovery.mjs';
 import {
   decodeDxt1,
   decodeDxt3,
@@ -1433,6 +1446,367 @@ test('video-optimizer builds safe ffmpeg Eco/Thumbnail/Spritesheet args and vaul
     assert.equal(rev.item.convertedToVideo, false);
     assert.equal(rev.item.spritesheet.frames.length, 2);
     assert.equal(fs.existsSync(path.join(ssDir, 'eco-media.mp4')), false);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('parseWindowsProbeOutput parses PowerShell TSV, reg.exe query, JSON, running WE processes, and filters non-path noise', () => {
+  // 1. PowerShell TSV output covering all 5 registry keys + running wallpaper64.exe + casing dedup
+  const psTsv = [
+    'REG\tHKCU_STEAM\tSteamPath\tc:/program files (x86)/steam',
+    'REG\tHKCU_STEAM\tSteamExe\tc:/program files (x86)/steam/steam.exe',
+    'REG\tHKLM_STEAM32\tInstallPath\tC:\\Program Files (x86)\\Steam',
+    'REG\tHKLM_STEAM64\tInstallPath\tD:\\Games\\Steam',
+    'REG\tUNINSTALL_431960\tInstallLocation\tD:\\SteamLibrary\\steamapps\\common\\wallpaper_engine',
+    'REG\tUNINSTALL_431960\tDisplayIcon\tC:\\Program Files (x86)\\Steam\\steam\\games\\431960.ico',
+    'REG\tUNINSTALL_431960\tUninstallString\t"C:\\Program Files (x86)\\Steam\\steam.exe" steam://uninstall/431960',
+    'REG\tHKCU_WE\tinstallPath\t"E:\\Games\\Wallpaper Engine\\wallpaper64.exe" -silent',
+    'REG\tHKCU_WE\tconfigPath\tE:\\Games\\Wallpaper Engine\\config.json',
+    'REG\tHKCU_WE\tinitialVersion\t2.4.82',
+    'REG\tHKCU_WE\tsomeHash\tfe38490da555adbe233ca450e17727434c98e700cc12bd1e19087176043cc47f',
+    'REG\tHKCU_WE\thomepage\thttps://www.wallpaperengine.io/',
+    'PROC\twallpaper64\tF:\\Portable\\Wallpaper Engine\\wallpaper64.exe',
+  ].join('\n');
+
+  const parsedTs = parseWindowsProbeOutput(psTsv);
+  assert.deepEqual(parsedTs.steamRoots, [
+    'C:\\Program Files (x86)\\Steam',
+    'D:\\Games\\Steam',
+    'D:\\SteamLibrary',
+  ]);
+  assert.deepEqual(parsedTs.wallpaperEngineDirs, [
+    'D:\\SteamLibrary\\steamapps\\common\\wallpaper_engine',
+    'E:\\Games\\Wallpaper Engine',
+    'F:\\Portable\\Wallpaper Engine',
+  ]);
+  assert.deepEqual(parsedTs.runningProcesses, [
+    'F:\\Portable\\Wallpaper Engine\\wallpaper64.exe',
+  ]);
+  assert.equal(
+    parsedTs.wallpaperEngineDirs.some((d) => /steam[\\/]games/i.test(d)),
+    false,
+    'Steam .ico icon folder must never be misclassified as a Wallpaper Engine dir'
+  );
+
+  // 2. Standard `reg.exe query` output parsing
+  const regQueryText = `
+HKEY_CURRENT_USER\\Software\\Valve\\Steam
+    SteamPath    REG_SZ    c:/steam
+    SteamExe    REG_SZ    c:/steam/steam.exe
+
+HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Valve\\Steam
+    InstallPath    REG_SZ    C:\\Steam
+
+HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App 431960
+    InstallLocation    REG_SZ    G:\\SteamLibrary\\steamapps\\common\\wallpaper_engine
+    DisplayIcon    REG_SZ    "G:\\SteamLibrary\\steamapps\\common\\wallpaper_engine\\launcher.exe",0
+
+HKEY_CURRENT_USER\\Software\\WallpaperEngine
+    installPath    REG_SZ    H:\\Wallpaper Engine\\wallpaper32.exe
+`;
+  const parsedReg = parseWindowsProbeOutput(regQueryText);
+  assert.deepEqual(parsedReg.steamRoots, ['C:\\Steam', 'G:\\SteamLibrary']);
+  assert.deepEqual(parsedReg.wallpaperEngineDirs, [
+    'G:\\SteamLibrary\\steamapps\\common\\wallpaper_engine',
+    'H:\\Wallpaper Engine',
+  ]);
+
+  // 3. probeWindowsWallpaperEngineHost: PowerShell fails -> falls back to reg.exe cleanly; both fail -> safe empty result
+  let calls = 0;
+  const fallbackProbe = probeWindowsWallpaperEngineHost({
+    platform: 'win32',
+    execImpl: (cmd) => {
+      calls++;
+      if (cmd === 'powershell.exe') throw new Error('powershell disabled');
+      return regQueryText;
+    },
+  });
+  assert.equal(calls, 2);
+  assert.equal(fallbackProbe.probeSource, 'reg');
+  assert.deepEqual(fallbackProbe.steamRoots, ['C:\\Steam', 'G:\\SteamLibrary']);
+
+  const failedProbe = probeWindowsWallpaperEngineHost({
+    platform: 'win32',
+    execImpl: () => {
+      throw new Error('blocked');
+    },
+  });
+  assert.equal(failedProbe.probeSource, 'unavailable');
+  assert.deepEqual(failedProbe.steamRoots, []);
+  assert.deepEqual(failedProbe.wallpaperEngineDirs, []);
+
+  // Non-Windows skips cleanly
+  const nonWinProbe = probeWindowsWallpaperEngineHost({ platform: 'linux' });
+  assert.equal(nonWinProbe.probeSource, 'non-windows');
+  assert.deepEqual(nonWinProbe.steamRoots, []);
+
+  // Pure helper checks
+  assert.equal(normalizeDiscoveryPath('c:/program files/steam/', 'win32'), 'C:\\program files\\steam');
+  assert.equal(
+    normalizePathKey('C:\\Program Files (x86)\\Steam\\', 'win32'),
+    normalizePathKey('c:/program files (x86)/steam', 'win32')
+  );
+  assert.equal(
+    inferSteamRootFromPath('D:\\Games\\SteamLibrary\\steamapps\\workshop\\content\\431960\\123456', 'win32'),
+    'D:\\Games\\SteamLibrary'
+  );
+});
+
+test('parseWallpaperEngineConfig extracts multi-user active desktop wallpapers, playlists, custom project folders, and inferred Steam roots', () => {
+  const sampleConfig = {
+    '?installdirectory': 'E:/Apps/Wallpaper Engine',
+    testuser: {
+      general: {
+        wallpaperconfig: {
+          selectedwallpapers: {
+            Monitor0: { file: 'G:/SteamLibrary/steamapps/workshop/content/431960/2841366957/project.json' },
+            Monitor1: { file: 'H:/CustomProjects/rainy_desk/project.json' },
+          },
+        },
+        playlists: [
+          {
+            name: 'Night Vibes',
+            items: [
+              'G:/SteamLibrary/steamapps/workshop/content/431960/111222333/project.json',
+              'H:/PlaylistClips/synthwave_road/project.json',
+            ],
+          },
+        ],
+        browser: {
+          folders: [
+            { title: 'Favorites', items: { 'H:/FolderWallpapers/aurora_sky/project.json': 1 } },
+          ],
+        },
+        editor: {
+          recentfiles: ['H:/MyEdits/cyber_city/project.json'],
+        },
+      },
+    },
+  };
+
+  const parsed = parseWallpaperEngineConfig(sampleConfig, 'win32');
+  assert.equal(parsed.activeIds.has('2841366957'), true);
+  assert.equal(parsed.activeIds.has('111222333'), false, 'playlist items should not be falsely marked active');
+  assert.equal(parsed.activePaths.has(path.normalize('H:/CustomProjects/rainy_desk/project.json').toLowerCase()), true);
+  assert.deepEqual(parsed.installDirectories, ['E:\\Apps\\Wallpaper Engine']);
+  assert.deepEqual(parsed.inferredSteamRoots, ['G:\\SteamLibrary']);
+  assert.equal(parsed.playlistPaths.length, 2);
+  assert.ok(parsed.projectDirs.includes('H:\\CustomProjects\\rainy_desk'));
+  assert.ok(parsed.projectDirs.includes('H:\\PlaylistClips\\synthwave_road'));
+  assert.ok(parsed.projectDirs.includes('H:\\FolderWallpapers\\aurora_sky'));
+  assert.ok(parsed.projectDirs.includes('H:\\MyEdits\\cyber_city'));
+});
+
+test('multi-drive SteamLibrary + Workshop 431960 + standalone WE folder + config.json playlist auto-discovery', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-multidrive-'));
+  try {
+    const driveC = path.join(tempDir, 'DriveC');
+    const driveD = path.join(tempDir, 'DriveD');
+    const driveE = path.join(tempDir, 'DriveE');
+    const driveF = path.join(tempDir, 'DriveF');
+
+    // Drive C: Program Files (x86)\Steam with libraryfolders.vdf pointing to DriveF\CustomSteamLib
+    const steamC = path.join(driveC, 'Program Files (x86)', 'Steam');
+    const steamF = path.join(driveF, 'CustomSteamLib');
+    fs.mkdirSync(path.join(steamC, 'steamapps'), { recursive: true });
+    fs.mkdirSync(path.join(steamF, 'steamapps', 'workshop', 'content', '431960', '500001'), { recursive: true });
+    fs.writeFileSync(
+      path.join(steamC, 'steamapps', 'libraryfolders.vdf'),
+      `"libraryfolders" { "0" { "path" "${steamC.replace(/\\/g, '\\\\')}" } "1" { "path" "${steamF.replace(/\\/g, '\\\\')}" } }`,
+      'utf8'
+    );
+    const wsItemF = path.join(steamF, 'steamapps', 'workshop', 'content', '431960', '500001');
+    fs.writeFileSync(path.join(wsItemF, 'project.json'), JSON.stringify({ title: 'VDF Library Fog', type: 'video', file: 'fog.mp4' }));
+    fs.writeFileSync(path.join(wsItemF, 'fog.mp4'), Buffer.from('MP4'));
+
+    // Drive D: Games\SteamLibrary with Workshop 431960 (NOT in VDF — found via multi-drive scan!)
+    const steamD = path.join(driveD, 'Games', 'SteamLibrary');
+    const wsItemD = path.join(steamD, 'steamapps', 'workshop', 'content', '431960', '500002');
+    fs.mkdirSync(wsItemD, { recursive: true });
+    fs.writeFileSync(path.join(wsItemD, 'project.json'), JSON.stringify({ title: 'Drive D Ocean Loop', type: 'video', file: 'ocean.mp4' }));
+    fs.writeFileSync(path.join(wsItemD, 'ocean.mp4'), Buffer.from('MP4'));
+
+    // Drive F external custom playlist project referenced by standalone WE config.json
+    const playlistProjDir = path.join(driveF, 'PlaylistCustom', 'neon_grid');
+    fs.mkdirSync(playlistProjDir, { recursive: true });
+    fs.writeFileSync(path.join(playlistProjDir, 'project.json'), JSON.stringify({ title: 'Neon Grid Playlist', type: 'web', file: 'index.html' }));
+    fs.writeFileSync(path.join(playlistProjDir, 'index.html'), '<html><body>Grid</body></html>');
+
+    // Drive E: Standalone non-Steam WE folder under Games\Wallpaper Engine
+    const standaloneWe = path.join(driveE, 'Games', 'Wallpaper Engine');
+    const myProjDir = path.join(standaloneWe, 'projects', 'myprojects', 'aurora_loop');
+    fs.mkdirSync(myProjDir, { recursive: true });
+    fs.writeFileSync(path.join(standaloneWe, 'wallpaper64.exe'), Buffer.from('MZ'));
+    fs.writeFileSync(path.join(myProjDir, 'project.json'), JSON.stringify({ title: 'Standalone Aurora', type: 'video', file: 'aurora.webm' }));
+    fs.writeFileSync(path.join(myProjDir, 'aurora.webm'), Buffer.from('WEBM'));
+    fs.writeFileSync(
+      path.join(standaloneWe, 'config.json'),
+      JSON.stringify({
+        '?installdirectory': standaloneWe,
+        player1: {
+          general: {
+            wallpaperconfig: {
+              selectedwallpapers: {
+                Monitor0: { file: path.join(wsItemD, 'project.json') },
+              },
+            },
+            playlists: [
+              { name: 'Chill', items: [path.join(playlistProjDir, 'project.json')] },
+            ],
+          },
+        },
+      })
+    );
+
+    // Drive E decoy empty folder (no WE markers -> MUST be ignored!)
+    const decoyWe = path.join(driveE, 'Wallpaper Engine');
+    fs.mkdirSync(decoyWe, { recursive: true });
+    assert.equal(isWallpaperEngineInstallDir(standaloneWe), true);
+    assert.equal(isWallpaperEngineInstallDir(decoyWe), false);
+
+    // Pure drive helpers check
+    const mockDrives = getMountedWindowsDrives({
+      driveLetters: ['C', 'D', 'E', 'Z'],
+      existsSync: (p) => p === 'C:\\' || p === 'E:\\',
+    });
+    assert.deepEqual(mockDrives, ['C:\\', 'E:\\']);
+    const candidates = buildMultiDriveCandidates(['C:\\', 'D:\\'], 'win32');
+    assert.ok(candidates.steamCandidates.includes('D:\\Games\\SteamLibrary'));
+    assert.ok(candidates.standaloneWeCandidates.includes('D:\\Games\\Wallpaper Engine'));
+
+    const scan = scanWallpaperEngineLibrary({
+      autoDiscover: true,
+      defaultRoots: [],
+      drives: [driveC, driveD, driveE],
+      windowsProbe: false,
+    });
+
+    assert.equal(scan.warnings.length, 0);
+    assert.equal(scan.steamRoots.length, 3);
+    assert.equal(scan.workshopDirs.length, 2);
+    assert.deepEqual(scan.standaloneWeDirs, [normalizeDiscoveryPath(standaloneWe)]);
+    assert.deepEqual(scan.configProjectDirs, [normalizeDiscoveryPath(playlistProjDir)]);
+    assert.equal(scan.items.length, 4);
+
+    const activeOcean = scan.items.find((i) => i.workshopId === '500002');
+    assert.ok(activeOcean);
+    assert.equal(activeOcean.activeOnDesktop, true);
+    assert.equal(scan.items[0].workshopId, '500002', 'desktop-active wallpaper sorts first');
+    assert.ok(scan.items.find((i) => i.workshopId === '500001'));
+    assert.ok(scan.items.find((i) => i.title === 'Standalone Aurora' && i.sourceKind === 'myproject'));
+    assert.ok(scan.items.find((i) => i.title === 'Neon Grid Playlist' && i.sourceKind === 'config'));
+
+    assert.ok(scan.sources.driveScan.length >= 2);
+    assert.ok(scan.sources.vdf.length >= 1);
+    assert.ok(scan.sources.config.length >= 1);
+    assert.ok(scan.detectedRoots.some((r) => r.kind === 'wallpaper_engine' && r.source === 'drive_scan'));
+    assert.ok(scan.detectedRoots.some((r) => r.kind === 'steam' && r.source === 'vdf'));
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('discovery deduplicates case/slash variants, preserves customPaths priority, infers Steam root from WE config, and respects autoDiscover=false', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-dedup-prio-'));
+  try {
+    clearDiscoveryCache();
+
+    const customSteam = path.join(tempDir, 'CustomSteam');
+    const customWsItem = path.join(customSteam, 'steamapps', 'workshop', 'content', '431960', '600001');
+    fs.mkdirSync(customWsItem, { recursive: true });
+    fs.writeFileSync(path.join(customWsItem, 'project.json'), JSON.stringify({ title: 'Priority Steam Item', type: 'video', file: 'a.mp4' }));
+    fs.writeFileSync(path.join(customWsItem, 'a.mp4'), Buffer.from('MP4'));
+
+    const regSteam = path.join(tempDir, 'RegistrySteam');
+    const regWsItem = path.join(regSteam, 'steamapps', 'workshop', 'content', '431960', '600002');
+    fs.mkdirSync(regWsItem, { recursive: true });
+    fs.writeFileSync(path.join(regWsItem, 'project.json'), JSON.stringify({ title: 'Registry Steam Item', type: 'video', file: 'b.mp4' }));
+    fs.writeFileSync(path.join(regWsItem, 'b.mp4'), Buffer.from('MP4'));
+
+    // Steam root NOT in registry or drives — inferred purely from running standalone WE's config.json!
+    const inferredSteam = path.join(tempDir, 'InferredSteam');
+    const inferredWsItem = path.join(inferredSteam, 'steamapps', 'workshop', 'content', '431960', '777001');
+    fs.mkdirSync(inferredWsItem, { recursive: true });
+    fs.writeFileSync(path.join(inferredWsItem, 'project.json'), JSON.stringify({ title: 'Config Inferred Workshop', type: 'video', file: 'c.mp4' }));
+    fs.writeFileSync(path.join(inferredWsItem, 'c.mp4'), Buffer.from('MP4'));
+
+    // Running standalone WE detected via mocked process probe
+    const procWeDir = path.join(tempDir, 'RunningWE');
+    fs.mkdirSync(procWeDir, { recursive: true });
+    const fakeExe = path.join(procWeDir, 'wallpaper64.exe');
+    fs.writeFileSync(fakeExe, Buffer.from('MZ'));
+    fs.writeFileSync(
+      path.join(procWeDir, 'config.json'),
+      JSON.stringify({
+        userA: {
+          general: {
+            wallpaperconfig: {
+              selectedwallpapers: {
+                Monitor0: { file: path.join(inferredWsItem, 'project.json') },
+              },
+            },
+          },
+        },
+      })
+    );
+
+    // Direct custom wallpaper folder
+    const customDirect = path.join(tempDir, 'DirectCustomWallpaper');
+    fs.mkdirSync(customDirect, { recursive: true });
+    fs.writeFileSync(path.join(customDirect, 'project.json'), JSON.stringify({ title: 'My Direct Custom', type: 'image', file: 'art.png' }));
+    fs.writeFileSync(path.join(customDirect, 'art.png'), Buffer.from('PNG'));
+
+    // Feed customSteam in BOTH customPaths AND mocked Windows Registry with forward slashes / lowercase variant
+    const customSteamVariant = `${customSteam.replace(/\\/g, '/').toLowerCase()}/`;
+    const probeOutput = [
+      `REG\tHKCU_STEAM\tSteamPath\t${customSteamVariant}`,
+      `REG\tHKLM_STEAM32\tInstallPath\t${regSteam}`,
+      `PROC\twallpaper64\t${fakeExe}`,
+    ].join('\n');
+
+    const scan = scanWallpaperEngineLibrary({
+      autoDiscover: true,
+      defaultRoots: [],
+      drives: [],
+      customPaths: [customSteam, `${customSteam}/`, customDirect],
+      windowsProbe: () => probeOutput,
+    });
+
+    // 1. customSteam is FIRST (customPaths priority) and NOT duplicated across slash/case variants!
+    assert.equal(scan.steamRoots.length, 3);
+    assert.equal(normalizePathKey(scan.steamRoots[0]), normalizePathKey(customSteam));
+    const customRootMeta = scan.detectedRoots.find(
+      (r) => r.kind === 'steam' && normalizePathKey(r.path) === normalizePathKey(customSteam)
+    );
+    assert.ok(customRootMeta);
+    assert.equal(customRootMeta.source, 'custom');
+    assert.ok(customRootMeta.sources.includes('custom'));
+    assert.ok(customRootMeta.sources.includes('registry'));
+
+    // 2. Running process detected + inferred Steam root from its config.json!
+    assert.equal(scan.runningProcesses.length, 1);
+    assert.deepEqual(scan.standaloneWeDirs, [normalizeDiscoveryPath(procWeDir)]);
+    assert.ok(scan.steamRoots.some((r) => normalizePathKey(r) === normalizePathKey(inferredSteam)));
+
+    // 3. All 4 items found without duplicates, and 777001 is activeOnDesktop
+    assert.equal(scan.items.length, 4);
+    const activeInferred = scan.items.find((i) => i.workshopId === '777001');
+    assert.ok(activeInferred);
+    assert.equal(activeInferred.activeOnDesktop, true);
+    assert.ok(scan.items.find((i) => i.title === 'My Direct Custom' && i.sourceKind === 'custom'));
+
+    // 4. autoDiscover: false skips registry, processes, and drives completely
+    const manualOnly = discoverSteamRoots({
+      autoDiscover: false,
+      customPaths: [customDirect],
+      windowsProbe: () => {
+        throw new Error('windowsProbe must not be invoked when autoDiscover is false');
+      },
+    });
+    assert.deepEqual(manualOnly.steamRoots, []);
+    assert.deepEqual(manualOnly.extraCustomDirs, [normalizeDiscoveryPath(customDirect)]);
+    assert.deepEqual(manualOnly.runningProcesses, []);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

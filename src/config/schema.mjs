@@ -1,14 +1,15 @@
-export const PRESET_IDS = Object.freeze([
-  'midnight-glass',
-  'obsidian-slate',
-  'tokyo-night',
-  'frosted-daylight',
-  'warm-paper',
-  'nord-snow',
-]);
+import { THEME_PRESETS } from '../themes/presets.mjs';
 
-export const DARK_PRESET_IDS = Object.freeze(['midnight-glass', 'obsidian-slate', 'tokyo-night']);
-export const LIGHT_PRESET_IDS = Object.freeze(['frosted-daylight', 'warm-paper', 'nord-snow']);
+const PRESET_LIST = Object.values(THEME_PRESETS);
+
+export const PRESET_IDS = Object.freeze(PRESET_LIST.map((p) => p.id));
+
+export const DARK_PRESET_IDS = Object.freeze(
+  PRESET_LIST.filter((p) => p.appearance === 'dark').map((p) => p.id)
+);
+export const LIGHT_PRESET_IDS = Object.freeze(
+  PRESET_LIST.filter((p) => p.appearance === 'light').map((p) => p.id)
+);
 export const SUPPORTED_LANGUAGES = Object.freeze(['vi', 'en', 'zh', 'es', 'fr', 'hi']);
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;

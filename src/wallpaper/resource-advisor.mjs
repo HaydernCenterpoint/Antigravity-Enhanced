@@ -681,13 +681,88 @@ function parseWebpBuffer(buf) {
   };
 }
 
+function parseBmpBuffer(buf) {
+  if (buf.length < 26 || buf[0] !== 0x42 || buf[1] !== 0x4d) return null;
+  const dibSize = buf.readUInt32LE(14);
+  let width = 0;
+  let height = 0;
+  if (dibSize === 12) {
+    width = buf.readUInt16LE(18);
+    height = buf.readUInt16LE(20);
+  } else if (dibSize >= 40) {
+    width = buf.readInt32LE(18);
+    height = Math.abs(buf.readInt32LE(22));
+  }
+  if (!width || !height || width <= 0 || height <= 0 || width > 65535 || height > 65535) return null;
+  return {
+    format: 'bmp',
+    width,
+    height,
+    isAnimatedImage: false,
+    frameCount: 1,
+    fps: 0,
+    durationSec: 0,
+  };
+}
+
+function parseAvifBuffer(buf) {
+  if (buf.length < 16) return null;
+  if (buf.subarray(4, 8).toString('ascii') !== 'ftyp') return null;
+  const ftypSize = buf.readUInt32BE(0);
+  const ftypEnd = Math.min(buf.length, ftypSize >= 16 ? ftypSize : 32);
+  let isAvif = false;
+  let isAnimatedImage = false;
+  for (let pos = 8; pos + 4 <= ftypEnd; pos += 4) {
+    if (pos === 12) continue; // minor_version
+    const brand = buf.subarray(pos, pos + 4).toString('ascii');
+    if (brand === 'avif') isAvif = true;
+    if (brand === 'avis') {
+      isAvif = true;
+      isAnimatedImage = true;
+    }
+  }
+  if (!isAvif) return null;
+
+  let width = 0;
+  let height = 0;
+  const ispeIdx = buf.indexOf('ispe', ftypEnd, 'ascii');
+  if (ispeIdx >= 4 && ispeIdx + 16 <= buf.length) {
+    const w = buf.readUInt32BE(ispeIdx + 8);
+    const h = buf.readUInt32BE(ispeIdx + 12);
+    if (w > 0 && h > 0 && w <= 65535 && h <= 65535) {
+      width = w;
+      height = h;
+    }
+  }
+  if (!isAnimatedImage && buf.indexOf('moov', ftypEnd, 'ascii') >= 4) {
+    isAnimatedImage = true;
+  }
+
+  return {
+    format: 'avif',
+    width,
+    height,
+    isAnimatedImage,
+    frameCount: isAnimatedImage ? 2 : 1,
+    fps: 0,
+    durationSec: 0,
+  };
+}
+
 /**
  * Pure-JS image header parser for PNG (incl. APNG), JPEG, GIF (incl. animated frame count),
- * and WebP (incl. VP8/VP8L/VP8X + ANIM/ANMF detection).
+ * WebP (incl. VP8/VP8L/VP8X + ANIM/ANMF detection), BMP, and AVIF.
  */
 export function parseImageHeaderBuffer(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 8) return null;
-  return parsePngBuffer(buf) || parseJpegBuffer(buf) || parseGifBuffer(buf) || parseWebpBuffer(buf);
+  return (
+    parsePngBuffer(buf) ||
+    parseJpegBuffer(buf) ||
+    parseGifBuffer(buf) ||
+    parseWebpBuffer(buf) ||
+    parseBmpBuffer(buf) ||
+    parseAvifBuffer(buf)
+  );
 }
 
 /**
@@ -777,6 +852,43 @@ function saveProbeCache(cachePath, state) {
   }
 }
 
+/**
+ * Invalidates cached ffprobe entries for a file or vault item directory so re-probing picks up fresh media.
+ */
+export function invalidateProbeCacheForPath(targetPath, cachePath = '') {
+  if (!targetPath || typeof targetPath !== 'string') return 0;
+  const resolvedTarget = path.resolve(targetPath);
+  const norm = (p) => (process.platform === 'win32' ? String(p).toLowerCase() : String(p));
+  const targetNorm = norm(resolvedTarget);
+  const targetPrefix = targetNorm.endsWith(path.sep) ? targetNorm : `${targetNorm}${path.sep}`;
+
+  const cachePaths = new Set();
+  if (cachePath && typeof cachePath === 'string') {
+    cachePaths.add(path.resolve(cachePath));
+  } else {
+    for (const k of memoryProbeCaches.keys()) cachePaths.add(k);
+  }
+
+  let removed = 0;
+  for (const cp of cachePaths) {
+    const state = loadProbeCache(cp);
+    let dirty = false;
+    for (const key of Object.keys(state.entries)) {
+      const entryFile = key.split('|')[0] || '';
+      const entryNorm = norm(entryFile);
+      if (entryNorm === targetNorm || entryNorm.startsWith(targetPrefix)) {
+        delete state.entries[key];
+        removed++;
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      saveProbeCache(cp, state);
+    }
+  }
+  return removed;
+}
+
 function parseFrameRate(raw) {
   if (!raw || typeof raw !== 'string') return 0;
   const parts = raw.split('/');
@@ -839,12 +951,17 @@ function probeVideoWithFfprobe(filePath, stat, options = {}) {
       (durationSec > 0 ? (stat.size * 8) / durationSec : 0);
     const bitrateMbps = rawBitrate > 0 ? round2(rawBitrate / 1_000_000) : 0;
 
+    const container = path.extname(String(filePath || '')).toLowerCase().replace(/^\./, '');
+    const formatName = String(format.format_name || '').toLowerCase();
+
     const probed = {
       width,
       height,
       fps,
       durationSec,
       codec,
+      container,
+      formatName,
       bitrateMbps,
       hasAudio,
       isAnimatedImage: false,
@@ -972,12 +1089,14 @@ export function probeMediaMetadata(filePath, item = {}, options = {}) {
       const probed = probeVideoWithFfprobe(filePath, stat, options);
       if (probed) return probed;
     }
+    const container = path.extname(String(filePath || item?.mediaRel || '')).toLowerCase().replace(/^\./, '');
     return {
       width: Math.max(0, Math.round(Number(item?.width) || 0)),
       height: Math.max(0, Math.round(Number(item?.height) || 0)),
       fps: 0,
       durationSec: 0,
       codec: '',
+      container,
       bitrateMbps: 0,
       hasAudio: false,
       isAnimatedImage: false,
@@ -1234,14 +1353,28 @@ export function analyzeWallpaperRisk(item = {}, mediaMeta = {}, hardware = {}, o
     });
   }
 
-  // 5. non-hw-codec-or-audio
+  // 5. non-hw-codec-or-audio (also flags .mkv/.mov containers for reliable Chromium playback via Eco MP4)
+  const videoContainer =
+    kind === 'video'
+      ? String(mediaMeta?.container || path.extname(String(item?.mediaRel || '')).toLowerCase().replace(/^\./, '')).toLowerCase()
+      : '';
+  const isNonNativeContainer =
+    kind === 'video' && !item?.ecoOptimized && (videoContainer === 'mkv' || videoContainer === 'mov');
+
   if (kind === 'video') {
     const isHeavyCodec = Boolean(codec && (HEAVY_CODECS.has(codec) || !HW_FRIENDLY_CODECS.has(codec)));
-    if (isHeavyCodec || hasAudio) {
-      const sev = isHeavyCodec && (tier === 'low' || tier === 'mid' || isIntegrated) ? 'high' : 'caution';
+    if (isHeavyCodec || hasAudio || isNonNativeContainer) {
+      const sev =
+        isNonNativeContainer || (isHeavyCodec && (tier === 'low' || tier === 'mid' || isIntegrated))
+          ? 'high'
+          : 'caution';
       rawScore += sev === 'high' ? 16 : 7;
       const reasonsEn = [];
       const reasonsVi = [];
+      if (isNonNativeContainer) {
+        reasonsEn.push(`${videoContainer.toUpperCase()} container may not play reliably in Chromium`);
+        reasonsVi.push(`định dạng ${videoContainer.toUpperCase()} có thể không phát ổn định trên Chromium`);
+      }
       if (isHeavyCodec) {
         reasonsEn.push(`${codec.toUpperCase()} codec can trigger heavier/software decode`);
         reasonsVi.push(`codec ${codec.toUpperCase()} có thể tốn CPU giải mã hơn H.264`);
@@ -1250,13 +1383,23 @@ export function analyzeWallpaperRisk(item = {}, mediaMeta = {}, hardware = {}, o
         reasonsEn.push('embedded audio track wastes demuxer buffers');
         reasonsVi.push('có luồng âm thanh thừa gây tốn bộ đệm');
       }
+      const titleEn = isNonNativeContainer
+        ? `${videoContainer.toUpperCase()} container — Eco MP4 recommended`
+        : isHeavyCodec
+          ? `Non-baseline codec (${codec.toUpperCase()})`
+          : 'Unused audio track in video';
+      const titleVi = isNonNativeContainer
+        ? `Định dạng ${videoContainer.toUpperCase()} — nên chuyển sang Eco MP4`
+        : isHeavyCodec
+          ? `Codec chưa tối ưu (${codec.toUpperCase()})`
+          : 'Video chứa luồng âm thanh thừa';
       pushRisk(risks, {
         code: 'non-hw-codec-or-audio',
         severity: sev,
-        titleEn: isHeavyCodec ? `Non-baseline codec (${codec.toUpperCase()})` : 'Unused audio track in video',
-        titleVi: isHeavyCodec ? `Codec chưa tối ưu (${codec.toUpperCase()})` : 'Video chứa luồng âm thanh thừa',
-        detailEn: `${reasonsEn.join(' and ')}. Re-encoding to silent H.264 yuv420p guarantees hardware decode.`,
-        detailVi: `${reasonsVi.join(' và ')}. Chuyển sang H.264 yuv420p không âm thanh đảm bảo giải mã phần cứng ổn định.`,
+        titleEn,
+        titleVi,
+        detailEn: `${reasonsEn.join(' and ')}. Re-encoding to silent H.264 yuv420p MP4 guarantees hardware decode.`,
+        detailVi: `${reasonsVi.join(' và ')}. Chuyển sang MP4 H.264 yuv420p không âm thanh đảm bảo phát mượt và giải mã phần cứng ổn định.`,
       });
     }
   }
@@ -1375,7 +1518,7 @@ export function analyzeWallpaperRisk(item = {}, mediaMeta = {}, hardware = {}, o
   if (kind === 'video') {
     const needsResReduction = width > targetProfile.maxWidth * 1.05 || height > targetProfile.maxHeight * 1.05;
     const needsFpsReduction = fps > targetProfile.fps + 2;
-    const needsCodecOrAudioFix = hasAudio || Boolean(codec && !HW_FRIENDLY_CODECS.has(codec));
+    const needsCodecOrAudioFix = hasAudio || isNonNativeContainer || Boolean(codec && !HW_FRIENDLY_CODECS.has(codec));
     const needsBitrateReduction = bitrateMbps > targetBitrateMbps * 1.25 || sizeMb > 15;
     const alreadyEcoMatching =
       Boolean(item?.ecoOptimized || item?.convertedToVideo) &&

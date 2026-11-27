@@ -2,6 +2,30 @@
 
 All notable changes to **Antigravity Enhanced** are documented in this file.
 
+## [1.2.0] - 2026-11-28
+
+### Added
+- **Dual-Path Zero-Friction Installers (`install.ps1`, `install.cmd`, `uninstall.ps1`, `uninstall.cmd`, `INSTALL_AGENT.md`, `cli/install-plugin.mjs`)**:
+  - **One-Click Windows User Installer**: PowerShell 5.1-compatible `install.ps1` supporting both remote 1-liner (`irm https://raw.githubusercontent.com/HaydernCenterpoint/Antigravity-Enhanced/main/install.ps1 | iex`) with zero-git GitHub ZIP fallback and local double-click `install.cmd`. Checks Node.js (`>= 18`, `22+` LTS recommended) with `winget` assist, builds `dist\Antigravity Enhanced.exe`, creates Desktop/Start Menu shortcuts, runs Wallpaper Engine auto-discovery, backs up & wraps Antigravity `.lnk` shortcuts for Auto-Start, starts the silent daemon, and auto-applies immediately.
+  - **1-Click Reversible Uninstaller**: `uninstall.ps1` & `uninstall.cmd` remove injected CSS/runtime via CDP, restore exact original Antigravity `.lnk` shortcuts, stop the Studio daemon and Desktop App cleanly, remove shortcuts/plugin bundles, and support `-PurgeData` for full removal of `%LOCALAPPDATA%\AntigravityEnhanced`.
+  - **AI Agent Installation Mode**: Added deterministic `INSTALL_AGENT.md` runbook and upgraded `cli/install-plugin.mjs` with `--agent`, `--json`, `--dry-run` (strictly read-only, zero side effects), `--no-launch`, `--no-autostart`, `--no-shortcuts`, `--data-dir`, and `--install-dir` flags, plus updated `skills/atelier/SKILL.md` and `plugin.json`.
+- **16 Designer-Grade Theme Presets (`src/themes/presets.mjs`, `src/config/schema.mjs`, `studio/app.js`, `src/runtime/in-app-runtime.js`)**:
+  - Expanded from 6 to **16 WCAG AA verified presets** (12 Dark: `Midnight Glass`, `Obsidian Slate`, `Tokyo Night`, `Sakura`, `Crimson`, `Catppuccin Mocha`, `Dracula`, `Rosé Pine`, `Gruvbox Dark`, `Cyberpunk`, `Emerald Forest`, `Amethyst`; 4 Light: `Frosted Daylight`, `Warm Paper`, `Nord Snow`, `Sakura Dawn`).
+  - Added Material 3 Expressive filterable gallery (`All / Dark / Light`), live Dynamic Color accent sync, and scrollable Quick Panel preset grid.
+- **Local Image & Video Wallpaper Upload (`studio/wallpaper-ui.js`, `src/server/http-server.mjs`)**:
+  - Added M3 Expressive drag-and-drop and multi-file upload dropzone supporting local images & videos up to **512 MB** (`POST /api/wallpapers/upload`) with XHR determinate progress tracking and an **Apply immediately** switch.
+- **Supercharged Automatic Wallpaper Engine Discovery (`src/wallpaper/discovery.mjs`)**:
+  - Added Windows Registry probing (Steam & Wallpaper Engine keys), multi-drive Steam/Workshop `431960` and standalone Wallpaper Engine directory scanning, running process discovery, and `config.json` path detection with normalized deduplication.
+
+### Changed & Improved
+- **Frameless Google Sans M3 Expressive Native Desktop App (`src/desktop/`, `studio/`)**:
+  - Migrated Config Studio typography to `Google Sans` / `Google Sans Code`, replaced framed logo chrome with the bare 4-color Prismatic **A** + crisp white `Enhanced` brand mark, added Material 3 Light & Dark modes, and hardened single-instance Win32 activation and `dist/Antigravity Enhanced.exe` publishing.
+- **Instant Swarm UI Theming & Smooth Browser Side Panel (`src/cdp/`, `sidecars/daemon/main.mjs`, `src/themes/compiler.mjs`, `src/runtime/in-app-runtime.js`)**:
+  - Added passive `Target.setDiscoverTargets` CDP watching with persistent session-scoped Swarm guards so recreated/reloaded Swarm iframes theme instantly (`<500ms`) with zero flash.
+  - Started the wallpaper layer cleanly below the top menu bar (`--atelier-wp-top`) with synchronized browser-hole cutout coordinate offsets and smooth Browser Side Panel transitions.
+
+---
+
 ## [1.1.0] - 2026-11-28
 
 ### Added

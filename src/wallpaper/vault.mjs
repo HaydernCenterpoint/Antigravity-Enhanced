@@ -3,11 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { atomicWriteFile } from '../config/store.mjs';
 import { isPathInside } from './discovery.mjs';
-import { probeMediaMetadata, resolveVideoProfile } from './resource-advisor.mjs';
+import { parseImageHeader, probeMediaMetadata, resolveVideoProfile } from './resource-advisor.mjs';
 import { extractSceneBackground } from './scene-pkg-extractor.mjs';
 import {
   ECO_RECOMMENDED_BYTES,
   convertSpritesheetToVideo,
+  findFfmpegPath,
+  generateThumbnailFile,
   transcodeEcoVideo,
 } from './video-optimizer.mjs';
 import { captureWallpaperScene } from './we-capture.mjs';
@@ -16,24 +18,27 @@ export const SCENE_EXTRACTOR_VERSION = 5;
 const MAX_SCENE_STATIC_WIDTH = 2560;
 const MAX_SCENE_STATIC_HEIGHT = 1440;
 
-const MAX_VIDEO_BYTES = 512 * 1024 * 1024; // 512 MiB
-const MAX_UPLOAD_BYTES = 150 * 1024 * 1024; // 150 MiB
+export const MAX_VIDEO_BYTES = 512 * 1024 * 1024; // 512 MiB
+export const MAX_UPLOAD_BYTES = 512 * 1024 * 1024; // 512 MiB
 const MAX_WEB_FILES = 500;
 const MAX_WEB_TOTAL_BYTES = 150 * 1024 * 1024;
 
-const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v']);
-const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+export const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.mkv']);
+export const ALLOWED_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.bmp']);
 
 const MIME_MAP = {
   '.mp4': 'video/mp4',
   '.m4v': 'video/mp4',
   '.webm': 'video/webm',
   '.mov': 'video/quicktime',
+  '.mkv': 'video/x-matroska',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.gif': 'image/gif',
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
   '.html': 'text/html; charset=utf-8',
   '.htm': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -52,6 +57,85 @@ const MIME_MAP = {
 export function getMimeType(filePath) {
   const ext = path.extname(String(filePath || '')).toLowerCase();
   return MIME_MAP[ext] || 'application/octet-stream';
+}
+
+function createUploadError(statusCode, message, code) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  err.code = code;
+  return err;
+}
+
+/**
+ * Validates an uploaded filename against path traversal, null bytes, control chars,
+ * and strict image/video extension allowlists.
+ */
+export function validateUploadFilename(rawFilename, { videosOnly = false } = {}) {
+  if (typeof rawFilename !== 'string') {
+    throw createUploadError(400, 'Missing or invalid filename', 'INVALID_FILENAME');
+  }
+  const trimmed = rawFilename.trim();
+  if (!trimmed || trimmed.length > 255) {
+    throw createUploadError(400, 'Missing or invalid filename', 'INVALID_FILENAME');
+  }
+  if (
+    trimmed.includes('\0') ||
+    /[\x00-\x1f\x7f]/.test(trimmed) ||
+    trimmed.includes('/') ||
+    trimmed.includes('\\') ||
+    trimmed.includes(':') ||
+    trimmed === '.' ||
+    trimmed === '..' ||
+    /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(trimmed)
+  ) {
+    throw createUploadError(400, 'Invalid filename: path traversal or forbidden characters are not allowed', 'INVALID_FILENAME');
+  }
+
+  const ext = path.extname(trimmed).toLowerCase();
+  const baseTitle = path.basename(trimmed, ext).trim();
+  if (!ext || !baseTitle || baseTitle === '.' || baseTitle === '..') {
+    throw createUploadError(400, `Unsupported or invalid filename: ${trimmed}`, 'INVALID_FILENAME');
+  }
+
+  const isVideo = ALLOWED_VIDEO_EXTS.has(ext);
+  const isImage = !videosOnly && ALLOWED_IMAGE_EXTS.has(ext);
+  if (!isVideo && !isImage) {
+    const allowedList = videosOnly
+      ? [...ALLOWED_VIDEO_EXTS].join(', ')
+      : [...ALLOWED_IMAGE_EXTS, ...ALLOWED_VIDEO_EXTS].join(', ');
+    throw createUploadError(
+      400,
+      `Unsupported media format "${ext}". Supported formats: ${allowedList}`,
+      'UNSUPPORTED_FORMAT'
+    );
+  }
+
+  return {
+    filename: trimmed,
+    ext,
+    kind: isVideo ? 'video' : 'image',
+    isVideo,
+    isImage,
+    baseTitle: baseTitle.slice(0, 80),
+  };
+}
+
+function moveOrCopyFile(srcPath, destPath, moveFile) {
+  if (moveFile) {
+    try {
+      fs.renameSync(srcPath, destPath);
+      return;
+    } catch {
+      fs.copyFileSync(srcPath, destPath);
+      try {
+        fs.rmSync(srcPath, { force: true });
+      } catch {
+        // Non-fatal temp cleanup
+      }
+      return;
+    }
+  }
+  fs.copyFileSync(srcPath, destPath);
 }
 
 function sanitizeId(raw) {
@@ -283,41 +367,86 @@ export class WallpaperVault {
   }
 
   /**
-   * Installs a user-uploaded local video or image buffer into the Vault.
+   * Installs a user-uploaded local video or image (from either a Buffer or a streamed temp filePath)
+   * into the Vault. Synchronous so both direct callers and streaming HTTP handlers work cleanly.
    */
-  installFromUpload({ filename, buffer, title }) {
-    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
-      throw new Error('Empty upload payload');
-    }
-    if (buffer.length > MAX_UPLOAD_BYTES) {
-      throw new Error('Uploaded file exceeds 150 MiB limit');
-    }
+  installFromUpload({ filename, buffer, filePath, title, moveFile = false, maxBytes = MAX_UPLOAD_BYTES }) {
+    const validated = validateUploadFilename(filename);
+    const limitBytes = Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0 ? Number(maxBytes) : MAX_UPLOAD_BYTES;
+    const limitMb = Math.round((limitBytes / (1024 * 1024)) * 10) / 10;
 
-    const ext = path.extname(String(filename || '')).toLowerCase();
-    const isVideo = ALLOWED_VIDEO_EXTS.has(ext);
-    const isImage = ALLOWED_IMAGE_EXTS.has(ext);
-    if (!isVideo && !isImage) {
-      throw new Error(`Unsupported media format: ${ext || 'unknown'}`);
+    let sizeBytes = 0;
+    const useFile = typeof filePath === 'string' && filePath.length > 0;
+    if (useFile) {
+      let stat;
+      try {
+        stat = fs.statSync(filePath);
+      } catch {
+        throw createUploadError(400, 'Uploaded temporary file not found', 'EMPTY_UPLOAD');
+      }
+      if (!stat.isFile() || stat.size <= 0) {
+        throw createUploadError(400, 'Empty upload payload', 'EMPTY_UPLOAD');
+      }
+      if (stat.size > limitBytes) {
+        throw createUploadError(413, `Uploaded file exceeds ${limitMb} MiB limit`, 'PAYLOAD_TOO_LARGE');
+      }
+      sizeBytes = stat.size;
+    } else {
+      if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+        throw createUploadError(400, 'Empty upload payload', 'EMPTY_UPLOAD');
+      }
+      if (buffer.length > limitBytes) {
+        throw createUploadError(413, `Uploaded file exceeds ${limitMb} MiB limit`, 'PAYLOAD_TOO_LARGE');
+      }
+      sizeBytes = buffer.length;
     }
 
     const vaultId = `local-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
     const targetDir = path.join(this.wallpapersDir, vaultId);
+    if (!isPathInside(this.wallpapersDir, targetDir)) {
+      throw createUploadError(400, 'Invalid target directory', 'INVALID_PATH');
+    }
+
+    const mediaRel = `media${validated.ext}`;
+    const destPath = path.join(targetDir, mediaRel);
     fs.mkdirSync(targetDir, { recursive: true });
+    try {
+      if (useFile) {
+        moveOrCopyFile(filePath, destPath, moveFile);
+      } else {
+        fs.writeFileSync(destPath, buffer);
+      }
+    } catch (err) {
+      fs.rmSync(targetDir, { recursive: true, force: true });
+      throw err;
+    }
 
-    const mediaRel = `media${ext}`;
-    fs.writeFileSync(path.join(targetDir, mediaRel), buffer);
+    let width = 0;
+    let height = 0;
+    if (validated.isImage) {
+      try {
+        const header = parseImageHeader(destPath);
+        if (header?.width > 0 && header?.height > 0) {
+          width = header.width;
+          height = header.height;
+        }
+      } catch {
+        // Non-fatal header parse error
+      }
+    }
 
-    const baseTitle = path.basename(String(filename || vaultId), ext).slice(0, 80);
     const record = {
       id: vaultId,
       sourceKey: vaultId,
       workshopId: '',
-      title: (typeof title === 'string' && title.trim()) ? title.trim().slice(0, 100) : baseTitle,
-      kind: isVideo ? 'video' : 'image',
-      originalType: isVideo ? 'video' : 'image',
+      title: (typeof title === 'string' && title.trim()) ? title.trim().slice(0, 100) : validated.baseTitle,
+      kind: validated.kind,
+      originalType: validated.kind,
       mediaRel,
-      previewRel: isImage ? mediaRel : '',
-      sizeBytes: buffer.length,
+      previewRel: validated.isImage ? mediaRel : '',
+      sizeBytes,
+      filePath: destPath,
+      ...(width > 0 && height > 0 ? { width, height } : {}),
       installedAt: new Date().toISOString(),
     };
 
@@ -327,29 +456,131 @@ export class WallpaperVault {
   }
 
   /**
-   * Attaches a user-supplied .mp4/.webm loop to a scene-preview Vault item.
+   * Automatically extracts a crisp 1-second / 1st-frame JPEG preview (`preview.jpg`, max ~640px wide)
+   * for an uploaded video item via ffmpeg when available. Non-fatal graceful fallback if ffmpeg is
+   * absent or fails.
    */
-  attachCustomVideo(vaultId, { filename, buffer }) {
+  async generateVideoPreview(vaultId, options = {}) {
     const existing = this.get(vaultId);
-    if (!existing) throw new Error('Wallpaper not found in vault');
-    if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new Error('Empty video payload');
-    if (buffer.length > MAX_VIDEO_BYTES) throw new Error('Video exceeds 512 MiB limit');
+    if (!existing) return null;
+    if (existing.kind !== 'video') return this.enrichItem(existing);
 
-    const ext = path.extname(String(filename || '')).toLowerCase();
-    if (!ALLOWED_VIDEO_EXTS.has(ext)) {
-      throw new Error(`Unsupported video extension: ${ext}`);
+    const media = this.resolveMediaFile(vaultId, '');
+    if (!media) return this.enrichItem(existing);
+
+    const itemDir = path.join(this.wallpapersDir, vaultId);
+    const previewRel = 'preview.jpg';
+    const previewPath = path.join(itemDir, previewRel);
+    if (!isPathInside(this.wallpapersDir, itemDir) || !isPathInside(itemDir, previewPath)) {
+      return this.enrichItem(existing);
+    }
+
+    const customGenFn = typeof options.thumbGenFn === 'function' ? options.thumbGenFn : null;
+    if (!customGenFn && !findFfmpegPath({ ffmpegPath: options.ffmpegPath })) {
+      return this.enrichItem(existing);
+    }
+
+    const maxWidth = options.maxWidth ?? 640;
+    const quality = options.quality ?? 4;
+    const timeoutMs = options.timeoutMs ?? 12000;
+    const seekSec = options.seekSec ?? 1;
+
+    try {
+      if (customGenFn) {
+        await customGenFn({
+          inputPath: media.filePath,
+          outputPath: previewPath,
+          ffmpegPath: options.ffmpegPath,
+          maxWidth,
+          quality,
+          seekSec,
+          timeoutMs,
+        });
+      } else {
+        await generateThumbnailFile({
+          inputPath: media.filePath,
+          outputPath: previewPath,
+          ffmpegPath: options.ffmpegPath,
+          maxWidth,
+          quality,
+          seekSec,
+          fallbackToFirstFrame: true,
+          timeoutMs,
+        });
+      }
+
+      if (fs.existsSync(previewPath) && fs.statSync(previewPath).size >= 128) {
+        existing.previewRel = previewRel;
+        this.save();
+      } else if (fs.existsSync(previewPath)) {
+        fs.rmSync(previewPath, { force: true });
+      }
+    } catch {
+      // Non-fatal fallback: keep video item playable even when ffmpeg fails or file is synthetic
+      try {
+        if (fs.existsSync(previewPath) && fs.statSync(previewPath).size < 128) {
+          fs.rmSync(previewPath, { force: true });
+        }
+      } catch {
+        // Ignore cleanup error
+      }
+    }
+
+    return this.enrichItem(existing);
+  }
+
+  /**
+   * Attaches a user-supplied video loop (Buffer or streamed temp filePath) to a Vault item.
+   */
+  attachCustomVideo(vaultId, { filename, buffer, filePath, moveFile = false, maxBytes = MAX_VIDEO_BYTES }) {
+    const existing = this.get(vaultId);
+    if (!existing) throw createUploadError(404, 'Wallpaper not found in vault', 'NOT_FOUND');
+
+    const validated = validateUploadFilename(filename, { videosOnly: true });
+    const limitBytes = Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0 ? Number(maxBytes) : MAX_VIDEO_BYTES;
+    const limitMb = Math.round((limitBytes / (1024 * 1024)) * 10) / 10;
+
+    let sizeBytes = 0;
+    const useFile = typeof filePath === 'string' && filePath.length > 0;
+    if (useFile) {
+      let stat;
+      try {
+        stat = fs.statSync(filePath);
+      } catch {
+        throw createUploadError(400, 'Empty video payload', 'EMPTY_UPLOAD');
+      }
+      if (!stat.isFile() || stat.size <= 0) throw createUploadError(400, 'Empty video payload', 'EMPTY_UPLOAD');
+      if (stat.size > limitBytes) {
+        throw createUploadError(413, `Video exceeds ${limitMb} MiB limit`, 'PAYLOAD_TOO_LARGE');
+      }
+      sizeBytes = stat.size;
+    } else {
+      if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+        throw createUploadError(400, 'Empty video payload', 'EMPTY_UPLOAD');
+      }
+      if (buffer.length > limitBytes) {
+        throw createUploadError(413, `Video exceeds ${limitMb} MiB limit`, 'PAYLOAD_TOO_LARGE');
+      }
+      sizeBytes = buffer.length;
     }
 
     const targetDir = path.join(this.wallpapersDir, vaultId);
     if (!isPathInside(this.wallpapersDir, targetDir)) {
-      throw new Error('Invalid vault item directory');
+      throw createUploadError(400, 'Invalid vault item directory', 'INVALID_PATH');
     }
-    const mediaRel = `custom-video${ext}`;
-    fs.writeFileSync(path.join(targetDir, mediaRel), buffer);
+    fs.mkdirSync(targetDir, { recursive: true });
+    const mediaRel = `custom-video${validated.ext}`;
+    const destPath = path.join(targetDir, mediaRel);
+    if (useFile) {
+      moveOrCopyFile(filePath, destPath, moveFile);
+    } else {
+      fs.writeFileSync(destPath, buffer);
+    }
 
     existing.kind = 'video';
     existing.mediaRel = mediaRel;
-    existing.sizeBytes = buffer.length;
+    existing.filePath = destPath;
+    existing.sizeBytes = sizeBytes;
     existing.hasCustomVideo = true;
     existing.ecoOptimized = false;
     delete existing.originalMediaRel;

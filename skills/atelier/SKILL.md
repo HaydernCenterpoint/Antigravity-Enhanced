@@ -1,31 +1,66 @@
 ---
 name: atelier
-description: Manage Antigravity Atelier custom UI themes, CSS overrides, Config Studio, and Steam Wallpaper Engine backdrops. Use when the user wants to launch the visual theme studio, switch presets, scan or install Wallpaper Engine items, or inject/remove UI customizations.
+description: Install, configure, and troubleshoot Antigravity Enhanced (16 frosted-glass presets incl. Sakura & Crimson, local image/video wallpaper upload up to 512 MB, automatic Wallpaper Engine discovery, standalone Windows WebView2 Desktop App, Eco Video Converter, and silent Auto-Start). Use when installing Antigravity Enhanced, launching Config Studio, switching presets, scanning or uploading wallpapers, or toggling CDP/Auto-Start.
 ---
 
-# Antigravity Atelier
+# Antigravity Enhanced
 
-Antigravity Atelier customizes the Antigravity desktop UI without modifying `app.asar` or host databases. It pairs a **Config Studio** (`http://127.0.0.1:19420`), a **Steam Wallpaper Engine** connector & local Vault, an **In-App Quick Panel** (Shadow DOM), and a **CDP Injector**.
+Zero-ASAR UI customization suite for **Antigravity** (`https://github.com/HaydernCenterpoint/Antigravity-Enhanced`). Never modifies `app.asar`, Antigravity host databases, or `~/.gemini/config/config.json`. Requires zero external npm packages (Node.js built-ins only).
 
-## Common Tasks
+## Installation (AI Agent Mode)
 
-- **Launch Config Studio (foreground + browser):**
+Follow [`INSTALL_AGENT.md`](../../INSTALL_AGENT.md) for the full deterministic runbook. To run the idempotent non-interactive installer directly from a cloned repo:
+
+```bash
+node cli/install-plugin.mjs --agent --json
+```
+
+Preview actions with zero filesystem, registry, shortcut, or process side effects:
+
+```bash
+node cli/install-plugin.mjs --agent --json --dry-run
+```
+
+## Capabilities
+
+- **16 Designer Presets (12 Dark + 4 Light)** with live Material 3 Dynamic Color & 6-language UI (`VI`, `EN`, `ZH`, `ES`, `FR`, `HI`):
+  - Dark: `midnight-glass`, `obsidian-slate`, `tokyo-night`, `sakura`, `crimson`, `catppuccin-mocha`, `dracula`, `rose-pine`, `gruvbox`, `cyberpunk`, `emerald`, `amethyst`
+  - Light: `frosted-daylight`, `warm-paper`, `nord-snow`, `sakura-day`
+- **Local Image & Video Upload**: drag-and-drop or browse local media up to **512 MB** (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.bmp`, `.mp4`, `.webm`, `.mov`, `.m4v`, `.mkv`) via `POST /api/wallpapers/upload`.
+- **Automatic Wallpaper Engine Discovery**: scans Windows Registry, `libraryfolders.vdf`, multi-drive Steam Workshop `431960`, standalone WE folders, and active WE `config.json`.
+- **Hardware Resource Advisor & Eco Video Converter**: detects CPU/RAM/GPU VRAM (`GET /api/advisor`) and converts heavy media into hardware-decoded H.264 MP4 (`eco-720p24` / `balanced-1080p30` / `high-1440p30`) with lossless 1-click revert.
+- **Standalone Native Desktop App**: frameless Google Sans M3 Expressive WebView2 host built to `dist/Antigravity Enhanced.exe` with single-instance Win32 focus and Desktop/Start Menu shortcuts.
+- **Instant Swarm UI & Smooth Browser Side Panel**: `Target.setDiscoverTargets` live Swarm theming, top-bar wallpaper framing, and lag-free `xterm` isolation.
+
+## Common CLI Commands
+
+- **Build or launch the standalone Native Desktop App (`dist/Antigravity Enhanced.exe`):**
+  ```bash
+  node cli/desktop-app.mjs --build-only
+  node cli/desktop-app.mjs --shortcut
+  npm run app
+  ```
+- **Start Config Studio daemon (`http://127.0.0.1:19420`):**
   ```bash
   npm run studio -- --open
   ```
-- **Install as an Antigravity plugin:**
+- **Manage reversible Windows Auto-Start (backs up original `.lnk` shortcuts):**
   ```bash
-  npm run install:plugin
+  node cli/autostart.mjs enable
+  node cli/autostart.mjs status --json
+  node cli/autostart.mjs disable
   ```
-  Then guide the user to `[Antigravity Atelier](customization://antigravity-atelier)` to enable the plugin/sidecar.
-- **Inject / Watch / Remove via CDP:**
-  Antigravity must be started with `--remote-debugging-port=<port>` (or `0` for `DevToolsActivePort`).
+- **Inject / Watch / Remove via CDP directly:**
   ```bash
-  npm run inject -- --port 9222
-  npm run watch -- --port 9222
-  npm run remove -- --port 9222
+  node cli/inject.mjs
+  node cli/inject.mjs --watch
+  node cli/remove.mjs
   ```
-- **API Endpoints (`127.0.0.1:19420`):**
-  - `GET /api/config`, `PUT /api/config`, `PUT /api/custom-css`
-  - `GET /api/we/scan`, `POST /api/we/install`, `POST /api/we/lookup`
-  - `GET /api/wallpapers`, `POST /api/wallpapers/:id/apply`, `DELETE /api/wallpapers/:id`
+
+## Local Studio API (`http://127.0.0.1:19420`)
+
+- Health & telemetry: `GET /api/health`, `GET /api/perf`, `GET /api/advisor`, `GET /api/studio/desktop-status`
+- Theme & config: `GET /api/config`, `PUT /api/config`, `PUT /api/custom-css`, `POST /api/config/reset`
+- Wallpapers & upload: `GET /api/wallpapers`, `POST /api/wallpapers/upload?apply=1`, `POST /api/wallpapers/:id/apply`, `POST /api/wallpapers/:id/convert-video`, `DELETE /api/wallpapers/:id`
+- Wallpaper Engine: `GET /api/we/scan`, `POST /api/we/install`, `POST /api/we/lookup`
+- Desktop, CDP & Auto-Start: `POST /api/studio/open`, `POST /api/cdp/reconnect`, `POST /api/cdp/remove`, `GET /api/autostart/status`, `POST /api/autostart/enable`, `POST /api/autostart/disable`

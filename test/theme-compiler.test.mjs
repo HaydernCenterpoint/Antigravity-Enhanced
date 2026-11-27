@@ -12,17 +12,101 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const RUNTIME_SRC = fs.readFileSync(path.resolve(__dirname, '../src/runtime/in-app-runtime.js'), 'utf8');
 
-test('all 6 presets exist and compile cleanly', () => {
+function hexLuminance(hex) {
+  const n = Number.parseInt(String(hex || '').slice(1), 16);
+  const channels = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(hexA, hexB) {
+  const la = hexLuminance(hexA);
+  const lb = hexLuminance(hexB);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+test('all 16 presets exist, meet token & WCAG AA contrast standards, and compile cleanly under 64KB', () => {
   const presets = listPresets();
-  assert.equal(presets.length, 6);
+  assert.equal(presets.length, 16);
+
+  const ids = new Set(presets.map((p) => p.id));
+  for (const requiredId of [
+    'midnight-glass',
+    'obsidian-slate',
+    'tokyo-night',
+    'frosted-daylight',
+    'warm-paper',
+    'nord-snow',
+    'sakura',
+    'crimson',
+    'catppuccin-mocha',
+    'dracula',
+    'rose-pine',
+    'gruvbox',
+    'cyberpunk',
+    'emerald',
+    'amethyst',
+    'sakura-day',
+  ]) {
+    assert.equal(ids.has(requiredId), true, `Missing preset ${requiredId}`);
+  }
+
+  const darkCount = presets.filter((p) => p.appearance === 'dark').length;
+  const lightCount = presets.filter((p) => p.appearance === 'light').length;
+  assert.equal(darkCount, 12);
+  assert.equal(lightCount, 4);
+
+  const requiredTokens = [
+    '--background',
+    '--body-background',
+    '--foreground',
+    '--card',
+    '--card-foreground',
+    '--sidebar',
+    '--secondary',
+    '--secondary-foreground',
+    '--muted',
+    '--muted-foreground',
+    '--primary',
+    '--primary-foreground',
+    '--link',
+    '--border',
+    '--code-bg',
+    '--glass-tint',
+    '--glass-border',
+    '--shadow-elevated',
+  ];
 
   for (const preset of presets) {
+    assert.equal(preset.appearance === 'dark' || preset.appearance === 'light', true);
+    assert.equal(Array.isArray(preset.swatches) && preset.swatches.length === 4, true);
+    assert.equal(typeof preset.name?.en === 'string' && preset.name.en.length > 0, true);
+    assert.equal(typeof preset.name?.vi === 'string' && preset.name.vi.length > 0, true);
+    assert.equal(typeof preset.description?.en === 'string' && preset.description.en.length > 0, true);
+    assert.equal(typeof preset.description?.vi === 'string' && preset.description.vi.length > 0, true);
+    for (const tok of requiredTokens) {
+      assert.equal(typeof preset.tokens?.[tok] === 'string' && preset.tokens[tok].length > 0, true, `${preset.id} missing ${tok}`);
+    }
+
+    // Verify WCAG AA contrast (>= 4.5:1) on primary surfaces & button text
+    assert.equal(contrastRatio(preset.tokens['--foreground'], preset.tokens['--background']) >= 4.5, true, `${preset.id} fg/bg`);
+    assert.equal(contrastRatio(preset.tokens['--card-foreground'], preset.tokens['--card']) >= 4.5, true, `${preset.id} card fg/bg`);
+    assert.equal(contrastRatio(preset.tokens['--foreground'], preset.tokens['--sidebar']) >= 4.5, true, `${preset.id} fg/sidebar`);
+    assert.equal(contrastRatio(preset.tokens['--primary-foreground'], preset.tokens['--primary']) >= 4.5, true, `${preset.id} primary fg/bg`);
+
     const css = compileThemeCss({
       theme: { enabled: true, preset: preset.id, mode: preset.appearance },
     });
     assert.equal(css.includes(preset.tokens['--background']), true);
     assert.equal(css.includes('html[data-ag-atelier="on"]'), true);
+    assert.equal(Buffer.byteLength(css, 'utf8') < 64000, true, `${preset.id} CSS >= 64000 bytes`);
   }
+
+  const defaultCss = compileThemeCss({});
+  assert.equal(Buffer.byteLength(defaultCss, 'utf8') < 64000, true);
+  assert.equal(defaultCss.includes('top: var(--atelier-wp-top, 0px);'), true);
 });
 
 test('auto mode emits both dark and light host selectors and applies accent + chat width', () => {
@@ -367,15 +451,25 @@ function createMockBrowserEnv({ storageMap = new Map(), withHead = false, withBo
     matches(sel) {
       const parts = sel.split(',').map((s) => s.trim()).filter(Boolean);
       return parts.some((p) => {
-        if (p.includes(':not([data-wp-outgoing="1"])')) {
-          if (this.getAttribute('data-wp-outgoing') === '1') return false;
-          p = p.replace(':not([data-wp-outgoing="1"])', '');
+        const notAttrM = /:not\(\[([^=\]]+)="([^"]*)"\]\)/.exec(p);
+        if (notAttrM) {
+          if (this.getAttribute(notAttrM[1]) === notAttrM[2]) return false;
+          p = p.replace(notAttrM[0], '');
+        }
+        if (p.includes('>')) {
+          const segs = p.split('>').map((s) => s.trim()).filter(Boolean);
+          if (segs.length === 2) {
+            return this.matches(segs[1]) && Boolean(this.parentElement && this.parentElement.matches(segs[0]));
+          }
         }
         if (p.startsWith('#')) return this.id === p.slice(1);
         const clsAttrM = /^\.([a-z0-9_-]+)\[([^=\]]+)(?:="([^"]*)")?\]$/i.exec(p);
         if (clsAttrM) {
           if (!this.classList.contains(clsAttrM[1])) return false;
           return clsAttrM[3] !== undefined ? this.getAttribute(clsAttrM[2]) === clsAttrM[3] : this.hasAttribute(clsAttrM[2]);
+        }
+        if (/^(?:\.[a-z0-9_-]+)+$/i.test(p)) {
+          return p.slice(1).split('.').every((cls) => this.classList.contains(cls));
         }
         if (p.startsWith('.')) return this.classList.contains(p.slice(1));
         if (/^[a-z][a-z0-9-]*$/i.test(p)) return this.tagName === p.toUpperCase();
@@ -1447,4 +1541,94 @@ test('Google Sans default typography, Side Panel browser-hole smooth animation, 
   win.__AG_ATELIER__.destroy();
   assert.equal(split.getAttribute('data-ag-atelier-aux-anim'), null);
   assert.equal(split.getAttribute('data-ag-atelier-sash-drag'), null);
+});
+
+test('Quick Panel renders scrollable 16-preset grid and wallpaper root/cutout offsets cleanly below the 30px top menu bar', async () => {
+  const env = createMockBrowserEnv({ withHead: true, withBody: true });
+  const { doc, win, html } = env;
+
+  const putBodies = [];
+  win.fetch = async (url, init) => {
+    if (init?.method === 'PUT' && init?.body) {
+      putBodies.push(JSON.parse(init.body));
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  // Mount top 30px solid black menu bar (.agy-shell > .shrink-0.flex.bg-sidebar) + browser hole below it
+  const shell = doc.createElement('div');
+  shell.className = 'agy-shell';
+  const topBar = doc.createElement('div');
+  topBar.className = 'shrink-0 flex bg-sidebar';
+  topBar._rect = { left: 0, top: 0, right: 1440, bottom: 30, width: 1440, height: 30 };
+  shell.appendChild(topBar);
+
+  const hole = doc.createElement('div');
+  hole.setAttribute('data-browser-hole', 'true');
+  hole._rect = { left: 900, top: 68, right: 1430, bottom: 860, width: 530, height: 792 };
+  shell.appendChild(hole);
+  doc.body.appendChild(shell);
+  doc.body.setAttribute('data-has-browser-hole', 'true');
+
+  const compiledCss = compileThemeCss({
+    theme: { enabled: true, preset: 'sakura', mode: 'dark' },
+    wallpaper: { enabled: true, activeId: 'wp-top-1' },
+  });
+  assert.equal(compiledCss.includes('top: var(--atelier-wp-top, 0px);'), true);
+  assert.equal(Buffer.byteLength(compiledCss, 'utf8') < 64000, true);
+
+  vm.runInNewContext(RUNTIME_SRC, win);
+  win.__AG_ATELIER__.applyUpdate({
+    config: {
+      theme: { enabled: true, preset: 'sakura', mode: 'dark', glassBlur: 20, customCssEnabled: false },
+      wallpaper: { enabled: true, activeId: 'wp-top-1', opacity: 0.72, blur: 0, dim: 0.16, fit: 'cover' },
+      composer: { showContextMeter: false, showModelLogos: false },
+      ui: { language: 'en', showQuickLauncher: true },
+    },
+    compiledCss,
+    vault: [{ id: 'wp-top-1', kind: 'scene-image', mediaRel: 'bg.png', sizeBytes: 1024 }],
+    studioUrl: 'http://127.0.0.1:19420',
+  });
+
+  // 1. Wallpaper root & html receive --atelier-wp-top: 30px and clip-path offsets cutout Y by -30px
+  const wpRoot = doc.getElementById('ag-atelier-wallpaper-root');
+  assert.ok(wpRoot);
+  assert.equal(html.style.getPropertyValue('--atelier-wp-top'), '30px');
+  assert.equal(wpRoot.style.getPropertyValue('--atelier-wp-top'), '30px');
+  assert.equal(
+    wpRoot.style.clipPath,
+    'path(evenodd, "M 0 0 H 1440 V 870 H 0 Z M 900 38 H 1430 V 830 H 900 Z")',
+    'Browser hole cutout must offset y coordinates by -wpTop and use outerH = vh - wpTop'
+  );
+
+  // 2. Quick Panel Shadow DOM renders all 16 preset chips inside a smoothly scrollable preset grid
+  const host = doc.getElementById('ag-atelier-panel-host');
+  assert.ok(host?.shadowRoot);
+  const shadowCss = host.shadowRoot.querySelector('style')?.textContent || '';
+  assert.equal(shadowCss.includes('max-height: 174px; overflow-y: auto; padding-right: 2px;'), true);
+
+  const launcher = host.shadowRoot.querySelector('.launcher');
+  launcher.dispatch('click');
+  const chips = host.shadowRoot.querySelectorAll('.preset-chip');
+  assert.equal(chips.length, 16);
+
+  const chipIds = chips.map((c) => c.getAttribute('data-preset-id'));
+  assert.equal(chipIds.includes('sakura'), true);
+  assert.equal(chipIds.includes('crimson'), true);
+  assert.equal(chipIds.includes('catppuccin-mocha'), true);
+  assert.equal(chipIds.includes('sakura-day'), true);
+
+  // Clicking a light preset (sakura-day) sets lightPreset; clicking a dark preset (crimson) sets darkPreset
+  const sakuraDayChip = host.shadowRoot.querySelector('.preset-chip[data-preset-id="sakura-day"]');
+  const crimsonChip = host.shadowRoot.querySelector('.preset-chip[data-preset-id="crimson"]');
+  assert.ok(sakuraDayChip && crimsonChip);
+  sakuraDayChip.dispatch('click');
+  crimsonChip.dispatch('click');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepEqual(putBodies[0]?.theme, { preset: 'sakura-day', lightPreset: 'sakura-day' });
+  assert.deepEqual(putBodies[1]?.theme, { preset: 'crimson', darkPreset: 'crimson' });
+
+  // 3. destroy() cleans up --atelier-wp-top cleanly
+  win.__AG_ATELIER__.destroy();
+  assert.equal(html.style.getPropertyValue('--atelier-wp-top'), '');
 });
