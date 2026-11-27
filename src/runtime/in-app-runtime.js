@@ -276,29 +276,6 @@
     'M10.56 4.69 L10.56 2.1 Q10.71 1.73 11.22 1.68 L12.78 1.68 Q13.29 1.73 13.44 2.1 L13.44 4.69 A7.45 7.45 0 0 1 16.15 5.81 L17.98 3.98 Q18.35 3.83 18.75 4.15 L19.85 5.25 Q20.17 5.65 20.02 6.02 L18.19 7.85 A7.45 7.45 0 0 1 19.31 10.56 L21.9 10.56 Q22.27 10.71 22.32 11.22 L22.32 12.78 Q22.27 13.29 21.9 13.44 L19.31 13.44 A7.45 7.45 0 0 1 18.19 16.15 L20.02 17.98 Q20.17 18.35 19.85 18.75 L18.75 19.85 Q18.35 20.17 17.98 20.02 L16.15 18.19 A7.45 7.45 0 0 1 13.44 19.31 L13.44 21.9 Q13.29 22.27 12.78 22.32 L11.22 22.32 Q10.71 22.27 10.56 21.9 L10.56 19.31 A7.45 7.45 0 0 1 7.85 18.19 L6.02 20.02 Q5.65 20.17 5.25 19.85 L4.15 18.75 Q3.83 18.35 3.98 17.98 L5.81 16.15 A7.45 7.45 0 0 1 4.69 13.44 L2.1 13.44 Q1.73 13.29 1.68 12.78 L1.68 11.22 Q1.73 10.71 2.1 10.56 L4.69 10.56 A7.45 7.45 0 0 1 5.81 7.85 L3.98 6.02 Q3.83 5.65 4.15 5.25 L5.25 4.15 Q5.65 3.83 6.02 3.98 L7.85 5.81 A7.45 7.45 0 0 1 10.56 4.69 Z M12 8.4A3.6 3.6 0 1 0 12 15.6A3.6 3.6 0 1 0 12 8.4Z';
 
   function buildAnimatedGearMark(size, className = 'fab-gear') {
-    const gradId = `ag-gear-grad-${++gemGradSeq}`;
-    const reducedMotion = Boolean(
-      typeof G.matchMedia === 'function' && G.matchMedia('(prefers-reduced-motion: reduce)')?.matches
-    );
-    const gradChildren = [
-      svgEl('stop', { offset: '0%', 'stop-color': '#4285F4' }),
-      svgEl('stop', { offset: '25%', 'stop-color': '#EA4335' }),
-      svgEl('stop', { offset: '50%', 'stop-color': '#FBBC05' }),
-      svgEl('stop', { offset: '75%', 'stop-color': '#34A853' }),
-      svgEl('stop', { offset: '100%', 'stop-color': '#4285F4' }),
-    ];
-    if (!reducedMotion) {
-      gradChildren.push(
-        svgEl('animateTransform', {
-          attributeName: 'gradientTransform',
-          type: 'rotate',
-          from: '0 0.5 0.5',
-          to: '360 0.5 0.5',
-          dur: '5s',
-          repeatCount: 'indefinite',
-        })
-      );
-    }
     return svgEl(
       'svg',
       {
@@ -310,16 +287,9 @@
         'aria-hidden': 'true',
       },
       [
-        svgEl('defs', null, [
-          svgEl(
-            'linearGradient',
-            { id: gradId, x1: '0%', y1: '0%', x2: '100%', y2: '100%', gradientUnits: 'objectBoundingBox' },
-            gradChildren
-          ),
-        ]),
         svgEl('path', {
           d: SETTINGS_GEAR_PATH,
-          fill: `url(#${gradId})`,
+          fill: 'currentColor',
           'fill-rule': 'evenodd',
         }),
       ]
@@ -1136,6 +1106,7 @@
 
     syncBrowserHoleCutout(refreshHoleObs);
     syncWallpaperHtmlAttr();
+    syncHiddenEcoState();
     syncVideoPlayback();
   }
 
@@ -1169,8 +1140,41 @@
     return true;
   }
 
+  function isEcoModeEnabled() {
+    return state.config?.wallpaper?.ecoMode !== false;
+  }
+
+  function syncHiddenEcoState() {
+    const html = G.document.documentElement;
+    const hiddenEco = Boolean(G.document.hidden && isEcoModeEnabled());
+    if (html) {
+      if (hiddenEco) {
+        if (html.getAttribute('data-ag-atelier-hidden') !== '1') {
+          html.setAttribute('data-ag-atelier-hidden', '1');
+        }
+        if (html.dataset) html.dataset.agAtelierHidden = '1';
+      } else {
+        if (html.hasAttribute('data-ag-atelier-hidden')) {
+          html.removeAttribute('data-ag-atelier-hidden');
+        }
+        if (html.dataset && 'agAtelierHidden' in html.dataset) {
+          delete html.dataset.agAtelierHidden;
+        }
+      }
+    }
+    if (panelHost) {
+      if (hiddenEco) {
+        if (panelHost.getAttribute('data-ag-atelier-hidden') !== '1') {
+          panelHost.setAttribute('data-ag-atelier-hidden', '1');
+        }
+      } else if (panelHost.hasAttribute('data-ag-atelier-hidden')) {
+        panelHost.removeAttribute('data-ag-atelier-hidden');
+      }
+    }
+  }
+
   function shouldPauseWallpaperPlayback() {
-    if (G.document.hidden) return true;
+    if (G.document.hidden && isEcoModeEnabled()) return true;
     return (
       Boolean(state.config?.wallpaper?.pauseOnBlur) &&
       typeof G.document.hasFocus === 'function' &&
@@ -1279,7 +1283,10 @@
         const mediaSrc = mediaNode.currentSrc || mediaNode.src || '';
         if (mediaSrc) {
           if (!existingAmbient || existingAmbient.tagName !== mediaNode.tagName) {
-            if (existingAmbient) existingAmbient.remove();
+            if (existingAmbient) {
+              if (existingAmbient.tagName === 'VIDEO') disposeVideoElement(existingAmbient);
+              else existingAmbient.remove();
+            }
             let ambientNode;
             if (mediaNode.tagName === 'VIDEO') {
               ambientNode = el('video', {
@@ -1289,12 +1296,16 @@
                 loop: 'true',
                 muted: 'true',
                 playsinline: 'true',
+                preload: 'metadata',
                 'data-wp-entering': isEntering ? '1' : null,
               });
               ambientNode.muted = true;
               ambientNode.loop = true;
               ambientNode.autoplay = true;
               ambientNode.playsInline = true;
+              ambientNode.preload = 'metadata';
+              ambientNode.disablePictureInPicture = true;
+              ambientNode.disableRemotePlayback = true;
             } else {
               ambientNode = el('img', {
                 className: 'ag-atelier-wp-ambient',
@@ -1317,7 +1328,10 @@
         const ctrl = spriteControllers.get(mediaNode);
         if (ctrl && typeof ctrl.setAmbientCanvas === 'function') ctrl.setAmbientCanvas(null);
       }
-      if (existingAmbient) existingAmbient.remove();
+      if (existingAmbient) {
+        if (existingAmbient.tagName === 'VIDEO') disposeVideoElement(existingAmbient);
+        else existingAmbient.remove();
+      }
     }
   }
 
@@ -1411,6 +1425,32 @@
     }
   }
 
+  function disposeVideoElement(video) {
+    if (!video) return;
+    const rawSrc = String(video.getAttribute?.('src') || video.src || '');
+    try {
+      if (typeof video.pause === 'function') video.pause();
+      if (typeof video.removeAttribute === 'function') video.removeAttribute('src');
+      if ('src' in video) video.src = '';
+      if ('srcObject' in video) video.srcObject = null;
+      if (typeof video.load === 'function') video.load();
+    } catch {
+      // Ignore decoder cleanup failures
+    }
+    if (rawSrc.startsWith('blob:')) {
+      try {
+        G.URL?.revokeObjectURL?.(rawSrc);
+      } catch {
+        // Ignore revoke errors
+      }
+      state.objectUrls = state.objectUrls.filter((u) => u !== rawSrc);
+      for (const [k, u] of Array.from(state.mediaBlobs.entries())) {
+        if (u === rawSrc) state.mediaBlobs.delete(k);
+      }
+    }
+    if (video.parentNode) video.remove();
+  }
+
   function disposeWallpaperNodes(nodes) {
     for (const node of nodes) {
       if (!node) continue;
@@ -1424,13 +1464,8 @@
         spriteControllers.delete(node);
       }
       if (node.tagName === 'VIDEO') {
-        try {
-          node.pause();
-          node.removeAttribute('src');
-          node.load();
-        } catch {
-          // Ignore decoder cleanup failures
-        }
+        disposeVideoElement(node);
+        continue;
       }
       if (node.parentNode) node.remove();
     }
@@ -1638,14 +1673,14 @@
         loop: 'true',
         muted: 'true',
         playsinline: 'true',
-        preload: 'auto',
+        preload: 'metadata',
         'data-wp-entering': '1',
       });
       mediaNode.muted = true;
       mediaNode.loop = true;
       mediaNode.autoplay = true;
       mediaNode.playsInline = true;
-      mediaNode.preload = 'auto';
+      mediaNode.preload = 'metadata';
       mediaNode.disablePictureInPicture = true;
       mediaNode.disableRemotePlayback = true;
       mediaNode.addEventListener('loadedmetadata', () => {
@@ -1714,10 +1749,10 @@
           ? G.cancelAnimationFrame.bind(G)
           : (id) => clearTimeout(id);
 
+      let timerId = 0;
       let rafId = 0;
       let frameIdx = 0;
-      let accMs = 0;
-      let lastTs = 0;
+      let lastDrawnIdx = -1;
       let disposed = false;
       let loaded = false;
       let ambientCanvas = null;
@@ -1737,52 +1772,52 @@
             actx.drawImage(atlasImg, f.x, f.y, f.width, f.height, 0, 0, ambientCanvas.width, ambientCanvas.height);
           }
         }
+        lastDrawnIdx = idx;
       };
 
       const getFrameDurMs = (idx) => {
         const d = Number(frames[idx]?.duration);
-        return Number.isFinite(d) && d > 0 ? d * 1000 : 100;
+        return Number.isFinite(d) && d > 0 ? Math.max(16, Math.round(d * 1000)) : 100;
       };
 
-      const tick = (ts) => {
-        rafId = 0;
-        if (disposed || isDestroyed) return;
-        if (shouldPauseWallpaperPlayback()) {
-          lastTs = 0;
-          return;
+      const stopLoop = () => {
+        if (timerId) {
+          clearTimeout(timerId);
+          timerId = 0;
         }
-        if (!lastTs) {
-          lastTs = ts;
-        } else {
-          const dt = Math.min(250, Math.max(0, ts - lastTs));
-          lastTs = ts;
-          accMs += dt;
-          let curDur = getFrameDurMs(frameIdx);
-          let advanced = false;
-          let guard = 0;
-          while (accMs >= curDur && guard < frames.length) {
-            accMs -= curDur;
-            frameIdx = (frameIdx + 1) % frames.length;
-            curDur = getFrameDurMs(frameIdx);
-            advanced = true;
-            guard++;
-          }
-          if (advanced) drawFrame(frameIdx);
+        if (rafId) {
+          caf(rafId);
+          rafId = 0;
         }
-        rafId = raf(tick);
+      };
+
+      // Timer-paced frame advancement: wakes only at native spritesheet FPS (not 60Hz) and paints inside rAF
+      const scheduleNextFrame = () => {
+        if (disposed || isDestroyed || !loaded || frames.length <= 1) return;
+        if (shouldPauseWallpaperPlayback() || timerId || rafId) return;
+        const waitMs = getFrameDurMs(frameIdx);
+        timerId = setTimeout(() => {
+          timerId = 0;
+          if (disposed || isDestroyed || shouldPauseWallpaperPlayback()) return;
+          rafId = raf(() => {
+            rafId = 0;
+            if (disposed || isDestroyed || shouldPauseWallpaperPlayback()) return;
+            const nextIdx = (frameIdx + 1) % frames.length;
+            if (nextIdx !== lastDrawnIdx) {
+              frameIdx = nextIdx;
+              drawFrame(frameIdx);
+            }
+            scheduleNextFrame();
+          });
+        }, waitMs);
       };
 
       const syncPlayState = () => {
         if (disposed || isDestroyed || !loaded || frames.length <= 1) return;
         if (shouldPauseWallpaperPlayback()) {
-          if (rafId) {
-            caf(rafId);
-            rafId = 0;
-          }
-          lastTs = 0;
-        } else if (!rafId) {
-          lastTs = 0;
-          rafId = raf(tick);
+          stopLoop();
+        } else if (!timerId && !rafId) {
+          scheduleNextFrame();
         }
       };
 
@@ -1797,10 +1832,7 @@
         dispose() {
           if (disposed) return;
           disposed = true;
-          if (rafId) {
-            caf(rafId);
-            rafId = 0;
-          }
+          stopLoop();
           ambientCanvas = null;
           try {
             atlasImg.src = '';
@@ -2161,13 +2193,16 @@
 
   function syncModelLogos(scanMenus = true) {
     const show = state.config?.composer?.showModelLogos !== false;
+    const triggers = findModelTriggers();
+    ensureTriggerObservers(triggers);
     if (!show) {
       removeModelLogos();
+      for (const trigger of triggers) {
+        syncTriggerMaxEffortHighlight(trigger);
+      }
       return;
     }
 
-    const triggers = findModelTriggers();
-    ensureTriggerObservers(triggers);
     for (const trigger of triggers) {
       const txt = cleanElementText(trigger);
       const brand = detectBrand(txt);
@@ -2176,6 +2211,7 @@
       } else {
         clearNodeBrandLogo(trigger);
       }
+      syncTriggerMaxEffortHighlight(trigger);
     }
 
     if (!scanMenus || !G.document.querySelector(MENU_CONTAINER_SEL)) return;
@@ -2203,7 +2239,8 @@
   }
 
   const DEFAULT_ORCH_MODELS = ['Gemini 4 Neon', 'Gemini 4 Carbon', 'Gemini 4 Argon', 'Claude Opus 5.5'];
-  const EFFORT_LEVEL_RE = /^(low|medium|high|extra\s*high)$/i;
+  const EFFORT_LEVEL_RE = /^(low|medium|high|extra\s*high|max)$/i;
+  const TRAILING_EFFORT_RE = /^(.*?)(\s+)(Extra\s*High|Max|High|Medium|Low)\s*$/i;
 
   function cssEscapeSafe(str) {
     if (G.CSS && typeof G.CSS.escape === 'function') return G.CSS.escape(String(str || ''));
@@ -2216,6 +2253,7 @@
     if (s === 'medium' || s === 'med') return 'Medium';
     if (s === 'high') return 'High';
     if (s === 'extra high' || s === 'xhigh' || s === 'extra-high') return 'Extra High';
+    if (s === 'max') return 'Max';
     return '';
   }
 
@@ -2226,6 +2264,93 @@
       return ['Low', 'Medium', 'High', 'Extra High'];
     }
     return ['Low', 'Medium', 'High'];
+  }
+
+  function isHighestEffortForModel(modelBase, effortRaw, explicitLevels = null) {
+    const effort = normalizeEffortName(effortRaw);
+    if (!effort) return false;
+    if (effort === 'Extra High' || effort === 'Max') return true;
+    const levels = Array.isArray(explicitLevels) && explicitLevels.length >= 2
+      ? explicitLevels
+      : defaultLevelsForModel(modelBase);
+    const top = normalizeEffortName(levels[levels.length - 1]);
+    return Boolean(top && top === effort);
+  }
+
+  function clearMaxEffortHighlight(container) {
+    if (!container) return;
+    const tagged = container.querySelectorAll('[data-ag-atelier-max-effort]');
+    for (const node of tagged) {
+      node.removeAttribute('data-ag-atelier-max-effort');
+      node.classList?.remove('ag-atelier-max-effort-text');
+    }
+    const wraps = container.querySelectorAll('span[data-ag-atelier-effort-wrap="1"]');
+    for (const wrap of wraps) {
+      const parent = wrap.parentNode;
+      if (parent) {
+        while (wrap.firstChild) parent.insertBefore(wrap.firstChild, wrap);
+        wrap.remove();
+        if (typeof parent.normalize === 'function') parent.normalize();
+      }
+    }
+  }
+
+  function syncTriggerMaxEffortHighlight(trigger) {
+    if (!trigger) return;
+    isMutatingModelLogos = true;
+    try {
+      const fullText = cleanElementText(trigger);
+      const m = TRAILING_EFFORT_RE.exec(fullText);
+      if (!m) {
+        clearMaxEffortHighlight(trigger);
+        return;
+      }
+      const modelBase = m[1].trim();
+      const effort = normalizeEffortName(m[3]);
+      if (!isHighestEffortForModel(modelBase, effort)) {
+        clearMaxEffortHighlight(trigger);
+        return;
+      }
+
+      // 1. Prefer native dedicated effort <span> (e.g. <span class="opacity-70"> Extra High</span>)
+      const spans = trigger.querySelectorAll('span');
+      for (const sp of spans) {
+        if (sp.classList?.contains(LOGO_CLASS) || sp.closest?.(`.${LOGO_CLASS}`)) continue;
+        if (sp.children && sp.children.length > 0) continue;
+        const txt = (sp.textContent || '').trim();
+        if (EFFORT_LEVEL_RE.test(txt) && normalizeEffortName(txt) === effort) {
+          if (sp.getAttribute('data-ag-atelier-max-effort') !== '1') {
+            sp.setAttribute('data-ag-atelier-max-effort', '1');
+            sp.classList?.add('ag-atelier-max-effort-text');
+          }
+          return;
+        }
+      }
+
+      // 2. Fallback: wrap trailing effort text inside a single text node without altering model name
+      const walk = G.document.createTreeWalker(trigger, G.NodeFilter.SHOW_TEXT);
+      let tn;
+      while ((tn = walk.nextNode())) {
+        if (tn.parentElement?.closest?.(`.${LOGO_CLASS}`)) continue;
+        const val = tn.nodeValue || '';
+        const tm = TRAILING_EFFORT_RE.exec(val);
+        if (!tm || !tn.parentNode) continue;
+        const prefixLen = tm[1].length + tm[2].length;
+        if (typeof tn.splitText === 'function' && prefixLen > 0 && prefixLen < val.length) {
+          const effortTextNode = tn.splitText(prefixLen);
+          const wrap = el('span', {
+            className: 'ag-atelier-max-effort-text',
+            'data-ag-atelier-max-effort': '1',
+            'data-ag-atelier-effort-wrap': '1',
+          });
+          effortTextNode.parentNode.insertBefore(wrap, effortTextNode);
+          wrap.appendChild(effortTextNode);
+          return;
+        }
+      }
+    } finally {
+      isMutatingModelLogos = false;
+    }
   }
 
   function readEffortMemory() {
@@ -2606,8 +2731,14 @@
       for (let i = 0; i < stopNodes.length; i++) {
         stopNodes[i].classList.toggle('reached', i <= snapIdx);
       }
+      const isMaxIdx = snapIdx === safeLevels.length - 1;
       for (let i = 0; i < labelBtns.length; i++) {
-        labelBtns[i].classList.toggle('active', i === snapIdx);
+        const isActive = i === snapIdx;
+        const isMaxActive = isActive && isMaxIdx;
+        labelBtns[i].classList.toggle('active', isActive);
+        labelBtns[i].classList.toggle('ag-atelier-max-effort-text', isMaxActive);
+        if (isMaxActive) labelBtns[i].setAttribute('data-ag-atelier-max-effort', '1');
+        else labelBtns[i].removeAttribute('data-ag-atelier-max-effort');
       }
     }
 
@@ -2852,16 +2983,29 @@
       row.setAttribute('data-ag-atelier-model-base', modelBase);
 
       let currentEffort = '';
+      let effortSpanNode = null;
       const spans = row.querySelectorAll('span');
       for (const sp of spans) {
+        if (sp.children && sp.children.length > 0) continue;
         const txt = (sp.textContent || '').trim();
         if (EFFORT_LEVEL_RE.test(txt)) {
           currentEffort = normalizeEffortName(txt);
+          effortSpanNode = sp;
           break;
         }
       }
       const levels = defaultLevelsForModel(modelBase);
       if (!currentEffort) currentEffort = levels[Math.min(levels.length - 1, 1)];
+      if (effortSpanNode) {
+        const rowIsMax = isHighestEffortForModel(modelBase, currentEffort, levels);
+        if (rowIsMax) {
+          effortSpanNode.setAttribute('data-ag-atelier-max-effort', '1');
+          effortSpanNode.classList?.add('ag-atelier-max-effort-text');
+        } else {
+          effortSpanNode.removeAttribute('data-ag-atelier-max-effort');
+          effortSpanNode.classList?.remove('ag-atelier-max-effort-text');
+        }
+      }
 
       const drawerKey = `model:${modelBase}`;
       if (!boundRowClicks.has(row)) {
@@ -3540,7 +3684,7 @@
     const existingSvg = meter.querySelector('svg.ag-atelier-ctx-ring');
     const existingArc = existingSvg ? existingSvg.querySelector('.ag-atelier-ctx-arc') : null;
 
-    if (lastCtxMeterSig !== sig || !existingSvg || meter.getAttribute('data-ring-speed') !== speed) {
+    if (lastCtxMeterSig !== sig || !existingSvg) {
       lastCtxMeterSig = sig;
       if (meter.getAttribute('data-level') !== level) meter.setAttribute('data-level', level);
       const expStr = state.contextPopoverOpen ? 'true' : 'false';
@@ -3553,41 +3697,21 @@
           : `Context: ${formatTokens(usedTokens)} / ${formatTokens(maxTokens)} (${pct}%) · Nhấn để xem chi tiết`;
       if (meter.title !== nextTitle) meter.title = nextTitle;
 
-      if (existingSvg && existingArc && meter.getAttribute('data-ring-speed') === speed) {
+      if (existingSvg && existingArc) {
         if (existingArc.getAttribute('stroke-dashoffset') !== offsetStr) {
           existingArc.setAttribute('stroke-dashoffset', offsetStr);
         }
       } else {
-        const dur = speed === 'fast' ? '3s' : speed === 'slow' ? '9s' : '5.5s';
-        const ringGradId = `ag-ctx-grad-${++gemGradSeq}`;
-        meter.setAttribute('data-ring-speed', speed);
         while (meter.firstChild) meter.removeChild(meter.firstChild);
         meter.appendChild(
           svgEl('svg', { className: 'ag-atelier-ctx-ring', viewBox: '0 0 18 18', 'aria-hidden': 'true' }, [
-            svgEl('defs', null, [
-              svgEl('linearGradient', { id: ringGradId, x1: '0%', y1: '0%', x2: '100%', y2: '100%', gradientUnits: 'objectBoundingBox' }, [
-                svgEl('stop', { offset: '0%', 'stop-color': '#4285F4' }),
-                svgEl('stop', { offset: '25%', 'stop-color': '#EA4335' }),
-                svgEl('stop', { offset: '50%', 'stop-color': '#FBBC04' }),
-                svgEl('stop', { offset: '75%', 'stop-color': '#34A853' }),
-                svgEl('stop', { offset: '100%', 'stop-color': '#4285F4' }),
-                svgEl('animateTransform', {
-                  attributeName: 'gradientTransform',
-                  type: 'rotate',
-                  from: '0 0.5 0.5',
-                  to: '360 0.5 0.5',
-                  dur,
-                  repeatCount: 'indefinite',
-                }),
-              ]),
-            ]),
             svgEl('circle', { className: 'ag-atelier-ctx-track', cx: '9', cy: '9', r: String(r) }),
             svgEl('circle', {
               className: 'ag-atelier-ctx-arc',
               cx: '9',
               cy: '9',
               r: String(r),
-              stroke: `url(#${ringGradId})`,
+              stroke: 'rgba(255, 255, 255, 0.95)',
               'stroke-dasharray': circumference.toFixed(2),
               'stroke-dashoffset': offsetStr,
             }),
@@ -3803,59 +3927,23 @@
       }
 
       const shieldSvg = btn.querySelector('svg');
-      const hasDefs = shieldSvg ? Boolean(shieldSvg.querySelector('defs[data-ag-atelier-turbo-defs="1"]')) : true;
-      if (
-        btn.getAttribute('data-ag-atelier-turbo') === '1' &&
-        btn.getAttribute('data-ag-atelier-turbo-speed') === speed &&
-        hasDefs
-      ) {
-        continue;
-      }
-
-      btn.setAttribute('data-ag-atelier-turbo', '1');
-      btn.setAttribute('data-ag-atelier-turbo-speed', speed);
-
       if (shieldSvg) {
+        // Strip any legacy 4-color gradient defs so crisp red CSS currentColor applies cleanly
         const oldDefs = shieldSvg.querySelectorAll('defs[data-ag-atelier-turbo-defs="1"]');
         for (const d of oldDefs) d.remove();
-
-        const gradId = `ag-atelier-turbo-grad-${++gemGradSeq}`;
-        const grad = svgEl('linearGradient', {
-          id: gradId,
-          x1: '0%',
-          y1: '0%',
-          x2: '100%',
-          y2: '100%',
-          gradientUnits: 'objectBoundingBox',
-        }, [
-          svgEl('stop', { offset: '0%', 'stop-color': '#4285F4' }),
-          svgEl('stop', { offset: '25%', 'stop-color': '#EA4335' }),
-          svgEl('stop', { offset: '50%', 'stop-color': '#FBBC04' }),
-          svgEl('stop', { offset: '75%', 'stop-color': '#34A853' }),
-          svgEl('stop', { offset: '100%', 'stop-color': '#4285F4' }),
-          svgEl('animateTransform', {
-            attributeName: 'gradientTransform',
-            type: 'rotate',
-            from: '0 0.5 0.5',
-            to: '360 0.5 0.5',
-            dur,
-            repeatCount: 'indefinite',
-          }),
-        ]);
-
-        const defs = svgEl('defs', { 'data-ag-atelier-turbo-defs': '1' }, [grad]);
-        shieldSvg.insertBefore(defs, shieldSvg.firstChild);
-
-        const shapes = shieldSvg.querySelectorAll('path, polygon, circle, rect');
+        const shapes = shieldSvg.querySelectorAll('[data-ag-atelier-orig-fill]');
         for (const sh of shapes) {
-          if (sh.closest('defs')) continue;
-          const curFill = sh.getAttribute('fill');
-          if (curFill === 'none') continue;
-          if (!sh.hasAttribute('data-ag-atelier-orig-fill')) {
-            sh.setAttribute('data-ag-atelier-orig-fill', curFill === null ? '__unset__' : curFill);
-          }
-          sh.setAttribute('fill', `url(#${gradId})`);
+          const orig = sh.getAttribute('data-ag-atelier-orig-fill');
+          if (orig === '__unset__') sh.removeAttribute('fill');
+          else if (orig !== null) sh.setAttribute('fill', orig);
+          sh.removeAttribute('data-ag-atelier-orig-fill');
         }
+      }
+      if (btn.getAttribute('data-ag-atelier-turbo') !== '1') {
+        btn.setAttribute('data-ag-atelier-turbo', '1');
+      }
+      if (btn.hasAttribute('data-ag-atelier-turbo-speed')) {
+        btn.removeAttribute('data-ag-atelier-turbo-speed');
       }
     }
   }
@@ -4277,11 +4365,6 @@
 
       const shadowStyle = el('style', {
         textContent: `
-          @property --ag-fab-angle {
-            syntax: '<angle>';
-            initial-value: 0deg;
-            inherits: false;
-          }
           :host {
             all: initial;
             font-family: 'Google Sans Flex', 'Google Sans Text', 'Google Sans', 'Inter', system-ui, -apple-system, sans-serif;
@@ -4317,14 +4400,6 @@
             --m3-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 16px 40px -10px rgba(15, 23, 42, 0.18), 0 1px 3px rgba(15, 23, 42, 0.08);
           }
           * { box-sizing: border-box; }
-          @keyframes m3-fab-orbit {
-            from { --ag-fab-angle: 0deg; }
-            to { --ag-fab-angle: 360deg; }
-          }
-          @keyframes m3-fab-breathe {
-            0%, 100% { filter: drop-shadow(0 0 4px rgba(66, 133, 244, 0.45)); }
-            50% { filter: drop-shadow(0 0 6px rgba(234, 67, 53, 0.50)); }
-          }
           @keyframes m3-drawer-in {
             from { opacity: 0; transform: translateY(6px) scale(0.985); }
             to { opacity: 1; transform: translateY(0) scale(1); }
@@ -4333,40 +4408,38 @@
             position: fixed; right: 16px; bottom: 16px; z-index: 2147483000;
             width: 38px; height: 38px; padding: 0; border-radius: 50%;
             display: inline-flex; align-items: center; justify-content: center;
-            border: 0; isolation: isolate;
-            background: var(--m3-surface); color: var(--m3-text);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: var(--m3-surface); color: rgba(255, 255, 255, 0.94);
             backdrop-filter: blur(26px) saturate(175%);
             -webkit-backdrop-filter: blur(26px) saturate(175%);
             cursor: pointer;
-            box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.50), 0 0 14px -4px rgba(66, 133, 244, 0.34);
-            transition: background-color 150ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 24px -4px rgba(0, 0, 0, 0.50);
+            transition: background-color 150ms ease, border-color 150ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
           }
-          .launcher::before {
-            content: "";
-            position: absolute; inset: 0; border-radius: inherit; padding: 1.5px;
-            background: conic-gradient(from var(--ag-fab-angle, 0deg), #4285F4, #EA4335, #FBBC05, #34A853, #4285F4);
-            -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-            -webkit-mask-composite: xor;
-            mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-            mask-composite: exclude;
-            pointer-events: none;
-            animation: m3-fab-orbit 5s linear infinite;
+          :host([data-m3-theme="light"]) .launcher {
+            border-color: rgba(15, 23, 42, 0.14);
+            color: #0F172A;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 8px 22px -6px rgba(15, 23, 42, 0.18);
           }
           .launcher .fab-gear {
-            animation: m3-fab-breathe 5s ease-in-out infinite;
+            color: inherit;
             transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
             transform-origin: center;
           }
           .launcher:hover {
             background: var(--m3-surface-hover);
-            transform: translateY(-1px) scale(1.06);
-            box-shadow: 0 10px 28px -4px rgba(0, 0, 0, 0.55), 0 0 18px -3px rgba(66, 133, 244, 0.45);
+            border-color: rgba(255, 255, 255, 0.28);
+            transform: translateY(-1px) scale(1.04);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 10px 28px -4px rgba(0, 0, 0, 0.55);
+          }
+          :host([data-m3-theme="light"]) .launcher:hover {
+            border-color: rgba(15, 23, 42, 0.26);
           }
           .launcher:hover .fab-gear { transform: rotate(45deg); }
           .launcher.open .fab-gear { transform: rotate(90deg); }
           .drawer {
             position: fixed; right: 16px; bottom: 62px; z-index: 2147483001;
-            width: 304px; height: auto; max-height: min(472px, calc(100vh - 96px));
+            width: 304px; height: min(444px, calc(100vh - 96px));
             padding: 14px; border-radius: 20px;
             border: 1px solid var(--m3-border);
             background: var(--m3-surface); color: var(--m3-text);
@@ -4378,7 +4451,7 @@
           }
           .drawer.open { display: flex; }
           .drawer-body {
-            flex: 0 1 auto; min-height: 0; overflow-y: auto;
+            flex: 1 1 auto; min-height: 0; overflow-y: auto;
             display: flex; flex-direction: column; gap: 10px;
             padding: 1px 0;
             scrollbar-width: none;
@@ -4540,8 +4613,6 @@
             background: #34A853; color: #FFFFFF;
           }
           @media (prefers-reduced-motion: reduce) {
-            .launcher::before,
-            .launcher .fab-gear,
             .drawer {
               animation: none;
             }
@@ -4552,6 +4623,12 @@
             .m3-range::-webkit-slider-thumb {
               transition: none;
             }
+          }
+          :host([data-ag-atelier-hidden="1"]),
+          :host([data-ag-atelier-hidden="1"]) *,
+          :host([data-ag-atelier-hidden="1"]) *::before,
+          :host([data-ag-atelier-hidden="1"]) *::after {
+            animation-play-state: paused !important;
           }
         `,
       });
@@ -4582,6 +4659,7 @@
       panelShadow.appendChild(drawerEl);
     }
 
+    syncHiddenEcoState();
     renderPanelContent();
   }
 
@@ -4965,6 +5043,7 @@
   }
 
   function onVisibilityChange() {
+    syncHiddenEcoState();
     syncVideoPlayback();
     if (G.document.hidden) {
       deferredWhileHidden |= pendingDirtyFlags;
@@ -5006,7 +5085,11 @@
     ) {
       return true;
     }
-    if (n.getAttribute?.('data-ag-atelier-turbo-defs') === '1' || n.getAttribute?.('data-ag-atelier-turbo-wrap') === '1') {
+    if (
+      n.getAttribute?.('data-ag-atelier-turbo-defs') === '1' ||
+      n.getAttribute?.('data-ag-atelier-turbo-wrap') === '1' ||
+      n.getAttribute?.('data-ag-atelier-effort-wrap') === '1'
+    ) {
       return true;
     }
     const cl = n.classList;
@@ -5495,6 +5578,7 @@
     restoreAnimatedTurbo();
     restoreComposerScrimCleanup();
     removeModelLogos();
+    clearMaxEffortHighlight(G.document);
     for (const node of G.document.querySelectorAll('.ag-atelier-inline-drawer, .ag-atelier-orch-chev')) {
       node.remove();
     }
@@ -5534,6 +5618,8 @@
       html.removeAttribute('data-ag-atelier-wallpaper');
       html.removeAttribute('data-ag-atelier-browser-hole');
       html.removeAttribute('data-ag-atelier-hole-clipped');
+      html.removeAttribute('data-ag-atelier-hidden');
+      if (html.dataset && 'agAtelierHidden' in html.dataset) delete html.dataset.agAtelierHidden;
       html.style.removeProperty('--atelier-boot-bg');
     }
 

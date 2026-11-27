@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { atomicWriteFile } from '../config/store.mjs';
 import { isPathInside } from './discovery.mjs';
+import { probeMediaMetadata, resolveVideoProfile } from './resource-advisor.mjs';
 import { extractSceneBackground } from './scene-pkg-extractor.mjs';
+import {
+  ECO_RECOMMENDED_BYTES,
+  convertSpritesheetToVideo,
+  transcodeEcoVideo,
+} from './video-optimizer.mjs';
 import { captureWallpaperScene } from './we-capture.mjs';
 
 export const SCENE_EXTRACTOR_VERSION = 5;
@@ -118,8 +124,20 @@ export class WallpaperVault {
     atomicWriteFile(this.vaultPath, `${JSON.stringify({ version: 1, items: this.items }, null, 2)}\n`);
   }
 
+  enrichItem(item) {
+    if (!item || typeof item !== 'object') return null;
+    const copy = structuredClone(item);
+    const sizeBytes = Math.max(0, Number(copy.sizeBytes) || 0);
+    const ecoOptimized = Boolean(copy.ecoOptimized);
+    copy.sizeBytes = sizeBytes;
+    copy.ecoOptimized = ecoOptimized;
+    copy.convertedToVideo = Boolean(copy.convertedToVideo);
+    copy.ecoRecommended = Boolean(copy.kind === 'video' && !ecoOptimized && sizeBytes > ECO_RECOMMENDED_BYTES);
+    return copy;
+  }
+
   list() {
-    return structuredClone(this.items);
+    return this.items.map((item) => this.enrichItem(item));
   }
 
   get(id) {
@@ -261,7 +279,7 @@ export class WallpaperVault {
 
     this.items = [record, ...this.items.filter((i) => i.id !== vaultId)];
     this.save();
-    return structuredClone(record);
+    return this.enrichItem(record);
   }
 
   /**
@@ -305,7 +323,7 @@ export class WallpaperVault {
 
     this.items = [record, ...this.items];
     this.save();
-    return structuredClone(record);
+    return this.enrichItem(record);
   }
 
   /**
@@ -333,12 +351,17 @@ export class WallpaperVault {
     existing.mediaRel = mediaRel;
     existing.sizeBytes = buffer.length;
     existing.hasCustomVideo = true;
+    existing.ecoOptimized = false;
+    delete existing.originalMediaRel;
+    delete existing.originalSizeBytes;
+    delete existing.ecoSizeBytes;
+    delete existing.savedBytes;
     delete existing.spritesheet;
     delete existing.bundlePath;
     delete existing.assetDir;
     delete existing.sceneStats;
     this.save();
-    return structuredClone(existing);
+    return this.enrichItem(existing);
   }
 
   remove(vaultId) {
@@ -394,6 +417,11 @@ export class WallpaperVault {
     existing.height = result.height;
     existing.capturedFromWe = true;
     existing.extractorVersion = SCENE_EXTRACTOR_VERSION;
+    existing.ecoOptimized = false;
+    delete existing.originalMediaRel;
+    delete existing.originalSizeBytes;
+    delete existing.ecoSizeBytes;
+    delete existing.savedBytes;
     delete existing.spritesheet;
     delete existing.bundlePath;
     delete existing.assetDir;
@@ -406,7 +434,265 @@ export class WallpaperVault {
     if (fs.existsSync(staleAssets)) fs.rmSync(staleAssets, { recursive: true, force: true });
 
     this.save();
-    return structuredClone(existing);
+    return this.enrichItem(existing);
+  }
+
+  /**
+   * Non-destructively converts a video, scene-spritesheet, animated GIF/WebP, or WE scene/web
+   * wallpaper into a hardware-decoded Eco H.264 MP4 proxy (`eco-media.mp4`), preserving the
+   * exact original kind/file/metadata so 1-click revert works for every type.
+   */
+  async convertWallpaperToVideo(vaultId, options = {}) {
+    const existing = this.get(vaultId);
+    if (!existing) {
+      const err = new Error('Wallpaper not found in vault');
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+
+    const itemDir = path.join(this.wallpapersDir, vaultId);
+    if (!isPathInside(this.wallpapersDir, itemDir)) {
+      const err = new Error('Invalid vault item directory');
+      err.code = 'INVALID_PATH';
+      throw err;
+    }
+
+    const sourceKind = existing.originalKind || existing.kind;
+    const origRel = existing.originalMediaRel || existing.mediaRel;
+    const origPath = path.resolve(itemDir, origRel);
+    if (!isPathInside(itemDir, origPath) || !fs.existsSync(origPath)) {
+      const err = new Error('Original wallpaper file not found on disk');
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+
+    const origStat = fs.statSync(origPath);
+    const profile = resolveVideoProfile(options.profile, options.hardware);
+    const maxWidth = options.maxWidth ?? profile.maxWidth;
+    const maxHeight = options.maxHeight ?? profile.maxHeight;
+    const fps = options.fps ?? profile.fps;
+    const crf = options.crf ?? profile.crf;
+    const ecoRel = 'eco-media.mp4';
+    const ecoPath = path.join(itemDir, ecoRel);
+
+    const transcodeFn = typeof options.transcodeFn === 'function' ? options.transcodeFn : transcodeEcoVideo;
+    const spritesheetFn =
+      typeof options.spritesheetFn === 'function' ? options.spritesheetFn : convertSpritesheetToVideo;
+    let result = null;
+    let strategy = '';
+
+    if (sourceKind === 'video') {
+      strategy = 'video-eco-transcode';
+      result = await transcodeFn({
+        inputPath: origPath,
+        outputPath: ecoPath,
+        profile: profile.id,
+        hardware: options.hardware,
+        ffmpegPath: options.ffmpegPath,
+        maxWidth,
+        maxHeight,
+        fps,
+        crf,
+        preset: options.preset,
+        timeoutMs: options.timeoutMs,
+      });
+    } else if (sourceKind === 'scene-spritesheet') {
+      const ss = existing.originalSpritesheet || existing.spritesheet;
+      if (!ss || !Array.isArray(ss.frames) || ss.frames.length === 0) {
+        const err = new Error('Spritesheet frame metadata is missing');
+        err.code = 'INVALID_SOURCE';
+        throw err;
+      }
+      strategy = 'spritesheet-to-video';
+      result = await spritesheetFn({
+        inputPath: origPath,
+        spritesheet: ss,
+        outputPath: ecoPath,
+        profile: profile.id,
+        hardware: options.hardware,
+        ffmpegPath: options.ffmpegPath,
+        maxWidth,
+        maxHeight,
+        fps,
+        crf,
+        preset: options.preset,
+        timeoutMs: options.timeoutMs,
+      });
+    } else {
+      const meta = probeMediaMetadata(origPath, { ...existing, kind: sourceKind }, { cachePath: null });
+      if (meta?.isAnimatedImage) {
+        strategy = 'animated-image-to-video';
+        result = await transcodeFn({
+          inputPath: origPath,
+          outputPath: ecoPath,
+          profile: profile.id,
+          hardware: options.hardware,
+          ffmpegPath: options.ffmpegPath,
+          maxWidth,
+          maxHeight,
+          fps,
+          crf,
+          preset: options.preset,
+          timeoutMs: options.timeoutMs,
+        });
+      } else if (
+        (sourceKind === 'web' ||
+          sourceKind === 'scene-image' ||
+          sourceKind === 'scene-preview' ||
+          sourceKind === 'scene-bundle') &&
+        (options.sourceDir || existing.sourceDir)
+      ) {
+        const sceneDir = options.sourceDir || existing.sourceDir;
+        if (!sceneDir || !fs.existsSync(sceneDir)) {
+          const err = new Error('Wallpaper Engine source directory not found on disk');
+          err.code = 'MISSING_SCENE_SOURCE';
+          throw err;
+        }
+        strategy = sourceKind === 'web' ? 'web-capture-video' : 'we-scene-capture-video';
+        const rawCapturePath = path.join(itemDir, `we-capture-raw-${process.pid}-${Date.now()}.mp4`);
+        const captureFn = typeof options.captureFn === 'function' ? options.captureFn : captureWallpaperScene;
+        try {
+          await captureFn({
+            ...options,
+            sceneDir,
+            outputPath: rawCapturePath,
+            durationSec: options.durationSec ?? 10,
+            fps,
+            width: maxWidth,
+            height: maxHeight,
+          });
+          result = await transcodeFn({
+            inputPath: rawCapturePath,
+            outputPath: ecoPath,
+            profile: profile.id,
+            hardware: options.hardware,
+            ffmpegPath: options.ffmpegPath,
+            maxWidth,
+            maxHeight,
+            fps,
+            crf,
+            preset: options.preset,
+            timeoutMs: options.timeoutMs,
+          });
+        } finally {
+          if (fs.existsSync(rawCapturePath)) {
+            try {
+              fs.rmSync(rawCapturePath, { force: true });
+            } catch {
+              // Ignore temp cleanup
+            }
+          }
+        }
+      } else {
+        const err = new Error(`Wallpaper kind "${sourceKind}" cannot be converted to Eco video without an animated or Wallpaper Engine source`);
+        err.code = 'UNSUPPORTED_KIND';
+        throw err;
+      }
+    }
+
+    if (!existing.originalKind) existing.originalKind = existing.kind;
+    if (!existing.originalMediaRel) existing.originalMediaRel = origRel;
+    if (!existing.originalSizeBytes) existing.originalSizeBytes = origStat.size;
+    if (sourceKind === 'scene-spritesheet' && existing.spritesheet && !existing.originalSpritesheet) {
+      existing.originalSpritesheet = existing.spritesheet;
+    }
+
+    existing.kind = 'video';
+    existing.mediaRel = ecoRel;
+    existing.filePath = ecoPath;
+    existing.sizeBytes = result.ecoSizeBytes;
+    existing.ecoSizeBytes = result.ecoSizeBytes;
+    existing.savedBytes = Math.max(0, existing.originalSizeBytes - result.ecoSizeBytes);
+    existing.ecoOptimized = true;
+    existing.convertedToVideo = true;
+    existing.videoProfile = profile.id;
+    existing.conversionStrategy = strategy;
+    delete existing.spritesheet;
+
+    this.save();
+    return this.enrichItem(existing);
+  }
+
+  /**
+   * Non-destructively transcodes a video vault item to an Eco proxy (`eco-media.mp4`),
+   * keeping the original file on disk so users can revert at any time.
+   */
+  async optimizeVideoForEco(vaultId, options = {}) {
+    const existing = this.get(vaultId);
+    if (!existing) {
+      const err = new Error('Wallpaper not found in vault');
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    const sourceKind = existing.originalKind || existing.kind;
+    if (sourceKind !== 'video') {
+      const err = new Error('Eco optimization only applies to video wallpapers');
+      err.code = 'NOT_VIDEO';
+      throw err;
+    }
+    return this.convertWallpaperToVideo(vaultId, options);
+  }
+
+  /**
+   * Reverts an Eco-optimized or video-converted item back to its preserved original source file and kind.
+   */
+  revertEcoOptimization(vaultId) {
+    const existing = this.get(vaultId);
+    if (!existing) {
+      const err = new Error('Wallpaper not found in vault');
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    if ((!existing.ecoOptimized && !existing.convertedToVideo) || !existing.originalMediaRel) {
+      return { reverted: false, item: this.enrichItem(existing) };
+    }
+
+    const itemDir = path.join(this.wallpapersDir, vaultId);
+    if (!isPathInside(this.wallpapersDir, itemDir)) {
+      const err = new Error('Invalid vault item directory');
+      err.code = 'INVALID_PATH';
+      throw err;
+    }
+
+    const origPath = path.resolve(itemDir, existing.originalMediaRel);
+    if (!isPathInside(itemDir, origPath) || !fs.existsSync(origPath)) {
+      const err = new Error('Original wallpaper file not found for revert');
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+
+    const origStat = fs.statSync(origPath);
+    const ecoPath = path.join(itemDir, 'eco-media.mp4');
+    if (existing.originalKind) {
+      existing.kind = existing.originalKind;
+    }
+    if (existing.originalSpritesheet) {
+      existing.spritesheet = existing.originalSpritesheet;
+    }
+    existing.mediaRel = existing.originalMediaRel;
+    existing.filePath = origPath;
+    existing.sizeBytes = origStat.size;
+    existing.ecoOptimized = false;
+    existing.convertedToVideo = false;
+    delete existing.originalKind;
+    delete existing.originalMediaRel;
+    delete existing.originalSizeBytes;
+    delete existing.originalSpritesheet;
+    delete existing.ecoSizeBytes;
+    delete existing.savedBytes;
+    delete existing.videoProfile;
+    delete existing.conversionStrategy;
+
+    if (ecoPath !== origPath && fs.existsSync(ecoPath)) {
+      try {
+        fs.rmSync(ecoPath, { force: true });
+      } catch {
+        // Non-fatal cleanup error
+      }
+    }
+
+    this.save();
+    return { reverted: true, item: this.enrichItem(existing) };
   }
 
   /**

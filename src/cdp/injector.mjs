@@ -289,6 +289,11 @@ export class AtelierInjector {
     let mutatedCount = 0;
 
     for (const target of swarmTargets) {
+      if (reconcileOnly && !swarmCss && !this.swarmDigestByTarget.has(target.id) && !this.swarmScriptIds.has(target.id)) {
+        this.stats.swarmNoopReconcileCount++;
+        syncedCount++;
+        continue;
+      }
       let session = null;
       try {
         session = await this.openSession(target.webSocketDebuggerUrl);

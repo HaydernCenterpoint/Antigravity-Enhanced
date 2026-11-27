@@ -18,8 +18,15 @@ import * as themeCompiler from '../themes/compiler.mjs';
 import { detectModelBrand, estimateTokensFromText } from '../themes/model-brands.mjs';
 import { listPresets } from '../themes/presets.mjs';
 import { isPathInside, scanWallpaperEngineLibrary } from '../wallpaper/discovery.mjs';
+import {
+  VIDEO_PROFILES,
+  analyzeVaultWallpapers,
+  detectHardwareProfile,
+  resolveVideoProfile,
+} from '../wallpaper/resource-advisor.mjs';
 import { getMimeType } from '../wallpaper/vault.mjs';
-import { getCaptureStatus } from '../wallpaper/we-capture.mjs';
+import { THUMB_THRESHOLD_BYTES, findFfmpegPath, generateThumbnailFile } from '../wallpaper/video-optimizer.mjs';
+import { detectCaptureTools, getCaptureStatus } from '../wallpaper/we-capture.mjs';
 import { fetchWorkshopMetadata, parseWorkshopInput } from '../wallpaper/workshop-lookup.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -112,136 +119,148 @@ function parseMediaUploadPayload(req, rawBuf) {
   return { filename, buffer: rawBuf, title };
 }
 
-function streamFileWithRange(req, res, filePath, mimeType) {
+export function parseByteRange(rangeHeader, total) {
+  if (!Number.isInteger(total) || total <= 0) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader || '').trim());
+  if (!match) return null;
+  const [, startStr, endStr] = match;
+  if (!startStr && !endStr) return null;
+
+  let start;
+  let end;
+  if (!startStr && endStr) {
+    const suffix = Number(endStr);
+    if (!Number.isInteger(suffix) || suffix <= 0) return null;
+    start = Math.max(0, total - suffix);
+    end = total - 1;
+  } else {
+    start = Number(startStr);
+    end = endStr ? Math.min(total - 1, Number(endStr)) : total - 1;
+  }
+
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start > end || start >= total) {
+    return null;
+  }
+  return { start, end };
+}
+
+function streamFileWithRange(req, res, filePath, mimeType, extraHeaders = {}) {
   const stat = fs.statSync(filePath);
   const total = stat.size;
   const etag = `"${total}-${Math.trunc(stat.mtimeMs)}"`;
   const rangeHeader = req.headers.range;
-
-  if (!rangeHeader && req.headers['if-none-match'] === etag) {
-    res.writeHead(304, {
-      ETag: etag,
-      'Cache-Control': 'public, max-age=31536000, immutable',
-      'Access-Control-Allow-Origin': '*',
-      'Cross-Origin-Resource-Policy': 'cross-origin',
-    });
-    res.end();
-    return;
-  }
-
-  if (rangeHeader) {
-    const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
-    if (!match) {
-      res.writeHead(416, { 'Content-Range': `bytes */${total}` });
-      res.end();
-      return;
-    }
-    const start = match[1] ? Number(match[1]) : 0;
-    const end = match[2] ? Math.min(total - 1, Number(match[2])) : total - 1;
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start > end || start >= total) {
-      res.writeHead(416, { 'Content-Range': `bytes */${total}` });
-      res.end();
-      return;
-    }
-
-    res.writeHead(206, {
-      'Content-Range': `bytes ${start}-${end}/${total}`,
-      'Accept-Ranges': 'bytes',
-      'Content-Length': String(end - start + 1),
-      'Content-Type': mimeType,
-      ETag: etag,
-      'Cache-Control': 'public, max-age=31536000, immutable',
-      'Access-Control-Allow-Origin': '*',
-      'Cross-Origin-Resource-Policy': 'cross-origin',
-    });
-    fs.createReadStream(filePath, { start, end }).pipe(res);
-    return;
-  }
-
-  res.writeHead(200, {
+  const baseHeaders = {
     'Accept-Ranges': 'bytes',
-    'Content-Length': String(total),
-    'Content-Type': mimeType,
     ETag: etag,
     'Cache-Control': 'public, max-age=31536000, immutable',
     'Access-Control-Allow-Origin': '*',
     'Cross-Origin-Resource-Policy': 'cross-origin',
-  });
-  fs.createReadStream(filePath).pipe(res);
-}
-
-function serveCachedBufferWithRange(req, res, entry) {
-  const total = entry.size;
-  const etag = entry.etag;
-  const rangeHeader = req.headers.range;
-
-  if (req.method === 'HEAD') {
-    res.writeHead(200, {
-      'Accept-Ranges': 'bytes',
-      'Content-Length': String(total),
-      'Content-Type': entry.mimeType,
-      ETag: etag,
-      'Cache-Control': 'public, max-age=31536000, immutable',
-      'Access-Control-Allow-Origin': '*',
-      'Cross-Origin-Resource-Policy': 'cross-origin',
-      'X-Atelier-Cache': 'ram',
-    });
-    res.end();
-    return;
-  }
+    ...extraHeaders,
+  };
 
   if (!rangeHeader && req.headers['if-none-match'] === etag) {
-    res.writeHead(304, {
-      ETag: etag,
-      'Cache-Control': 'public, max-age=31536000, immutable',
-      'Access-Control-Allow-Origin': '*',
-      'Cross-Origin-Resource-Policy': 'cross-origin',
-      'X-Atelier-Cache': 'ram',
-    });
+    res.writeHead(304, baseHeaders);
     res.end();
     return;
   }
 
   if (rangeHeader) {
-    const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
-    if (!match) {
-      res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+    const parsed = parseByteRange(rangeHeader, total);
+    if (!parsed) {
+      res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${total}` });
       res.end();
       return;
     }
-    const start = match[1] ? Number(match[1]) : 0;
-    const end = match[2] ? Math.min(total - 1, Number(match[2])) : total - 1;
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start > end || start >= total) {
-      res.writeHead(416, { 'Content-Range': `bytes */${total}` });
-      res.end();
-      return;
-    }
-
+    const { start, end } = parsed;
     res.writeHead(206, {
+      ...baseHeaders,
       'Content-Range': `bytes ${start}-${end}/${total}`,
-      'Accept-Ranges': 'bytes',
       'Content-Length': String(end - start + 1),
-      'Content-Type': entry.mimeType,
-      ETag: etag,
-      'Cache-Control': 'public, max-age=31536000, immutable',
-      'Access-Control-Allow-Origin': '*',
-      'Cross-Origin-Resource-Policy': 'cross-origin',
-      'X-Atelier-Cache': 'ram',
+      'Content-Type': mimeType,
     });
-    res.end(entry.buffer.subarray(start, end + 1));
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    const stream = fs.createReadStream(filePath, { start, end });
+    res.on('close', () => stream.destroy());
+    stream.on('error', () => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+    stream.pipe(res);
     return;
   }
 
   res.writeHead(200, {
-    'Accept-Ranges': 'bytes',
+    ...baseHeaders,
     'Content-Length': String(total),
-    'Content-Type': entry.mimeType,
+    'Content-Type': mimeType,
+  });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  const stream = fs.createReadStream(filePath);
+  res.on('close', () => stream.destroy());
+  stream.on('error', () => {
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  });
+  stream.pipe(res);
+}
+
+function serveCachedBufferWithRange(req, res, entry, extraHeaders = {}) {
+  const total = entry.size;
+  const etag = entry.etag;
+  const rangeHeader = req.headers.range;
+  const baseHeaders = {
+    'Accept-Ranges': 'bytes',
     ETag: etag,
     'Cache-Control': 'public, max-age=31536000, immutable',
     'Access-Control-Allow-Origin': '*',
     'Cross-Origin-Resource-Policy': 'cross-origin',
     'X-Atelier-Cache': 'ram',
+    ...extraHeaders,
+  };
+
+  if (!rangeHeader && req.headers['if-none-match'] === etag) {
+    res.writeHead(304, baseHeaders);
+    res.end();
+    return;
+  }
+
+  if (rangeHeader) {
+    const parsed = parseByteRange(rangeHeader, total);
+    if (!parsed) {
+      res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${total}` });
+      res.end();
+      return;
+    }
+    const { start, end } = parsed;
+    res.writeHead(206, {
+      ...baseHeaders,
+      'Content-Range': `bytes ${start}-${end}/${total}`,
+      'Content-Length': String(end - start + 1),
+      'Content-Type': entry.mimeType,
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    res.end(entry.buffer.subarray(start, end + 1));
+    return;
+  }
+
+  res.writeHead(200, {
+    ...baseHeaders,
+    'Content-Length': String(total),
+    'Content-Type': entry.mimeType,
   });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
   res.end(entry.buffer);
 }
 
@@ -420,6 +439,16 @@ export class AtelierServer {
     this.brainDir = options.brainDir ? path.resolve(options.brainDir) : path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
     this.onBroadcast = options.onBroadcast || null;
     this.onTriggerCdpBurst = typeof options.onTriggerCdpBurst === 'function' ? options.onTriggerCdpBurst : null;
+    this.getDaemonPerf = typeof options.getDaemonPerf === 'function' ? options.getDaemonPerf : null;
+    this.ffmpegPath = options.ffmpegPath;
+    this.ffprobePath = options.ffprobePath;
+    this.ecoTranscodeFn = typeof options.ecoTranscodeFn === 'function' ? options.ecoTranscodeFn : null;
+    this.spritesheetConvertFn = typeof options.spritesheetConvertFn === 'function' ? options.spritesheetConvertFn : null;
+    this.thumbGenFn = typeof options.thumbGenFn === 'function' ? options.thumbGenFn : null;
+    this.hardwareProfileProvider =
+      typeof options.hardwareProfileProvider === 'function' ? options.hardwareProfileProvider : null;
+    this.thumbsDir = path.join(this.store.paths.dataDir, 'thumbs');
+    this._weToolsReadyCache = { ts: 0, available: null };
     this.autostartOptions = options.autostartOptions || {};
     this.desktopLauncher =
       typeof options.desktopLauncher === 'function' ? options.desktopLauncher : launchNativeDesktopStudio;
@@ -444,10 +473,218 @@ export class AtelierServer {
     this._cdpSyncPromise = null;
     this.usageCache = { ts: 0, data: null };
     this.activeCaptureJob = null;
+    this.activeEcoJob = null;
+    this._thumbInFlight = new Map();
+    this._thumbActiveCount = 0;
+    this._thumbWaiters = [];
     this.activeMediaCache = null; // { vaultId, filePath, mimeType, size, mtimeMs, etag, buffer }
     this.activeMediaCacheHits = 0;
     this.activeMediaCacheLoads = 0;
     this._mediaWarmImmediate = null;
+  }
+
+  isFfmpegReady() {
+    if (typeof this.ffmpegPath === 'string') {
+      return Boolean(this.ffmpegPath && fs.existsSync(this.ffmpegPath));
+    }
+    return Boolean(findFfmpegPath());
+  }
+
+  getThumbCacheCount() {
+    try {
+      if (!fs.existsSync(this.thumbsDir)) return 0;
+      return fs.readdirSync(this.thumbsDir).filter((f) => f.endsWith('.jpg')).length;
+    } catch {
+      return 0;
+    }
+  }
+
+  removeThumbsForVaultId(vaultId) {
+    try {
+      if (!fs.existsSync(this.thumbsDir)) return;
+      const prefix = `${String(vaultId || '').replace(/[^a-zA-Z0-9._-]/g, '-')}-`;
+      for (const name of fs.readdirSync(this.thumbsDir)) {
+        if (name.startsWith(prefix) && name.endsWith('.jpg')) {
+          fs.rmSync(path.join(this.thumbsDir, name), { force: true });
+        }
+      }
+    } catch {
+      // Non-fatal cleanup error
+    }
+  }
+
+  // shortcut: max 3 concurrent ffmpeg thumbnail jobs in-process, raise or offload to worker if vault > 200 items
+  async _runThumbLimited(fn) {
+    if (this._thumbActiveCount >= 3) {
+      await new Promise((resolve) => this._thumbWaiters.push(resolve));
+    }
+    this._thumbActiveCount++;
+    try {
+      return await fn();
+    } finally {
+      this._thumbActiveCount--;
+      const next = this._thumbWaiters.shift();
+      if (next) next();
+    }
+  }
+
+  async serveThumbnail(req, res, vaultId, preferredRel, origin) {
+    const item = this.vault.get(vaultId);
+    if (!item) {
+      return sendJson(res, 404, { error: 'Wallpaper not found' }, origin);
+    }
+
+    const source =
+      (preferredRel ? this.vault.resolveMediaFile(vaultId, preferredRel) : null) ||
+      this.vault.resolveMediaFile(vaultId, '') ||
+      (item.previewRel ? this.vault.resolveMediaFile(vaultId, item.previewRel) : null);
+    if (!source) {
+      return sendJson(res, 404, { error: 'Media not found' }, origin);
+    }
+
+    let stat;
+    try {
+      stat = fs.statSync(source.filePath);
+    } catch {
+      return sendJson(res, 404, { error: 'Media not found' }, origin);
+    }
+
+    const isSmallStaticImage =
+      (source.mimeType === 'image/jpeg' || source.mimeType === 'image/png' || source.mimeType === 'image/webp') &&
+      stat.size <= THUMB_THRESHOLD_BYTES;
+    if (isSmallStaticImage) {
+      return streamFileWithRange(req, res, source.filePath, source.mimeType, { 'X-Atelier-Thumb': 'fallback' });
+    }
+
+    const safeId = String(vaultId).replace(/[^a-zA-Z0-9._-]/g, '-');
+    const thumbFile = `${safeId}-${Math.trunc(stat.mtimeMs)}.jpg`;
+    const thumbPath = path.resolve(this.thumbsDir, thumbFile);
+
+    if (isPathInside(this.thumbsDir, thumbPath)) {
+      if (fs.existsSync(thumbPath)) {
+        try {
+          if (fs.statSync(thumbPath).size >= 128) {
+            return streamFileWithRange(req, res, thumbPath, 'image/jpeg', { 'X-Atelier-Thumb': 'cached' });
+          }
+        } catch {
+          // Regenerate if unreadable
+        }
+      }
+
+      const canGenerate = Boolean(this.thumbGenFn || this.isFfmpegReady());
+      if (canGenerate) {
+        let job = this._thumbInFlight.get(thumbPath);
+        if (!job) {
+          const genFn = this.thumbGenFn || generateThumbnailFile;
+          job = this._runThumbLimited(() =>
+            genFn({
+              inputPath: source.filePath,
+              outputPath: thumbPath,
+              ffmpegPath: this.ffmpegPath,
+              maxWidth: 480,
+            })
+          ).finally(() => {
+            this._thumbInFlight.delete(thumbPath);
+          });
+          this._thumbInFlight.set(thumbPath, job);
+        }
+
+        try {
+          await job;
+          if (fs.existsSync(thumbPath) && fs.statSync(thumbPath).size >= 128) {
+            return streamFileWithRange(req, res, thumbPath, 'image/jpeg', { 'X-Atelier-Thumb': 'generated' });
+          }
+        } catch {
+          // Graceful fallback to preview or original below
+        }
+      }
+    }
+
+    if (item.previewRel && item.previewRel !== preferredRel) {
+      const previewResolved = this.vault.resolveMediaFile(vaultId, item.previewRel);
+      if (previewResolved) {
+        try {
+          const pStat = fs.statSync(previewResolved.filePath);
+          if (pStat.isFile() && pStat.size > 0 && pStat.size < stat.size) {
+            return streamFileWithRange(req, res, previewResolved.filePath, previewResolved.mimeType, {
+              'X-Atelier-Thumb': 'fallback',
+            });
+          }
+        } catch {
+          // Ignore and serve source
+        }
+      }
+    }
+
+    return streamFileWithRange(req, res, source.filePath, source.mimeType, { 'X-Atelier-Thumb': 'fallback' });
+  }
+
+  isWeCaptureToolsReady() {
+    const now = Date.now();
+    if (this._weToolsReadyCache.available !== null && now - this._weToolsReadyCache.ts < 60000) {
+      return this._weToolsReadyCache.available;
+    }
+    try {
+      const avail = Boolean(detectCaptureTools({ ffmpeg: this.ffmpegPath }).available);
+      this._weToolsReadyCache = { ts: now, available: avail };
+      return avail;
+    } catch {
+      return false;
+    }
+  }
+
+  buildAdvisorSnapshot({ forceRefresh = false } = {}) {
+    const hardware = this.hardwareProfileProvider
+      ? this.hardwareProfileProvider({ forceRefresh })
+      : detectHardwareProfile({ forceRefresh });
+    const cfg = this.store.get();
+    const vaultItems = this.vault.list();
+    const analysis = analyzeVaultWallpapers(vaultItems, hardware, cfg, {
+      wallpapersDir: this.vault.wallpapersDir,
+      dataDir: this.store.paths.dataDir,
+      cachePath: path.join(this.store.paths.dataDir, 'media-probe-cache.json'),
+      ffprobePath: this.ffprobePath,
+      canCaptureWe: this.isWeCaptureToolsReady(),
+      forceRefresh,
+    });
+    return {
+      ...analysis,
+      profiles: VIDEO_PROFILES,
+    };
+  }
+
+  buildPerfSnapshot() {
+    const mem = process.memoryUsage();
+    const cfg = this.store.get();
+    const cdpStatus = this.injector ? this.injector.getStatus() : { connected: false, targetCount: 0 };
+    const injStats = this.injector?.stats || {};
+    const daemonPerf = this.getDaemonPerf ? this.getDaemonPerf() : {};
+    const activeRaw = cfg.wallpaper?.activeId ? this.vault.get(cfg.wallpaper.activeId) : null;
+    const activeEnriched = activeRaw ? this.vault.enrichItem(activeRaw) : null;
+
+    return {
+      daemonRssMb: Math.round((mem.rss / 1048576) * 10) / 10,
+      heapUsedMb: Math.round((mem.heapUsed / 1048576) * 10) / 10,
+      runtimeBundleBytes: Number(this.injector?.runtimeBytes) || 0,
+      cdpPollIntervalMs: Number(daemonPerf?.cdpPollIntervalMs) || 0,
+      cdpConnected: Boolean(cdpStatus.connected),
+      targetCount: Number(cdpStatus.targetCount) || 0,
+      noopReconcileCount: Number(injStats.noopReconcileCount) || 0,
+      injectCount: Number(injStats.injectCount) || 0,
+      activeWallpaper: activeEnriched
+        ? {
+            id: activeEnriched.id,
+            title: activeEnriched.title,
+            kind: activeEnriched.kind,
+            sizeBytes: activeEnriched.sizeBytes,
+            ecoOptimized: Boolean(activeEnriched.ecoOptimized),
+            ecoRecommended: Boolean(activeEnriched.ecoRecommended),
+          }
+        : null,
+      ecoMode: cfg.wallpaper?.ecoMode !== false,
+      thumbCacheCount: this.getThumbCacheCount(),
+      ffmpegAvailable: this.isFfmpegReady(),
+    };
   }
 
   _normalizeMediaPathKey(filePath) {
@@ -762,6 +999,17 @@ export class AtelierServer {
         }, origin);
       }
 
+      // Real-time performance & resource telemetry
+      if (req.method === 'GET' && pathname === '/api/perf') {
+        return sendJson(res, 200, this.buildPerfSnapshot(), origin);
+      }
+
+      // Hardware-aware wallpaper risk advisor & conversion planner
+      if (req.method === 'GET' && pathname === '/api/advisor') {
+        const forceRefresh = url.searchParams.get('refresh') === '1';
+        return sendJson(res, 200, this.buildAdvisorSnapshot({ forceRefresh }), origin);
+      }
+
       // Native Desktop Studio App endpoints
       if (req.method === 'GET' && pathname === '/api/studio/desktop-status') {
         const status = await this.desktopStatusProvider({ dataDir: this.store.paths.dataDir });
@@ -999,11 +1247,129 @@ export class AtelierServer {
         return sendJson(res, 200, { item: updatedItem, ...payload }, origin);
       }
 
+      const wpThumbMatch = /^\/api\/wallpapers\/([a-zA-Z0-9._-]+)\/thumb$/.exec(pathname);
+      if ((req.method === 'GET' || req.method === 'HEAD') && wpThumbMatch) {
+        return await this.serveThumbnail(req, res, wpThumbMatch[1], '', origin);
+      }
+
+      const wpEcoMatch = /^\/api\/wallpapers\/([a-zA-Z0-9._-]+)\/(optimize-eco|convert-video)$/.exec(pathname);
+      if (req.method === 'POST' && wpEcoMatch) {
+        const vaultId = wpEcoMatch[1];
+        const routeAction = wpEcoMatch[2];
+        const existing = this.vault.get(vaultId);
+        if (!existing) return sendJson(res, 404, { error: 'Wallpaper not found' }, origin);
+
+        const body = await readJsonBody(req).catch(() => ({}));
+        if (body?.revert === true) {
+          try {
+            const reverted = this.vault.revertEcoOptimization(vaultId);
+            if (this.store.get().wallpaper.activeId === vaultId) {
+              this.evictActiveMediaCache();
+              this.warmActiveMediaCache();
+              await this.syncCdpIfConfigured();
+            }
+            const payload = this.buildRuntimePayload();
+            this.broadcast('vault-updated', payload);
+            return sendJson(res, 200, {
+              ok: true,
+              reverted: reverted.reverted,
+              item: reverted.item,
+              originalSizeBytes: reverted.item.sizeBytes,
+              ecoSizeBytes: 0,
+              savedBytes: 0,
+              ...payload,
+            }, origin);
+          } catch (err) {
+            const status = err.code === 'NOT_FOUND' ? 404 : 400;
+            return sendJson(res, status, { error: err.message, code: err.code || 'ECO_REVERT_FAILED' }, origin);
+          }
+        }
+
+        const sourceKind = existing.originalKind || existing.kind;
+        if (routeAction === 'optimize-eco' && sourceKind !== 'video') {
+          return sendJson(res, 400, {
+            error: 'Eco optimization only applies to video wallpapers; use /convert-video for other wallpaper types',
+            code: 'NOT_VIDEO',
+          }, origin);
+        }
+        if (this.activeEcoJob) {
+          return sendJson(res, 409, {
+            error: `Another Eco conversion is already running (${this.activeEcoJob.title || this.activeEcoJob.id})`,
+            code: 'ECO_BUSY',
+            activeJob: this.activeEcoJob,
+          }, origin);
+        }
+
+        const hardware = this.hardwareProfileProvider
+          ? this.hardwareProfileProvider({ forceRefresh: false })
+          : detectHardwareProfile({ forceRefresh: false });
+        const resolvedProfile = resolveVideoProfile(body?.profile || 'auto', hardware);
+        const binDir = path.join(this.store.paths.dataDir, 'bin');
+
+        this.activeEcoJob = {
+          id: vaultId,
+          title: existing.title || vaultId,
+          profile: resolvedProfile.id,
+          startedAt: new Date().toISOString(),
+        };
+        try {
+          const updatedItem = await this.vault.convertWallpaperToVideo(vaultId, {
+            profile: resolvedProfile.id,
+            hardware,
+            binDir,
+            ffmpegPath: this.ffmpegPath,
+            transcodeFn: this.ecoTranscodeFn,
+            spritesheetFn: this.spritesheetConvertFn,
+            maxWidth: body?.maxWidth,
+            maxHeight: body?.maxHeight,
+            fps: body?.fps,
+            crf: body?.crf,
+            preset: body?.preset,
+            durationSec: body?.durationSec,
+          });
+          if (this.store.get().wallpaper.activeId === vaultId) {
+            this.evictActiveMediaCache();
+            this.warmActiveMediaCache();
+            await this.syncCdpIfConfigured();
+          }
+          const payload = this.buildRuntimePayload();
+          this.broadcast('vault-updated', payload);
+          return sendJson(res, 200, {
+            ok: true,
+            reverted: false,
+            profile: resolvedProfile.id,
+            item: updatedItem,
+            originalSizeBytes: updatedItem.originalSizeBytes,
+            ecoSizeBytes: updatedItem.ecoSizeBytes,
+            savedBytes: updatedItem.savedBytes,
+            ...payload,
+          }, origin);
+        } catch (err) {
+          const status =
+            err.code === 'MISSING_FFMPEG'
+              ? 503
+              : err.code === 'NON_INTERACTIVE_DESKTOP'
+                ? 409
+                : err.code === 'NOT_FOUND'
+                  ? 404
+                  : err.code === 'NOT_VIDEO' || err.code === 'UNSUPPORTED_KIND' || err.code === 'MISSING_SCENE_SOURCE'
+                    ? 400
+                    : 500;
+          return sendJson(res, status, {
+            error: err.message || 'Eco conversion failed',
+            code: err.code || 'ECO_FAILED',
+          }, origin);
+        } finally {
+          this.activeEcoJob = null;
+        }
+      }
+
       const wpDeleteMatch = /^\/api\/wallpapers\/([a-zA-Z0-9._-]+)$/.exec(pathname);
       if (req.method === 'DELETE' && wpDeleteMatch) {
         const vaultId = wpDeleteMatch[1];
         const removed = this.vault.remove(vaultId);
         if (!removed) return sendJson(res, 404, { error: 'Wallpaper not found' }, origin);
+        this.removeThumbsForVaultId(vaultId);
         if (this.store.get().wallpaper.activeId === vaultId) {
           this.store.update({ wallpaper: { activeId: '', enabled: false } });
           this.evictActiveMediaCache();
@@ -1162,6 +1528,9 @@ export class AtelierServer {
       const bareMediaMatch = /^\/api\/media\/([a-zA-Z0-9._-]+)$/.exec(pathname);
       if ((req.method === 'GET' || req.method === 'HEAD') && bareMediaMatch) {
         const vaultId = bareMediaMatch[1];
+        if (url.searchParams.get('thumb') === '1') {
+          return await this.serveThumbnail(req, res, vaultId, '', origin);
+        }
         const resolved = this.vault.resolveMediaFile(vaultId, '');
         if (!resolved) {
           return sendJson(res, 404, { error: 'Media not found' }, origin);
@@ -1170,18 +1539,6 @@ export class AtelierServer {
         if (hot) {
           return serveCachedBufferWithRange(req, res, hot);
         }
-        if (req.method === 'HEAD') {
-          const size = fs.statSync(resolved.filePath).size;
-          res.writeHead(200, {
-            'Accept-Ranges': 'bytes',
-            'Content-Length': String(size),
-            'Content-Type': resolved.mimeType,
-            'Access-Control-Allow-Origin': '*',
-            'Cross-Origin-Resource-Policy': 'cross-origin',
-          });
-          res.end();
-          return;
-        }
         return streamFileWithRange(req, res, resolved.filePath, resolved.mimeType);
       }
 
@@ -1189,6 +1546,9 @@ export class AtelierServer {
       if ((req.method === 'GET' || req.method === 'HEAD') && mediaMatch) {
         const vaultId = mediaMatch[1];
         const relPath = decodeURIComponent(mediaMatch[2]);
+        if (url.searchParams.get('thumb') === '1') {
+          return await this.serveThumbnail(req, res, vaultId, relPath, origin);
+        }
         const resolved = this.vault.resolveMediaFile(vaultId, relPath);
         if (!resolved) {
           return sendJson(res, 404, { error: 'Media not found' }, origin);
@@ -1196,18 +1556,6 @@ export class AtelierServer {
         const hot = this.getHotActiveMedia(vaultId, resolved.filePath);
         if (hot) {
           return serveCachedBufferWithRange(req, res, hot);
-        }
-        if (req.method === 'HEAD') {
-          const size = fs.statSync(resolved.filePath).size;
-          res.writeHead(200, {
-            'Accept-Ranges': 'bytes',
-            'Content-Length': String(size),
-            'Content-Type': resolved.mimeType,
-            'Access-Control-Allow-Origin': '*',
-            'Cross-Origin-Resource-Policy': 'cross-origin',
-          });
-          res.end();
-          return;
         }
         return streamFileWithRange(req, res, resolved.filePath, resolved.mimeType);
       }

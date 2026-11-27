@@ -306,6 +306,21 @@ export class CdpSession {
     this.ws = null;
     this.nextId = 1;
     this.pending = new Map();
+    this._wsHandlers = null;
+  }
+
+  _detachWsHandlers(ws) {
+    if (!ws || !this._wsHandlers) return;
+    const { onOpen, onError, onMessage, onClose } = this._wsHandlers;
+    try {
+      ws.removeEventListener('open', onOpen);
+      ws.removeEventListener('error', onError);
+      ws.removeEventListener('message', onMessage);
+      ws.removeEventListener('close', onClose);
+    } catch {
+      // Ignore listener teardown failures
+    }
+    this._wsHandlers = null;
   }
 
   _rejectAllPending(err) {
@@ -346,15 +361,15 @@ export class CdpSession {
       }, timeoutMs);
       timer.unref?.();
 
-      ws.addEventListener('open', () => {
+      const onOpen = () => {
         finishResolve();
-      });
+      };
 
-      ws.addEventListener('error', (err) => {
+      const onError = (err) => {
         finishReject(new Error(err?.message || 'CDP WebSocket error'));
-      });
+      };
 
-      ws.addEventListener('message', (event) => {
+      const onMessage = (event) => {
         let msg;
         try {
           msg = JSON.parse(typeof event.data === 'string' ? event.data : Buffer.from(event.data).toString('utf8'));
@@ -371,13 +386,21 @@ export class CdpSession {
             resFn(msg.result);
           }
         }
-      });
+      };
 
-      ws.addEventListener('close', () => {
+      const onClose = () => {
+        this._detachWsHandlers(ws);
+        if (this.ws === ws) this.ws = null;
         const closedErr = new Error('CDP WebSocket closed');
         finishReject(closedErr);
         this._rejectAllPending(closedErr);
-      });
+      };
+
+      this._wsHandlers = { onOpen, onError, onMessage, onClose };
+      ws.addEventListener('open', onOpen);
+      ws.addEventListener('error', onError);
+      ws.addEventListener('message', onMessage);
+      ws.addEventListener('close', onClose);
     });
   }
 
@@ -410,12 +433,16 @@ export class CdpSession {
   close() {
     this._rejectAllPending(new Error('CDP WebSocket closed'));
     if (this.ws) {
+      const ws = this.ws;
+      this.ws = null;
+      this._detachWsHandlers(ws);
       try {
-        this.ws.close();
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close();
+        }
       } catch {
         // Ignore
       }
-      this.ws = null;
     }
   }
 }

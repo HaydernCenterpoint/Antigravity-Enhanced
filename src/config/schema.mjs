@@ -47,6 +47,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     dim: 0.16,
     fit: 'cover',
     pauseOnBlur: false,
+    ecoMode: true,
   },
   wallpaperEngine: {
     autoDiscover: true,
@@ -184,6 +185,7 @@ export function validateConfig(raw) {
       dim: clampNumber(wpSrc.dim, 0, 0.85, DEFAULT_CONFIG.wallpaper.dim, 2),
       fit: wpSrc.fit === 'contain' ? 'contain' : 'cover',
       pauseOnBlur: asBoolean(wpSrc.pauseOnBlur, DEFAULT_CONFIG.wallpaper.pauseOnBlur),
+      ecoMode: asBoolean(wpSrc.ecoMode, DEFAULT_CONFIG.wallpaper.ecoMode),
     },
     wallpaperEngine: {
       autoDiscover: asBoolean(weSrc.autoDiscover, DEFAULT_CONFIG.wallpaperEngine.autoDiscover),

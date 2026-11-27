@@ -19,7 +19,11 @@ const BURST_INTERVAL_MS = 60;
 const BURST_WATCH_DURATION_MS = 4500;
 const BURST_CDP_TIMEOUT_MS = 450;
 const RECONCILE_DISCONNECTED_MS = 2500;
+const RECONCILE_DISCONNECTED_IDLE_MS = 6000;
 const RECONCILE_CONNECTED_MS = 6000;
+const RECONCILE_STEADY_MS = 15000;
+const STEADY_CLEAN_TICKS = 2;
+const DISCONNECTED_IDLE_TICKS = 4;
 
 export function parseCliArgs(argv = process.argv.slice(2)) {
   const args = { port: null, cdpPort: null, dataDir: null, open: false, watch: false };
@@ -86,6 +90,8 @@ export async function startAtelierDaemon(options = {}) {
   vault.load();
 
   let burstTriggerRef = () => {};
+  let resetSteadyBackoffRef = () => {};
+  let getDaemonPerfRef = () => ({ cdpPollIntervalMs: RECONCILE_CONNECTED_MS });
   const injector = options.injector || new AtelierInjector({ wallpapersDir: vault.wallpapersDir });
   const server = new AtelierServer({
     store,
@@ -95,6 +101,12 @@ export async function startAtelierDaemon(options = {}) {
     defaultSteamRoots: options.defaultSteamRoots || null,
     autostartOptions: options.autostartOptions || {},
     onTriggerCdpBurst: (burstOpts) => burstTriggerRef(burstOpts),
+    onBroadcast: (eventName) => {
+      if (eventName === 'config-updated' || eventName === 'vault-updated') {
+        resetSteadyBackoffRef();
+      }
+    },
+    getDaemonPerf: () => getDaemonPerfRef(),
   });
 
   // Listen FIRST for sub-100ms HTTP readiness!
@@ -222,12 +234,14 @@ export async function startAtelierDaemon(options = {}) {
   });
 
   // Event-driven instant CDP attach: fs.watch on DevToolsActivePort + 60ms fast-attach burst,
-  // dropping immediately to a calm 6000ms heartbeat once >= 1 Antigravity target is attached.
+  // stepping down gracefully to 6s connected and then a calm 15s steady-state cadence once clean.
   const burstIntervalMs = options.burstIntervalMs ?? BURST_INTERVAL_MS;
   const burstWatchDurationMs = options.burstDurationMs ?? BURST_WATCH_DURATION_MS;
   const burstCdpTimeoutMs = options.burstCdpTimeoutMs ?? BURST_CDP_TIMEOUT_MS;
   const disconnectedMs = options.reconcileDisconnectedMs ?? RECONCILE_DISCONNECTED_MS;
+  const disconnectedIdleMs = options.reconcileDisconnectedIdleMs ?? Math.max(disconnectedMs, RECONCILE_DISCONNECTED_IDLE_MS);
   const connectedMs = options.reconcileConnectedMs ?? RECONCILE_CONNECTED_MS;
+  const steadyMs = options.reconcileSteadyMs ?? Math.max(connectedMs, RECONCILE_STEADY_MS);
   const cdpDiscoveryOpts = {
     activePortPaths: options.activePortPaths,
     env: options.cdpEnv,
@@ -240,6 +254,15 @@ export async function startAtelierDaemon(options = {}) {
   let pendingImmediateTick = false;
   let cdpInitImmediate = null;
   let portWatcher = null;
+  let cleanSteadyStreak = 0;
+  let disconnectedStreak = 0;
+  let lastTargetCount = 0;
+  let currentPollIntervalMs = burstIntervalMs;
+
+  getDaemonPerfRef = () => ({
+    cdpPollIntervalMs: currentPollIntervalMs,
+    cleanSteadyStreak,
+  });
 
   const resolveCandidatePort = () => {
     if (options.cdpPort) return options.cdpPort;
@@ -274,16 +297,30 @@ export async function startAtelierDaemon(options = {}) {
       burstExpectedPort = null;
     }
     const st = injector.getStatus();
+    const isCalmConnected = Boolean(st.connected && st.targetCount > 0 && !st.lastError);
     const delayMs = inBurst
       ? burstIntervalMs
-      : st.connected && st.targetCount > 0
-        ? connectedMs
-        : disconnectedMs;
+      : isCalmConnected
+        ? cleanSteadyStreak >= STEADY_CLEAN_TICKS
+          ? steadyMs
+          : connectedMs
+        : disconnectedStreak >= DISCONNECTED_IDLE_TICKS
+          ? disconnectedIdleMs
+          : disconnectedMs;
+    currentPollIntervalMs = delayMs;
     cdpTimer = setTimeout(() => {
       cdpTimer = null;
       runReconcileTick().catch(() => {});
     }, delayMs);
     cdpTimer.unref?.();
+  };
+
+  resetSteadyBackoffRef = () => {
+    cleanSteadyStreak = 0;
+    disconnectedStreak = 0;
+    if (!stopped && !reconcileInFlight && cdpTimer) {
+      scheduleNextReconcile(false);
+    }
   };
 
   const runReconcileTick = async () => {
@@ -298,6 +335,7 @@ export async function startAtelierDaemon(options = {}) {
       const inBurst = now < burstUntilMs;
       const port = resolveCandidatePort();
       if (port && !stopped) {
+        const beforeInjects = injector.stats.injectCount + injector.stats.updateCount;
         const status = await server.syncCdpIfConfigured({
           reconcileOnly: true,
           port,
@@ -305,18 +343,39 @@ export async function startAtelierDaemon(options = {}) {
           ...(options.cdpFetchImpl ? { fetchImpl: options.cdpFetchImpl } : {}),
           ...cdpDiscoveryOpts,
         });
+        const afterInjects = injector.stats.injectCount + injector.stats.updateCount;
         if (
           status &&
           status.connected &&
           status.targetCount >= 1 &&
-          (!burstExpectedPort || status.port === burstExpectedPort)
+          !status.lastError
         ) {
-          // Immediately stop fast-attach burst once >= 1 Antigravity target is attached & injected!
-          burstUntilMs = 0;
-          burstExpectedPort = null;
+          disconnectedStreak = 0;
+          if (afterInjects === beforeInjects && status.targetCount === lastTargetCount) {
+            cleanSteadyStreak++;
+          } else {
+            cleanSteadyStreak = 0;
+          }
+          lastTargetCount = status.targetCount;
+          if (!burstExpectedPort || status.port === burstExpectedPort) {
+            // Immediately stop fast-attach burst once >= 1 Antigravity target is attached & injected!
+            burstUntilMs = 0;
+            burstExpectedPort = null;
+          }
+        } else {
+          cleanSteadyStreak = 0;
+          lastTargetCount = 0;
+          disconnectedStreak++;
         }
+      } else {
+        cleanSteadyStreak = 0;
+        lastTargetCount = 0;
+        disconnectedStreak++;
       }
     } catch {
+      cleanSteadyStreak = 0;
+      lastTargetCount = 0;
+      disconnectedStreak++;
       // Non-fatal CDP reconcile error (e.g. stale DevToolsActivePort after Antigravity closes)
     } finally {
       reconcileInFlight = false;
@@ -330,6 +389,8 @@ export async function startAtelierDaemon(options = {}) {
 
   const startFastAttachBurst = ({ durationMs = burstWatchDurationMs, preferredPort = null, preferredFilePath = null } = {}) => {
     if (stopped) return;
+    cleanSteadyStreak = 0;
+    disconnectedStreak = 0;
     const boundedMs = Math.min(15000, Math.max(200, Number(durationMs) || burstWatchDurationMs));
     burstUntilMs = Math.max(burstUntilMs, Date.now() + boundedMs);
     if (Number.isInteger(preferredPort) && preferredPort >= 1024 && preferredPort <= 65535) {

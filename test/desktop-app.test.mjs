@@ -349,3 +349,56 @@ test('Studio HTML, VBS launcher, and package.json uphold zero-dep and native pol
   assert.ok(vbs.includes('cli\\desktop-app.mjs'));
   assert.equal(/C:\\Users\\[A-Za-z0-9._-]+/i.test(vbs), false);
 });
+
+test('Redesigned Studio enforces Left Sidebar workstation shell, Eco/Advisor wiring, zero HTML sinks, and zero Native App pill', () => {
+  const studioDir = path.join(REPO_ROOT, 'studio');
+  const html = fs.readFileSync(path.join(studioDir, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(studioDir, 'styles.css'), 'utf8');
+  const appJs = fs.readFileSync(path.join(studioDir, 'app.js'), 'utf8');
+  const wpJs = fs.readFileSync(path.join(studioDir, 'wallpaper-ui.js'), 'utf8');
+  const i18nJs = fs.readFileSync(path.join(studioDir, 'i18n.js'), 'utf8');
+
+  // 1. Left Sidebar 2-pane workstation shell present; legacy topbar/tab-bar removed
+  assert.ok(html.includes('<aside class="app-sidebar"'));
+  assert.ok(html.includes('<main class="app-workspace">'));
+  assert.ok(html.includes('id="sidebar-nav"'));
+  assert.ok(html.includes('id="sidebar-footer"'));
+  assert.ok(html.includes('id="pane-header"'));
+  assert.equal(html.includes('class="tab-bar"'), false);
+  assert.equal(html.includes('class="topbar"'), false);
+
+  assert.ok(css.includes('grid-template-columns: 236px minmax(0, 1fr)'));
+  assert.ok(css.includes('@media (max-width: 820px)'));
+  assert.ok(css.includes('aspect-ratio: 16 / 9'));
+
+  // 2. Native App pill completely removed across all Studio assets
+  for (const [name, content] of [
+    ['index.html', html],
+    ['styles.css', css],
+    ['app.js', appJs],
+    ['wallpaper-ui.js', wpJs],
+    ['i18n.js', i18nJs],
+  ]) {
+    assert.equal(content.includes('Native App'), false, `${name} must not contain "Native App" pill`);
+    assert.equal(content.includes('native-app-pill'), false, `${name} must not contain .native-app-pill`);
+    assert.equal(content.includes('desktopModeBadge'), false, `${name} must not contain #desktopModeBadge`);
+    assert.equal(content.includes('desktop-pill'), false, `${name} must not contain .desktop-pill`);
+    assert.equal(
+      /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(content),
+      false,
+      `${name} must contain zero HTML sinks`
+    );
+  }
+
+  // 3. Keyboard shortcuts, Perf telemetry, Eco Mode, Advisor & lazy thumbnails wired
+  assert.ok(appJs.includes("ev.altKey"));
+  assert.ok(appJs.includes('/api/perf'));
+  assert.ok(appJs.includes('/api/advisor'));
+  assert.ok(wpJs.includes('ecoMode'));
+  assert.ok(wpJs.includes('?thumb=1'));
+  assert.ok(wpJs.includes("loading: 'lazy'"));
+  assert.ok(wpJs.includes("decoding: 'async'"));
+  assert.ok(wpJs.includes('/convert-video'));
+  assert.ok(wpJs.includes('/optimize-eco'));
+  assert.ok(wpJs.includes('advisor-panel'));
+});

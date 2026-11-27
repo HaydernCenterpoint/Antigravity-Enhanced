@@ -27,6 +27,14 @@ import { ConfigStore } from '../src/config/store.mjs';
 import { AtelierServer } from '../src/server/http-server.mjs';
 import { SCENE_EXTRACTOR_VERSION, WallpaperVault } from '../src/wallpaper/vault.mjs';
 import {
+  ECO_RECOMMENDED_BYTES,
+  buildEcoVideoArgs,
+  buildSpritesheetVideoArgs,
+  buildThumbnailArgs,
+  convertSpritesheetToVideo,
+  isFfmpegAvailable,
+} from '../src/wallpaper/video-optimizer.mjs';
+import {
   buildWallpaperEngineWindowArgs,
   checkInteractiveDesktop,
   detectCaptureTools,
@@ -1288,6 +1296,143 @@ test('real Workshop v5 exact fixture check (Lonely Cat -> 2K composited scene-im
       assert.equal(grassRes.kind, 'video');
       assert.equal(grassRes.mediaRel, 'media.mp4');
     }
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('video-optimizer builds safe ffmpeg Eco/Thumbnail/Spritesheet args and vault converts + reverts spritesheet losslessly', async () => {
+  const ecoArgs = buildEcoVideoArgs('/tmp/in.mp4', '/tmp/out.mp4');
+  assert.equal(ecoArgs.includes('-an'), true);
+  assert.equal(ecoArgs.includes('libx264'), true);
+  assert.equal(ecoArgs.includes('yuv420p'), true);
+  assert.equal(ecoArgs.includes('+faststart'), true);
+  assert.equal(ecoArgs.includes('23'), true);
+  const vfIdx = ecoArgs.indexOf('-vf');
+  assert.equal(vfIdx >= 0 && ecoArgs[vfIdx + 1].includes("scale='min(1920,iw)'") && ecoArgs[vfIdx + 1].includes('fps=30'), true);
+
+  const lowProfileArgs = buildEcoVideoArgs('/tmp/in.mp4', '/tmp/out.mp4', { profile: 'eco-720p24' });
+  assert.equal(lowProfileArgs.includes('25'), true);
+  const lowVf = lowProfileArgs[lowProfileArgs.indexOf('-vf') + 1];
+  assert.equal(lowVf.includes('1280') && lowVf.includes('720') && lowVf.includes('fps=24'), true);
+
+  const thumbArgs = buildThumbnailArgs('/tmp/in.mp4', '/tmp/thumb.jpg');
+  assert.equal(thumbArgs.includes('-frames:v'), true);
+  assert.equal(thumbArgs[thumbArgs.indexOf('-vf') + 1].includes('480'), true);
+
+  const ssArgs = buildSpritesheetVideoArgs({
+    frameWidth: 320,
+    frameHeight: 180,
+    inputFps: 12,
+    outputPath: '/tmp/ss.mp4',
+    profile: 'balanced-1080p30',
+  });
+  assert.equal(ssArgs.includes('rawvideo'), true);
+  assert.equal(ssArgs.includes('rgba'), true);
+  assert.equal(ssArgs.includes('320x180'), true);
+
+  // Vault enrichment + ecoRecommended threshold + spritesheet-to-video + revert
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-eco-vault-'));
+  try {
+    const vault = new WallpaperVault(tempDir);
+    vault.load();
+
+    // Seed a synthetic 64x32 PNG spritesheet (2 frames of 32x32)
+    const ssDir = path.join(tempDir, 'ss-1');
+    fs.mkdirSync(ssDir, { recursive: true });
+    const rgba = Buffer.alloc(64 * 32 * 4);
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 64; x++) {
+        const o = (y * 64 + x) * 4;
+        rgba[o] = x < 32 ? 220 : 40;
+        rgba[o + 1] = x < 32 ? 80 : 180;
+        rgba[o + 2] = 240;
+        rgba[o + 3] = 255;
+      }
+    }
+    const pngBuf = encodeRgbaToPng(rgba, 64, 64, 32);
+    fs.writeFileSync(path.join(ssDir, 'scene-bg.png'), pngBuf);
+
+    // Seed heavy video record (> 15 MiB metadata) to verify ecoRecommended flag
+    const heavyDir = path.join(tempDir, 'vid-heavy');
+    fs.mkdirSync(heavyDir, { recursive: true });
+    fs.writeFileSync(path.join(heavyDir, 'media.mp4'), Buffer.alloc(2048, 1));
+
+    vault.items = [
+      {
+        id: 'ss-1',
+        sourceKey: 'ss-1',
+        title: 'Pixel Bonfire',
+        kind: 'scene-spritesheet',
+        mediaRel: 'scene-bg.png',
+        previewRel: 'scene-bg.png',
+        sizeBytes: pngBuf.length,
+        width: 32,
+        height: 32,
+        spritesheet: {
+          atlasWidth: 64,
+          atlasHeight: 32,
+          frames: [
+            { x: 0, y: 0, width: 32, height: 32, duration: 0.1 },
+            { x: 32, y: 0, width: 32, height: 32, duration: 0.1 },
+          ],
+        },
+      },
+      {
+        id: 'vid-heavy',
+        sourceKey: 'vid-heavy',
+        title: 'Heavy 4K Video',
+        kind: 'video',
+        mediaRel: 'media.mp4',
+        previewRel: '',
+        sizeBytes: ECO_RECOMMENDED_BYTES + 1024,
+      },
+    ];
+    vault.save();
+
+    const listed = vault.list();
+    const listedHeavy = listed.find((i) => i.id === 'vid-heavy');
+    const listedSs = listed.find((i) => i.id === 'ss-1');
+    assert.equal(listedHeavy.ecoRecommended, true);
+    assert.equal(listedHeavy.ecoOptimized, false);
+    assert.equal(listedSs.ecoRecommended, false);
+
+    // Real ffmpeg spritesheet-to-video roundtrip when ffmpeg is available on host (otherwise mocked)
+    const convertOpts = isFfmpegAvailable()
+      ? { profile: 'eco-720p24' }
+      : {
+          profile: 'eco-720p24',
+          spritesheetFn: async ({ outputPath, inputPath }) => {
+            const fakeMp4 = Buffer.concat([Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]), Buffer.alloc(1500, 7)]);
+            fs.writeFileSync(outputPath, fakeMp4);
+            const origSize = fs.statSync(inputPath).size;
+            return { outputPath, originalSizeBytes: origSize, ecoSizeBytes: fakeMp4.length, savedBytes: Math.max(0, origSize - fakeMp4.length) };
+          },
+        };
+
+    const converted = await vault.convertWallpaperToVideo('ss-1', convertOpts);
+    assert.equal(converted.kind, 'video');
+    assert.equal(converted.mediaRel, 'eco-media.mp4');
+    assert.equal(converted.convertedToVideo, true);
+    assert.equal(converted.ecoOptimized, true);
+    assert.equal(converted.videoProfile, 'eco-720p24');
+    assert.equal(converted.originalKind, 'scene-spritesheet');
+    assert.equal(fs.existsSync(path.join(ssDir, 'eco-media.mp4')), true);
+    assert.equal(fs.existsSync(path.join(ssDir, 'scene-bg.png')), true, 'original spritesheet PNG must stay untouched on disk');
+    if (isFfmpegAvailable()) {
+      const mp4Head = fs.readFileSync(path.join(ssDir, 'eco-media.mp4')).subarray(4, 8).toString('ascii');
+      assert.equal(mp4Head, 'ftyp');
+    }
+
+    // Revert restores exact original scene-spritesheet + frames and removes eco-media.mp4
+    const rev = vault.revertEcoOptimization('ss-1');
+    assert.equal(rev.reverted, true);
+    assert.equal(rev.item.kind, 'scene-spritesheet');
+    assert.equal(rev.item.mediaRel, 'scene-bg.png');
+    assert.equal(rev.item.ecoOptimized, false);
+    assert.equal(rev.item.convertedToVideo, false);
+    assert.equal(rev.item.spritesheet.frames.length, 2);
+    assert.equal(fs.existsSync(path.join(ssDir, 'eco-media.mp4')), false);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

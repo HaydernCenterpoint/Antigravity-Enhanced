@@ -1,6 +1,8 @@
 import { DICT } from './i18n.js';
 import { renderWallpaperTab } from './wallpaper-ui.js';
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
 export function el(tag, attrs, children) {
   const node = document.createElement(tag);
   if (attrs) {
@@ -22,22 +24,64 @@ export function el(tag, attrs, children) {
   return node;
 }
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
+function makeSvgIcon(className, paths) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', className);
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.6');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const spec of paths) {
+    const node = document.createElementNS(SVG_NS, spec.tag || 'path');
+    for (const [attr, val] of Object.entries(spec)) {
+      if (attr === 'tag') continue;
+      node.setAttribute(attr, String(val));
+    }
+    svg.appendChild(node);
+  }
+  return svg;
+}
+
+function makeNavIcon(id) {
+  if (id === 'theme') {
+    return makeSvgIcon('nav-icon', [
+      { d: 'M12 3L3 8l9 5 9-5-9-5z' },
+      { d: 'M3 12.5l9 5 9-5' },
+      { d: 'M3 17l9 5 9-5' },
+    ]);
+  }
+  if (id === 'wallpaper') {
+    return makeSvgIcon('nav-icon', [
+      { tag: 'rect', x: '3', y: '4', width: '18', height: '16', rx: '2.5' },
+      { tag: 'circle', cx: '8.5', cy: '9.5', r: '1.5' },
+      { d: 'M21 15l-4.5-4.5L7 20' },
+    ]);
+  }
+  if (id === 'css') {
+    return makeSvgIcon('nav-icon', [
+      { d: 'M8 7l-5 5 5 5' },
+      { d: 'M16 7l5 5-5 5' },
+      { d: 'M14 4l-4 16' },
+    ]);
+  }
+  return makeSvgIcon('nav-icon', [
+    { d: 'M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z' },
+    { d: 'M8.5 12h2l1.5-2.5 2 5 1.5-2.5h1' },
+  ]);
+}
+
+function makeDesktopWindowSvg(className) {
+  return makeSvgIcon(className, [
+    { tag: 'rect', x: '3', y: '4', width: '18', height: '14', rx: '2.5' },
+    { d: 'M8 21h8M12 18v3' },
+  ]);
+}
 
 function makeChevronSvg() {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'm3-dropdown-chevron');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(SVG_NS, 'path');
-  path.setAttribute('d', 'M6 9l6 6 6-6');
-  path.setAttribute('fill', 'none');
-  path.setAttribute('stroke', 'currentColor');
-  path.setAttribute('stroke-width', '2');
-  path.setAttribute('stroke-linecap', 'round');
-  path.setAttribute('stroke-linejoin', 'round');
-  svg.appendChild(path);
-  return svg;
+  return makeSvgIcon('m3-dropdown-chevron', [{ d: 'M6 9l6 6 6-6' }]);
 }
 
 function closeAllDropdowns(except = null) {
@@ -53,10 +97,6 @@ function closeAllDropdowns(except = null) {
 document.addEventListener('click', (ev) => {
   const host = ev.target?.closest?.('.m3-dropdown');
   if (!host) closeAllDropdowns();
-});
-
-document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape') closeAllDropdowns();
 });
 
 export function makeCustomSelect({ value, options, onChange }) {
@@ -113,43 +153,35 @@ export function makeCustomSelect({ value, options, onChange }) {
   return wrap;
 }
 
-function makeDesktopWindowSvg(className) {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', className);
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const rect = document.createElementNS(SVG_NS, 'rect');
-  rect.setAttribute('x', '3');
-  rect.setAttribute('y', '4');
-  rect.setAttribute('width', '18');
-  rect.setAttribute('height', '14');
-  rect.setAttribute('rx', '2.5');
-  rect.setAttribute('fill', 'none');
-  rect.setAttribute('stroke', 'currentColor');
-  rect.setAttribute('stroke-width', '1.9');
-  const line = document.createElementNS(SVG_NS, 'path');
-  line.setAttribute('d', 'M8 21h8M12 18v3');
-  line.setAttribute('fill', 'none');
-  line.setAttribute('stroke', 'currentColor');
-  line.setAttribute('stroke-width', '1.9');
-  line.setAttribute('stroke-linecap', 'round');
-  svg.appendChild(rect);
-  svg.appendChild(line);
-  return svg;
+export function formatBytes(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return '0 B';
+  if (n < 1024) return `${Math.round(n)} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function detectNativeDesktopMode() {
+export function formatTemplate(template, vars) {
+  return String(template || '').replace(/\{(\w+)\}/g, (_, key) =>
+    vars && vars[key] !== undefined ? String(vars[key]) : ''
+  );
+}
+
+function detectDesktopHostMode() {
   try {
     const params = new URLSearchParams(window.location.search);
     if (params.get('desktop') === '1') return true;
   } catch {
-    // Ignore malformed query
+    // Ignore malformed query string
   }
   return /AntigravityEnhancedDesktop\//i.test(navigator.userAgent || '');
 }
 
-const IS_NATIVE_DESKTOP = detectNativeDesktopMode();
-document.documentElement.dataset.desktopMode = IS_NATIVE_DESKTOP ? 'native' : 'browser';
+const IS_DESKTOP_HOST = detectDesktopHostMode();
+document.documentElement.dataset.desktopMode = IS_DESKTOP_HOST ? 'desktop' : 'browser';
+
+const NAV_TABS = ['theme', 'wallpaper', 'css', 'status'];
 
 const state = {
   activeTab: 'theme',
@@ -160,19 +192,63 @@ const state = {
   lookupResult: null,
   customCssDraft: '',
   capturingId: '',
+  optimizingId: '',
+  advisor: null,
+  advisorLoading: false,
+  advisorError: '',
+  advisorProfile: 'auto',
+  perf: null,
+  perfLoading: false,
   autostart: null,
   autostartLoading: false,
   autostartBusy: false,
   autostartError: '',
-  desktopMode: IS_NATIVE_DESKTOP,
+  desktopMode: IS_DESKTOP_HOST,
   desktopStatus: null,
   openingDesktopApp: false,
 };
 
-const topbarActions = document.getElementById('topbar-actions');
-const tabBar = document.getElementById('tab-bar');
+const sidebarNav = document.getElementById('sidebar-nav');
+const sidebarFooter = document.getElementById('sidebar-footer');
+const paneTitle = document.getElementById('pane-title');
+const paneSubtitle = document.getElementById('pane-subtitle');
+const paneActions = document.getElementById('pane-actions');
 const tabBody = document.getElementById('tab-body');
 const toastContainer = document.getElementById('toast-container');
+
+let hiddenUploadInput = null;
+
+function ensureUploadInput() {
+  if (hiddenUploadInput) return hiddenUploadInput;
+  hiddenUploadInput = el('input', {
+    type: 'file',
+    accept: '.mp4,.webm,.mov,.m4v,.jpg,.jpeg,.png,.webp,.gif',
+    style: { display: 'none' },
+  });
+  hiddenUploadInput.addEventListener('change', async () => {
+    const file = hiddenUploadInput.files?.[0];
+    hiddenUploadInput.value = '';
+    if (!file) return;
+    const tr = t();
+    try {
+      const res = await fetch('/api/wallpapers/upload?apply=1', {
+        method: 'POST',
+        headers: { 'X-Filename': encodeURIComponent(file.name) },
+        body: file,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || tr.wp.uploadFailed);
+      applyPayload(data);
+      refreshAdvisor();
+      refreshPerf();
+      showToast(tr.toast.wpInstalled);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+  document.body.appendChild(hiddenUploadInput);
+  return hiddenUploadInput;
+}
 
 function t() {
   const lang = state.payload?.config?.ui?.language === 'en' ? 'en' : 'vi';
@@ -207,6 +283,10 @@ export async function patchConfig(patch, toastMsg) {
       body: JSON.stringify(patch),
     });
     applyPayload(data);
+    if (patch?.wallpaper || patch?.theme) {
+      refreshAdvisor();
+      refreshPerf();
+    }
     if (toastMsg) showToast(toastMsg);
   } catch (err) {
     showToast(err.message);
@@ -222,138 +302,296 @@ export function applyPayload(payload) {
   renderAll();
 }
 
-function renderTopbar() {
+function switchTab(id) {
+  if (!NAV_TABS.includes(id)) return;
+  const changed = state.activeTab !== id;
+  state.activeTab = id;
+  renderAll();
+  if (changed) {
+    const scroller = tabBody.parentElement;
+    if (scroller) scroller.scrollTop = 0;
+  }
+  if (id === 'wallpaper') {
+    if (!state.weScan) refreshWeScan();
+    if (!state.advisor && !state.advisorLoading) refreshAdvisor();
+  } else if (id === 'status') {
+    if (!state.autostart && !state.autostartLoading) refreshAutostartStatus();
+    refreshPerf();
+  }
+}
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    closeAllDropdowns();
+    return;
+  }
+  if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) {
+    const idx = Number(ev.key) - 1;
+    if (idx >= 0 && idx < NAV_TABS.length) {
+      ev.preventDefault();
+      switchTab(NAV_TABS[idx]);
+    }
+  }
+});
+
+function renderSidebarNav() {
+  const tr = t();
+  const defs = [
+    ['theme', tr.tabs.theme, 'Alt+1'],
+    ['wallpaper', tr.tabs.wallpaper, 'Alt+2'],
+    ['css', tr.tabs.css, 'Alt+3'],
+    ['status', tr.tabs.status, 'Alt+4'],
+  ];
+
+  while (sidebarNav.firstChild) sidebarNav.removeChild(sidebarNav.firstChild);
+  for (const [id, label, kbd] of defs) {
+    const active = state.activeTab === id;
+    sidebarNav.appendChild(
+      el(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': active ? 'true' : 'false',
+          className: `nav-item${active ? ' active' : ''}`,
+          title: `${label} (${kbd})`,
+          onClick: () => switchTab(id),
+        },
+        [
+          makeNavIcon(id),
+          el('span', { className: 'nav-label', textContent: label }),
+          el('span', { className: 'nav-kbd', textContent: kbd }),
+        ]
+      )
+    );
+  }
+}
+
+function renderSidebarFooter() {
   const tr = t();
   const cfg = state.payload.config;
   const lang = cfg.ui.language === 'en' ? 'en' : 'vi';
   const cdp = state.payload.cdpStatus || {};
   document.documentElement.lang = lang;
-  document.getElementById('brand-sub').textContent = tr.brandSub;
+  const brandSubEl = document.getElementById('brand-sub');
+  if (brandSubEl) brandSubEl.textContent = tr.brandSub;
 
-  while (topbarActions.firstChild) topbarActions.removeChild(topbarActions.firstChild);
+  while (sidebarFooter.firstChild) sidebarFooter.removeChild(sidebarFooter.firstChild);
 
-  if (state.desktopMode) {
-    topbarActions.appendChild(
-      el('span', { className: 'badge native-app-pill', title: 'Antigravity Enhanced Native Desktop App' }, [
-        makeDesktopWindowSvg('native-app-icon'),
-        el('span', { textContent: 'Native App' }),
-      ])
-    );
-  } else if (state.desktopStatus?.supported) {
+  // External browser only: offer launching the desktop window; never show any status pill inside desktop mode
+  if (!state.desktopMode && state.desktopStatus?.supported) {
     const openBtn = el(
       'button',
       {
         type: 'button',
-        className: 'btn sm tonal desktop-open-btn',
+        className: 'btn sm desktop-open-btn',
+        title: tr.openDesktopBtn,
         onClick: async () => {
           if (state.openingDesktopApp) return;
           state.openingDesktopApp = true;
-          renderTopbar();
+          renderSidebarFooter();
           try {
             const res = await apiJson('/api/studio/open', { method: 'POST' });
-            showToast(
-              lang === 'en'
-                ? res.focused
-                  ? 'Focused Native Desktop App'
-                  : 'Opened Native Desktop App'
-                : res.focused
-                  ? 'Đã chuyển tới App Desktop'
-                  : 'Đã mở App Desktop'
-            );
+            showToast(res.focused ? tr.toast.desktopFocused : tr.toast.desktopOpened);
           } catch (err) {
             showToast(err.message);
           } finally {
             state.openingDesktopApp = false;
-            renderTopbar();
+            renderSidebarFooter();
           }
         },
       },
       [
         makeDesktopWindowSvg('desktop-open-icon'),
         el('span', {
-          textContent:
-            state.openingDesktopApp
-              ? lang === 'en'
-                ? 'Opening…'
-                : 'Đang mở…'
-              : lang === 'en'
-                ? 'Open Desktop App'
-                : 'Mở App Desktop',
+          className: 'desktop-open-label',
+          textContent: state.openingDesktopApp ? tr.openingDesktopBtn : tr.openDesktopBtn,
         }),
       ]
     );
     openBtn.disabled = state.openingDesktopApp;
-    topbarActions.appendChild(openBtn);
+    sidebarFooter.appendChild(openBtn);
   }
 
-  topbarActions.appendChild(
-    el('span', {
-      className: `badge ${cdp.connected ? 'ok' : 'warn'}`,
-      textContent: cdp.connected ? `${tr.cdpConnected} (${cdp.targetCount})` : tr.cdpDisconnected,
-    })
+  const targetCount = Number(cdp.targetCount || 0);
+  const cdpShort = cdp.connected
+    ? formatTemplate(tr.cdpShortConnected, { n: targetCount })
+    : tr.cdpShortOffline;
+  sidebarFooter.appendChild(
+    el(
+      'button',
+      {
+        type: 'button',
+        className: 'cdp-status-btn',
+        title: cdp.connected ? `${tr.cdpConnected} (${targetCount})` : tr.cdpDisconnected,
+        onClick: () => switchTab('status'),
+      },
+      [
+        el('span', { className: `status-dot${cdp.connected ? ' ok' : ''}` }),
+        el('span', { className: 'cdp-status-text', textContent: cdpShort }),
+      ]
+    )
   );
 
-  topbarActions.appendChild(
-    el('div', { className: 'lang-group', role: 'group', 'aria-label': 'Language' }, [
+  sidebarFooter.appendChild(
+    el('div', { className: 'sidebar-footer-row' }, [
+      el('div', { className: 'lang-group', role: 'group', 'aria-label': 'Language' }, [
+        el('button', {
+          type: 'button',
+          className: `lang-btn${lang === 'en' ? ' active' : ''}`,
+          textContent: 'EN',
+          onClick: () => lang !== 'en' && patchConfig({ ui: { language: 'en' } }),
+        }),
+        el('button', {
+          type: 'button',
+          className: `lang-btn${lang === 'vi' ? ' active' : ''}`,
+          textContent: 'VI',
+          onClick: () => lang !== 'vi' && patchConfig({ ui: { language: 'vi' } }),
+        }),
+      ]),
       el('button', {
         type: 'button',
-        className: `lang-btn${lang === 'en' ? ' active' : ''}`,
-        textContent: 'EN',
-        onClick: () => lang !== 'en' && patchConfig({ ui: { language: 'en' } }),
-      }),
-      el('button', {
-        type: 'button',
-        className: `lang-btn${lang === 'vi' ? ' active' : ''}`,
-        textContent: 'VI',
-        onClick: () => lang !== 'vi' && patchConfig({ ui: { language: 'vi' } }),
+        className: 'btn-reset-quiet',
+        title: tr.resetTitle,
+        textContent: tr.resetBtn,
+        onClick: async () => {
+          try {
+            const data = await apiJson('/api/config/reset', { method: 'POST' });
+            applyPayload(data);
+            refreshAdvisor();
+            refreshPerf();
+            showToast(tr.toast.resetDone);
+          } catch (err) {
+            showToast(err.message);
+          }
+        },
       }),
     ])
   );
-
-  topbarActions.appendChild(
-    el('button', {
-      type: 'button',
-      className: 'btn sm danger',
-      textContent: tr.resetBtn,
-      onClick: async () => {
-        const data = await apiJson('/api/config/reset', { method: 'POST' });
-        applyPayload(data);
-        showToast(tr.toast.resetDone);
-      },
-    })
-  );
 }
 
-function renderTabs() {
+async function saveCustomCss() {
   const tr = t();
-  const defs = [
-    ['theme', tr.tabs.theme],
-    ['wallpaper', tr.tabs.wallpaper],
-    ['css', tr.tabs.css],
-    ['status', tr.tabs.status],
-  ];
-  while (tabBar.firstChild) tabBar.removeChild(tabBar.firstChild);
-  for (const [id, label] of defs) {
-    tabBar.appendChild(
+  try {
+    const data = await apiJson('/api/custom-css', {
+      method: 'PUT',
+      body: JSON.stringify({ customCss: state.customCssDraft }),
+    });
+    applyPayload(data);
+    showToast(tr.toast.cssSaved);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function resetCustomCss() {
+  const tr = t();
+  try {
+    state.customCssDraft = '';
+    const data = await apiJson('/api/custom-css', {
+      method: 'PUT',
+      body: JSON.stringify({ customCss: '' }),
+    });
+    applyPayload(data);
+    showToast(tr.toast.cssReset);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function triggerReinject(force = true) {
+  const tr = t();
+  try {
+    const res = await apiJson('/api/cdp/reconnect', {
+      method: 'POST',
+      body: JSON.stringify({ force }),
+    });
+    state.payload.cdpStatus = res.cdpStatus;
+    renderAll();
+    refreshPerf();
+    showToast(tr.toast.cdpReconnected);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function renderPaneHeader() {
+  const tr = t();
+  paneTitle.textContent = tr.tabs[state.activeTab] || '';
+  paneSubtitle.textContent = tr.paneSubtitles[state.activeTab] || '';
+
+  while (paneActions.firstChild) paneActions.removeChild(paneActions.firstChild);
+
+  if (state.activeTab === 'theme') {
+    paneActions.appendChild(
       el('button', {
         type: 'button',
-        className: `tab-btn${state.activeTab === id ? ' active' : ''}`,
-        textContent: label,
+        className: 'btn sm',
+        textContent: tr.actions.reinjectNow,
+        onClick: () => triggerReinject(true),
+      })
+    );
+  } else if (state.activeTab === 'wallpaper') {
+    paneActions.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'btn sm',
+        textContent: tr.wp.rescan,
         onClick: () => {
-          state.activeTab = id;
-          renderAll();
-          if (id === 'wallpaper' && !state.weScan) {
-            refreshWeScan();
-          } else if (id === 'status' && !state.autostart && !state.autostartLoading) {
-            refreshAutostartStatus();
-          }
+          refreshWeScan(true);
+          refreshAdvisor(true);
         },
+      })
+    );
+    paneActions.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'btn primary sm',
+        textContent: tr.wp.uploadLocal,
+        onClick: () => ensureUploadInput().click(),
+      })
+    );
+  } else if (state.activeTab === 'css') {
+    paneActions.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'btn sm quiet-danger',
+        textContent: tr.actions.resetCss,
+        onClick: resetCustomCss,
+      })
+    );
+    paneActions.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'btn primary sm',
+        textContent: tr.actions.applyCss,
+        onClick: saveCustomCss,
+      })
+    );
+  } else if (state.activeTab === 'status') {
+    paneActions.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'btn sm',
+        textContent: tr.actions.refresh,
+        onClick: () => {
+          refreshPerf();
+          refreshAutostartStatus();
+        },
+      })
+    );
+    paneActions.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'btn primary sm',
+        textContent: tr.actions.reinjectNow,
+        onClick: () => triggerReinject(true),
       })
     );
   }
 }
 
-function makeToggleRow(label, desc, checked, onChange) {
+export function makeToggleRow(label, desc, checked, onChange) {
   const input = el('input', { type: 'checkbox', className: 'switch' });
   input.checked = Boolean(checked);
   input.addEventListener('change', () => onChange(input.checked));
@@ -366,12 +604,18 @@ function makeToggleRow(label, desc, checked, onChange) {
   ]);
 }
 
-function makeRangeField(label, value, unit, min, max, step, onCommit) {
-  const valEl = el('span', { className: 'badge', textContent: `${value}${unit}` });
+export function makeRangeField(label, value, unit, min, max, step, onCommit) {
+  const fmt = (raw) => {
+    const num = Number(raw);
+    if (!Number.isFinite(num)) return `${raw}${unit}`;
+    if (step < 1) return `${num.toFixed(2)}${unit}`;
+    return `${num}${unit}`;
+  };
+  const valEl = el('span', { className: 'numeric-readout', textContent: fmt(value) });
   const slider = el('input', { type: 'range', min: String(min), max: String(max), step: String(step) });
   slider.value = String(value);
   slider.addEventListener('input', () => {
-    valEl.textContent = `${slider.value}${unit}`;
+    valEl.textContent = fmt(slider.value);
   });
   slider.addEventListener('change', () => onCommit(Number(slider.value)));
 
@@ -387,17 +631,24 @@ function renderThemeTab() {
   const lang = cfg.ui.language === 'en' ? 'en' : 'vi';
   const presets = state.payload.presets || [];
 
-  const mainCard = el('div', { className: 'card' }, [
-    makeToggleRow(tr.theme.enableTitle, tr.theme.enableDesc, cfg.theme.enabled, (v) =>
-      patchConfig({ theme: { enabled: v } }, tr.toast.saved)
-    ),
-    makeToggleRow(tr.theme.quickLauncher, '', cfg.ui.showQuickLauncher, (v) =>
-      patchConfig({ ui: { showQuickLauncher: v } }, tr.toast.saved)
-    ),
+  // 1. Compact Master Switches Strip
+  const masterPanel = el('section', { className: 'panel panel-compact' }, [
+    el('div', { className: 'toggle-grid-2' }, [
+      makeToggleRow(tr.theme.enableTitle, tr.theme.enableDesc, cfg.theme.enabled, (v) =>
+        patchConfig({ theme: { enabled: v } }, tr.toast.saved)
+      ),
+      makeToggleRow(tr.theme.quickLauncher, tr.theme.quickLauncherDesc, cfg.ui.showQuickLauncher, (v) =>
+        patchConfig({ ui: { showQuickLauncher: v } }, tr.toast.saved)
+      ),
+    ]),
   ]);
 
+  // 2. Presets (3x2 grid) + Appearance Mode & Custom Accent
   const presetCards = presets.map((p) => {
-    const swatches = (p.swatches || []).map((hex) => el('span', { className: 'swatch-chip', style: { background: hex } }));
+    const swatches = (p.swatches || []).map((hex) =>
+      el('span', { className: 'swatch-chip', style: { background: hex } })
+    );
+    const toneLabel = p.appearance === 'light' ? tr.theme.toneLight : tr.theme.toneDark;
     return el(
       'button',
       {
@@ -416,11 +667,11 @@ function renderThemeTab() {
       },
       [
         el('div', { className: 'field-row' }, [
-          el('strong', { textContent: p.name[lang] || p.id }),
-          el('span', { className: 'badge', textContent: p.appearance }),
+          el('span', { className: 'preset-name', textContent: p.name[lang] || p.id }),
+          el('span', { className: 'preset-tone', textContent: toneLabel }),
         ]),
         el('div', { className: 'swatch-strip' }, swatches),
-        el('div', { className: 'field-hint', textContent: p.description[lang] || '' }),
+        el('div', { className: 'preset-desc', textContent: p.description[lang] || '' }),
       ]
     );
   });
@@ -435,21 +686,33 @@ function renderThemeTab() {
     onChange: (v) => patchConfig({ theme: { mode: v } }, tr.toast.saved),
   });
 
-  const colorPicker = el('input', { type: 'color', value: cfg.theme.accentColor || '#38BDF8' });
+  const colorPicker = el('input', {
+    type: 'color',
+    className: 'color-input',
+    value: cfg.theme.accentColor || '#7AB0F6',
+    'aria-label': tr.theme.accentTitle,
+  });
   colorPicker.addEventListener('change', () =>
     patchConfig({ theme: { accentColor: colorPicker.value.toUpperCase() } }, tr.toast.saved)
   );
 
-  const presetsCard = el('div', { className: 'card' }, [
-    el('h3', { className: 'card-title', textContent: tr.theme.presetsTitle }),
+  const presetsPanel = el('section', { className: 'panel' }, [
+    el('h2', { className: 'panel-title', textContent: tr.theme.presetsTitle }),
     el('div', { className: 'preset-grid' }, presetCards),
+    el('hr', { className: 'panel-divider' }),
     el('div', { className: 'grid-2' }, [
-      el('div', { className: 'field-col' }, [el('span', { className: 'field-label', textContent: tr.theme.modeTitle }), modeSelect]),
+      el('div', { className: 'field-col' }, [
+        el('span', { className: 'field-label', textContent: tr.theme.modeTitle }),
+        modeSelect,
+      ]),
       el('div', { className: 'field-col' }, [
         el('span', { className: 'field-label', textContent: tr.theme.accentTitle }),
-        el('div', { className: 'field-row' }, [
+        el('div', { className: 'accent-row' }, [
           colorPicker,
-          el('span', { className: 'badge', textContent: cfg.theme.accentColor || tr.theme.accentPresetDefault }),
+          el('span', {
+            className: 'meta-tag mono',
+            textContent: cfg.theme.accentColor || tr.theme.accentPresetDefault,
+          }),
           el('button', {
             type: 'button',
             className: 'btn sm',
@@ -461,6 +724,7 @@ function renderThemeTab() {
     ]),
   ]);
 
+  // 3. Paired 2-column Typography & Frosted Glass panels
   const sansInput = el('input', {
     type: 'text',
     className: 'input',
@@ -473,7 +737,7 @@ function renderThemeTab() {
     type: 'text',
     className: 'input',
     value: cfg.theme.fontMono,
-    placeholder: "'JetBrains Mono', 'Cascadia Code', monospace",
+    placeholder: "'Cascadia Code', 'JetBrains Mono', monospace",
   });
   monoInput.addEventListener('change', () => patchConfig({ theme: { fontMono: monoInput.value } }, tr.toast.saved));
 
@@ -492,35 +756,41 @@ function renderThemeTab() {
     onChange: (v) => patchConfig({ theme: { chatMaxWidth: v } }, tr.toast.saved),
   });
 
-  const typoCard = el('div', { className: 'card' }, [
-    el('h3', { className: 'card-title', textContent: tr.theme.typographyTitle }),
-    el('div', { className: 'grid-2' }, [
-      el('div', { className: 'field-col' }, [el('span', { className: 'field-label', textContent: tr.theme.fontSans }), sansInput]),
-      el('div', { className: 'field-col' }, [el('span', { className: 'field-label', textContent: tr.theme.fontMono }), monoInput]),
+  const typoPanel = el('section', { className: 'panel' }, [
+    el('h2', { className: 'panel-title', textContent: tr.theme.typographyTitle }),
+    el('div', { className: 'field-col' }, [
+      el('span', { className: 'field-label', textContent: tr.theme.fontSans }),
+      sansInput,
+    ]),
+    el('div', { className: 'field-col' }, [
+      el('span', { className: 'field-label', textContent: tr.theme.fontMono }),
+      monoInput,
     ]),
     el('div', { className: 'grid-2' }, [
       makeRangeField(tr.theme.fontSize, cfg.theme.fontSize, 'px', 12, 18, 1, (v) =>
         patchConfig({ theme: { fontSize: v } }, tr.toast.saved)
       ),
-      el('div', { className: 'field-col' }, [el('span', { className: 'field-label', textContent: tr.theme.chatWidth }), widthSelect]),
+      el('div', { className: 'field-col' }, [
+        el('span', { className: 'field-label', textContent: tr.theme.chatWidth }),
+        widthSelect,
+      ]),
     ]),
   ]);
 
-  const glassCard = el('div', { className: 'card' }, [
-    el('h3', { className: 'card-title', textContent: tr.theme.glassTitle }),
+  const glassPanel = el('section', { className: 'panel' }, [
+    el('h2', { className: 'panel-title', textContent: tr.theme.glassTitle }),
     makeToggleRow(tr.theme.glassEnable, '', cfg.theme.glassEnabled, (v) =>
       patchConfig({ theme: { glassEnabled: v } }, tr.toast.saved)
     ),
-    el('div', { className: 'grid-2' }, [
-      makeRangeField(tr.theme.glassBlur, cfg.theme.glassBlur, 'px', 0, 32, 1, (v) =>
-        patchConfig({ theme: { glassBlur: v } }, tr.toast.saved)
-      ),
-      makeRangeField(tr.theme.surfaceOpacity, cfg.theme.surfaceOpacity, '', 0.18, 1, 0.02, (v) =>
-        patchConfig({ theme: { surfaceOpacity: v } }, tr.toast.saved)
-      ),
-    ]),
+    makeRangeField(tr.theme.glassBlur, cfg.theme.glassBlur, 'px', 0, 32, 1, (v) =>
+      patchConfig({ theme: { glassBlur: v } }, tr.toast.saved)
+    ),
+    makeRangeField(tr.theme.surfaceOpacity, cfg.theme.surfaceOpacity, '', 0.18, 1, 0.02, (v) =>
+      patchConfig({ theme: { surfaceOpacity: v } }, tr.toast.saved)
+    ),
   ]);
 
+  // 4. Composer Bar & Identity Panel
   const compCfg = cfg.composer || {};
   const ctxStyleSelect = makeCustomSelect({
     value: compCfg.contextMeterStyle || 'pill',
@@ -554,44 +824,72 @@ function renderThemeTab() {
     onChange: (v) => patchConfig({ theme: { animatedLogoSpeed: v } }, tr.toast.saved),
   });
 
-  const composerCard = el('div', { className: 'card' }, [
-    el('h3', { className: 'card-title', textContent: tr.theme.composerTitle }),
-    makeToggleRow(tr.theme.animatedAppLogo, '', cfg.theme.animatedAppLogo !== false, (v) =>
-      patchConfig({ theme: { animatedAppLogo: v } }, tr.toast.saved)
-    ),
-    el('div', { className: 'field-col' }, [
-      el('span', { className: 'field-label', textContent: tr.theme.animatedLogoSpeed }),
-      logoSpeedSelect,
+  const composerPanel = el('section', { className: 'panel' }, [
+    el('h2', { className: 'panel-title', textContent: tr.theme.composerTitle }),
+    el('div', { className: 'toggle-grid-3' }, [
+      makeToggleRow(tr.theme.animatedAppLogo, '', cfg.theme.animatedAppLogo !== false, (v) =>
+        patchConfig({ theme: { animatedAppLogo: v } }, tr.toast.saved)
+      ),
+      makeToggleRow(tr.theme.showContextMeter, '', compCfg.showContextMeter !== false, (v) =>
+        patchConfig({ composer: { showContextMeter: v } }, tr.toast.saved)
+      ),
+      makeToggleRow(tr.theme.showModelLogos, '', compCfg.showModelLogos !== false, (v) =>
+        patchConfig({ composer: { showModelLogos: v } }, tr.toast.saved)
+      ),
     ]),
-    makeToggleRow(tr.theme.showContextMeter, '', compCfg.showContextMeter !== false, (v) =>
-      patchConfig({ composer: { showContextMeter: v } }, tr.toast.saved)
-    ),
+    el('hr', { className: 'panel-divider' }),
     el('div', { className: 'grid-2' }, [
-      el('div', { className: 'field-col' }, [el('span', { className: 'field-label', textContent: tr.theme.contextStyle }), ctxStyleSelect]),
-      el('div', { className: 'field-col' }, [el('span', { className: 'field-label', textContent: tr.theme.contextMaxOverride }), ctxMaxSelect]),
+      el('div', { className: 'field-col' }, [
+        el('span', { className: 'field-label', textContent: tr.theme.animatedLogoSpeed }),
+        logoSpeedSelect,
+      ]),
+      el('div', { className: 'field-col' }, [
+        el('span', { className: 'field-label', textContent: tr.theme.contextStyle }),
+        ctxStyleSelect,
+      ]),
+      el('div', { className: 'field-col' }, [
+        el('span', { className: 'field-label', textContent: tr.theme.contextMaxOverride }),
+        ctxMaxSelect,
+      ]),
+      makeRangeField(tr.theme.modelLogoSize, compCfg.modelLogoSize || 16, 'px', 12, 22, 1, (v) =>
+        patchConfig({ composer: { modelLogoSize: v } }, tr.toast.saved)
+      ),
     ]),
-    makeToggleRow(tr.theme.showModelLogos, '', compCfg.showModelLogos !== false, (v) =>
-      patchConfig({ composer: { showModelLogos: v } }, tr.toast.saved)
-    ),
-    makeRangeField(tr.theme.modelLogoSize, compCfg.modelLogoSize || 16, 'px', 12, 22, 1, (v) =>
-      patchConfig({ composer: { modelLogoSize: v } }, tr.toast.saved)
-    ),
   ]);
 
-  tabBody.appendChild(mainCard);
-  tabBody.appendChild(presetsCard);
-  tabBody.appendChild(typoCard);
-  tabBody.appendChild(glassCard);
-  tabBody.appendChild(composerCard);
+  tabBody.appendChild(masterPanel);
+  tabBody.appendChild(presetsPanel);
+  tabBody.appendChild(el('div', { className: 'workspace-grid-2' }, [typoPanel, glassPanel]));
+  tabBody.appendChild(composerPanel);
 }
 
 function renderCssTab() {
   const tr = t();
   const cfg = state.payload.config;
-  const editor = el('textarea', { className: 'textarea', spellcheck: 'false' });
+  const savedCss = state.payload.customCss || '';
+
+  const statsEl = el('span', { className: 'numeric-readout' });
+  const syncTag = el('span', { className: 'meta-tag' });
+
+  function updateCssMetrics() {
+    const text = state.customCssDraft || '';
+    const lineCount = text.length === 0 ? 0 : text.split('\n').length;
+    const byteCount = new TextEncoder().encode(text).length;
+    statsEl.textContent = `${lineCount} ${tr.css.linesUnit} · ${formatBytes(byteCount)}`;
+    const dirty = text !== savedCss;
+    syncTag.className = `meta-tag ${dirty ? 'warn' : 'ok'}`;
+    syncTag.textContent = dirty ? tr.css.unsaved : tr.css.savedState;
+  }
+
+  const editor = el('textarea', {
+    className: 'textarea',
+    spellcheck: 'false',
+    placeholder: '/* Custom rules scoped to html[data-ag-atelier="on"] */',
+  });
   editor.value = state.customCssDraft;
   editor.addEventListener('input', () => {
     state.customCssDraft = editor.value;
+    updateCssMetrics();
   });
   editor.addEventListener('keydown', (ev) => {
     if (ev.key === 'Tab') {
@@ -601,52 +899,98 @@ function renderCssTab() {
       editor.value = `${editor.value.slice(0, start)}  ${editor.value.slice(end)}`;
       editor.selectionStart = editor.selectionEnd = start + 2;
       state.customCssDraft = editor.value;
+      updateCssMetrics();
+    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
+      ev.preventDefault();
+      saveCustomCss();
     }
   });
 
-  const card = el('div', { className: 'card' }, [
-    el('div', null, [
-      el('h3', { className: 'card-title', textContent: tr.css.title }),
-      el('p', { className: 'card-desc', textContent: tr.css.desc }),
+  function appendSnippet(code) {
+    const prefix = state.customCssDraft && !state.customCssDraft.endsWith('\n') ? '\n\n' : state.customCssDraft ? '\n' : '';
+    state.customCssDraft = `${state.customCssDraft}${prefix}${code.trim()}\n`;
+    editor.value = state.customCssDraft;
+    updateCssMetrics();
+    editor.focus();
+  }
+
+  const snippets = [
+    {
+      label: tr.css.snippetBtn,
+      code: `html[data-ag-atelier="on"] [data-testid="agent-input-box"] {\n  border-radius: 16px;\n}`,
+    },
+    {
+      label: tr.css.snippetScrollbar,
+      code: `html[data-ag-atelier="on"] ::-webkit-scrollbar {\n  width: 0;\n  height: 0;\n}`,
+    },
+    {
+      label: tr.css.snippetCompact,
+      code: `html[data-ag-atelier="on"] [data-testid="message-content"] {\n  line-height: 1.5;\n}`,
+    },
+    {
+      label: tr.css.snippetBorders,
+      code: `html[data-ag-atelier="on"] .atelier-surface {\n  border-color: rgba(255, 255, 255, 0.1);\n}`,
+    },
+  ];
+
+  updateCssMetrics();
+
+  const panel = el('section', { className: 'panel' }, [
+    el('div', { className: 'css-meta-strip' }, [
+      makeToggleRow(tr.css.enable, '', cfg.theme.customCssEnabled, (v) =>
+        patchConfig({ theme: { customCssEnabled: v } }, tr.toast.saved)
+      ),
+      el('div', { className: 'inline-group' }, [statsEl, syncTag]),
     ]),
-    makeToggleRow(tr.css.enable, '', cfg.theme.customCssEnabled, (v) =>
-      patchConfig({ theme: { customCssEnabled: v } }, tr.toast.saved)
-    ),
+    el('div', { className: 'css-snippets-row' }, [
+      el('span', { className: 'field-hint', textContent: `${tr.css.snippetsLabel}:` }),
+      ...snippets.map((s) =>
+        el('button', {
+          type: 'button',
+          className: 'btn sm',
+          textContent: s.label,
+          onClick: () => appendSnippet(s.code),
+        })
+      ),
+    ]),
     editor,
-    el('div', { className: 'field-row' }, [
-      el('button', {
-        type: 'button',
-        className: 'btn',
-        textContent: tr.css.snippetBtn,
-        onClick: () => {
-          const snippet = `\nhtml[data-ag-atelier="on"] [data-testid="agent-input-box"] {\n  border-radius: 16px;\n}\n`;
-          state.customCssDraft = `${state.customCssDraft}${snippet}`;
-          editor.value = state.customCssDraft;
-        },
-      }),
-      el('button', {
-        type: 'button',
-        className: 'btn primary',
-        textContent: tr.css.saveBtn,
-        onClick: async () => {
-          const data = await apiJson('/api/custom-css', {
-            method: 'PUT',
-            body: JSON.stringify({ customCss: state.customCssDraft }),
-          });
-          applyPayload(data);
-          showToast(tr.toast.cssSaved);
-        },
-      }),
+    el('div', { className: 'field-row-wrap' }, [
+      el('span', { className: 'field-hint', textContent: `${tr.css.desc} · ${tr.css.shortcutHint}` }),
     ]),
   ]);
 
-  tabBody.appendChild(card);
+  tabBody.appendChild(panel);
+}
+
+async function refreshPerf() {
+  state.perfLoading = true;
+  try {
+    state.perf = await apiJson('/api/perf');
+  } catch {
+    // Non-fatal if daemon hasn't loaded /api/perf yet
+  } finally {
+    state.perfLoading = false;
+    if (state.payload && state.activeTab === 'status') renderAll();
+  }
+}
+
+export async function refreshAdvisor(force = false) {
+  state.advisorLoading = true;
+  state.advisorError = '';
+  try {
+    state.advisor = await apiJson(force ? '/api/advisor?refresh=1' : '/api/advisor');
+  } catch (err) {
+    state.advisorError = err?.message || 'Unavailable';
+  } finally {
+    state.advisorLoading = false;
+    if (state.payload && state.activeTab === 'wallpaper') renderAll();
+  }
 }
 
 async function refreshAutostartStatus() {
   state.autostartLoading = true;
   state.autostartError = '';
-  if (state.activeTab === 'status') renderAll();
+  if (state.payload && state.activeTab === 'status') renderAll();
   try {
     state.autostart = await apiJson('/api/autostart/status');
   } catch (err) {
@@ -654,7 +998,7 @@ async function refreshAutostartStatus() {
     state.autostartError = err.message || 'Unavailable';
   } finally {
     state.autostartLoading = false;
-    if (state.activeTab === 'status') renderAll();
+    if (state.payload && state.activeTab === 'status') renderAll();
   }
 }
 
@@ -678,6 +1022,95 @@ async function runAutostartAction(action) {
   }
 }
 
+function buildTelemetryPanel(tr) {
+  const perf = state.perf;
+  const cfg = state.payload.config;
+  const ecoOn = perf ? Boolean(perf.ecoMode) : cfg.wallpaper?.ecoMode !== false;
+
+  const ramVal = perf && Number.isFinite(Number(perf.daemonRssMb)) ? `${Number(perf.daemonRssMb).toFixed(1)} MB` : '—';
+  const heapSub =
+    perf && Number.isFinite(Number(perf.heapUsedMb))
+      ? formatTemplate(tr.status.perfHeapSub, { mb: Number(perf.heapUsedMb).toFixed(1) })
+      : '—';
+
+  const bundleVal =
+    perf && Number.isFinite(Number(perf.runtimeBundleBytes))
+      ? `${(Number(perf.runtimeBundleBytes) / 1024).toFixed(1)} KB`
+      : '—';
+
+  let pollVal = '—';
+  if (perf && Number.isFinite(Number(perf.cdpPollIntervalMs))) {
+    const ms = Number(perf.cdpPollIntervalMs);
+    pollVal = ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+  }
+  const pollSub = perf
+    ? formatTemplate(tr.status.perfPollSub, {
+        injects: Number(perf.injectCount || 0),
+        noops: Number(perf.noopReconcileCount || 0),
+      })
+    : '—';
+
+  const ecoVal = ecoOn ? tr.status.perfEcoOn : tr.status.perfEcoOff;
+  const thumbSub = perf
+    ? formatTemplate(tr.status.perfThumbsSub, { n: Number(perf.thumbCacheCount || 0) })
+    : '—';
+
+  const fallbackActiveWp =
+    cfg.wallpaper?.enabled && cfg.wallpaper?.activeId
+      ? (state.payload.vault || []).find((item) => item.id === cfg.wallpaper.activeId) || null
+      : null;
+  const activeWp = perf?.activeWallpaper || fallbackActiveWp;
+  const activeWpText = activeWp
+    ? `${activeWp.title || activeWp.id} · ${formatWallpaperKind(activeWp.kind, activeWp)}${activeWp.sizeBytes ? ` · ${formatBytes(activeWp.sizeBytes)}` : ''}`
+    : tr.status.perfActiveNone;
+
+  const ffmpegTag =
+    perf && typeof perf.ffmpegAvailable === 'boolean'
+      ? el('span', {
+          className: `meta-tag ${perf.ffmpegAvailable ? 'ok' : 'warn'}`,
+          textContent: perf.ffmpegAvailable ? tr.status.perfFfmpegReady : tr.status.perfFfmpegMissing,
+        })
+      : null;
+
+  return el('section', { className: 'panel', id: 'perf-telemetry-panel' }, [
+    el('div', { className: 'panel-head' }, [
+      el('div', null, [
+        el('h2', { className: 'panel-title', textContent: tr.status.perfTitle }),
+        el('p', { className: 'panel-desc', textContent: tr.status.perfDesc }),
+      ]),
+      el('div', { className: 'inline-group' }, [
+        ffmpegTag,
+        activeWp?.ecoOptimized ? el('span', { className: 'meta-tag ok', textContent: tr.wp.ecoBadge }) : null,
+      ]),
+    ]),
+    el('div', { className: 'telemetry-grid' }, [
+      el('div', { className: 'stat-tile' }, [
+        el('span', { className: 'stat-label', textContent: tr.status.perfDaemonRam }),
+        el('span', { className: 'stat-value', textContent: ramVal }),
+        el('span', { className: 'stat-sub', textContent: heapSub }),
+      ]),
+      el('div', { className: 'stat-tile' }, [
+        el('span', { className: 'stat-label', textContent: tr.status.perfBundle }),
+        el('span', { className: 'stat-value', textContent: bundleVal }),
+        el('span', { className: 'stat-sub', textContent: tr.status.perfBundleSub }),
+      ]),
+      el('div', { className: 'stat-tile' }, [
+        el('span', { className: 'stat-label', textContent: tr.status.perfPoll }),
+        el('span', { className: 'stat-value', textContent: pollVal }),
+        el('span', { className: 'stat-sub', textContent: pollSub }),
+      ]),
+      el('div', { className: 'stat-tile' }, [
+        el('span', { className: 'stat-label', textContent: tr.status.perfEco }),
+        el('span', { className: 'stat-value', textContent: ecoVal }),
+        el('span', { className: 'stat-sub', textContent: thumbSub }),
+      ]),
+    ]),
+    el('div', { className: 'field-row-wrap' }, [
+      el('span', { className: 'field-hint', textContent: `${tr.status.perfActiveWp}: ${activeWpText}` }),
+    ]),
+  ]);
+}
+
 function buildAutostartCard(tr) {
   const st = state.autostart;
   const loading = state.autostartLoading && !st;
@@ -685,18 +1118,18 @@ function buildAutostartCard(tr) {
   const supported = st ? st.supported !== false : !state.autostartError;
   const enabled = Boolean(st && st.enabled);
 
-  let badgeClass = 'badge';
-  let badgeText = tr.status.autostartLoading;
+  let tagClass = 'meta-tag';
+  let tagText = tr.status.autostartLoading;
   if (!loading) {
     if (!supported) {
-      badgeClass = 'badge warn';
-      badgeText = tr.status.autostartUnsupported;
+      tagClass = 'meta-tag warn';
+      tagText = tr.status.autostartUnsupported;
     } else if (enabled) {
-      badgeClass = 'badge ok';
-      badgeText = tr.status.autostartEnabled;
+      tagClass = 'meta-tag ok';
+      tagText = tr.status.autostartEnabled;
     } else {
-      badgeClass = 'badge warn';
-      badgeText = tr.status.autostartDisabled;
+      tagClass = 'meta-tag warn';
+      tagText = tr.status.autostartDisabled;
     }
   }
 
@@ -723,26 +1156,31 @@ function buildAutostartCard(tr) {
       ? tr.status.autostartDesktopReady
       : tr.status.autostartDesktopStandby;
 
-  const shortcutsList = Array.isArray(st?.shortcuts) && st.shortcuts.length > 0
-    ? el(
-        'div',
-        { className: 'autostart-shortcuts' },
-        st.shortcuts.map((sc) =>
-          el('div', { className: 'autostart-shortcut-row' }, [
-            el('span', { className: 'autostart-shortcut-name', title: sc.path || '', textContent: sc.name || sc.path || 'Antigravity.lnk' }),
-            el('div', { className: 'topbar-actions' }, [
+  const shortcutsList =
+    Array.isArray(st?.shortcuts) && st.shortcuts.length > 0
+      ? el(
+          'div',
+          { className: 'autostart-shortcuts' },
+          st.shortcuts.map((sc) =>
+            el('div', { className: 'autostart-shortcut-row' }, [
               el('span', {
-                className: `badge ${sc.hasCdpFlag ? 'ok' : ''}`,
-                textContent: sc.hasCdpFlag ? `${tr.status.autostartCdpTag} ✓` : `${tr.status.autostartCdpTag} —`,
+                className: 'autostart-shortcut-name',
+                title: sc.path || '',
+                textContent: sc.name || sc.path || 'Antigravity.lnk',
               }),
-              sc.backedUp
-                ? el('span', { className: 'badge accent', textContent: tr.status.autostartBackupTag })
-                : null,
-            ]),
-          ])
+              el('div', { className: 'inline-group' }, [
+                el('span', {
+                  className: `meta-tag ${sc.hasCdpFlag ? 'ok' : ''}`,
+                  textContent: sc.hasCdpFlag ? `${tr.status.autostartCdpTag} ✓` : `${tr.status.autostartCdpTag} —`,
+                }),
+                sc.backedUp
+                  ? el('span', { className: 'meta-tag accent', textContent: tr.status.autostartBackupTag })
+                  : null,
+              ]),
+            ])
+          )
         )
-      )
-    : null;
+      : null;
 
   const notesList =
     Array.isArray(st?.notes) && st.notes.length > 0
@@ -755,7 +1193,7 @@ function buildAutostartCard(tr) {
 
   const enableBtn = el('button', {
     type: 'button',
-    className: 'btn primary',
+    className: 'btn primary sm',
     textContent: busy ? tr.status.autostartBusy : tr.status.autostartEnableBtn,
     onClick: () => runAutostartAction('enable'),
   });
@@ -763,7 +1201,7 @@ function buildAutostartCard(tr) {
 
   const disableBtn = el('button', {
     type: 'button',
-    className: 'btn danger',
+    className: 'btn quiet-danger sm',
     textContent: busy ? tr.status.autostartBusy : tr.status.autostartDisableBtn,
     onClick: () => runAutostartAction('disable'),
   });
@@ -777,13 +1215,13 @@ function buildAutostartCard(tr) {
   });
   refreshBtn.disabled = busy || state.autostartLoading;
 
-  return el('div', { className: 'card', id: 'autostart-card' }, [
-    el('div', { className: 'field-row' }, [
-      el('div', { className: 'field-col' }, [
-        el('h3', { className: 'card-title', textContent: tr.status.autostartTitle }),
-        el('p', { className: 'card-desc', textContent: tr.status.autostartDesc }),
+  return el('section', { className: 'panel', id: 'autostart-card' }, [
+    el('div', { className: 'panel-head' }, [
+      el('div', null, [
+        el('h2', { className: 'panel-title', textContent: tr.status.autostartTitle }),
+        el('p', { className: 'panel-desc', textContent: tr.status.autostartDesc }),
       ]),
-      el('span', { className: badgeClass, textContent: badgeText }),
+      el('span', { className: tagClass, textContent: tagText }),
     ]),
     el('div', { className: 'autostart-grid' }, [
       el('div', { className: 'autostart-stat' }, [
@@ -802,7 +1240,7 @@ function buildAutostartCard(tr) {
     shortcutsList,
     state.autostartError ? el('p', { className: 'field-hint', textContent: state.autostartError }) : null,
     notesList,
-    el('div', { className: 'topbar-actions' }, [enableBtn, disableBtn, refreshBtn]),
+    el('div', { className: 'inline-group' }, [enableBtn, disableBtn, refreshBtn]),
   ]);
 }
 
@@ -812,76 +1250,89 @@ function renderStatusTab() {
   const importInput = el('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' } });
   importInput.addEventListener('change', async () => {
     const file = importInput.files?.[0];
+    importInput.value = '';
     if (!file) return;
-    const text = await file.text();
-    const data = await apiJson('/api/config/import', { method: 'POST', body: text });
-    applyPayload(data);
-    showToast(tr.toast.imported);
+    try {
+      const text = await file.text();
+      const data = await apiJson('/api/config/import', { method: 'POST', body: text });
+      applyPayload(data);
+      refreshAdvisor();
+      refreshPerf();
+      showToast(tr.toast.imported);
+    } catch (err) {
+      showToast(err.message);
+    }
   });
 
-  tabBody.appendChild(buildAutostartCard(tr));
+  tabBody.appendChild(buildTelemetryPanel(tr));
+
+  const cdpCard = el('section', { className: 'panel' }, [
+    el('div', { className: 'panel-head' }, [
+      el('h2', { className: 'panel-title', textContent: tr.status.cdpTitle }),
+      el('span', {
+        className: `meta-tag ${cdp.connected ? 'ok' : 'warn'}`,
+        textContent: cdp.connected ? `${tr.cdpConnected} · Port ${cdp.port}` : cdp.lastError || tr.cdpDisconnected,
+      }),
+    ]),
+    el('p', { className: 'panel-desc', textContent: tr.status.cdpGuide }),
+    el('div', { className: 'inline-group' }, [
+      el('button', {
+        type: 'button',
+        className: 'btn sm',
+        textContent: tr.status.reconnect,
+        onClick: () => triggerReinject(true),
+      }),
+      el('button', {
+        type: 'button',
+        className: 'btn quiet-danger sm',
+        textContent: tr.status.remove,
+        onClick: async () => {
+          try {
+            await apiJson('/api/cdp/remove', { method: 'POST' });
+            refreshPerf();
+            showToast(tr.toast.cdpRemoved);
+          } catch (err) {
+            showToast(err.message);
+          }
+        },
+      }),
+    ]),
+  ]);
+
+  const backupCard = el('section', { className: 'panel' }, [
+    el('div', null, [
+      el('h2', { className: 'panel-title', textContent: tr.status.backupTitle }),
+      el('p', { className: 'panel-desc', textContent: tr.status.backupDesc }),
+    ]),
+    el('div', { className: 'inline-group' }, [
+      el('a', {
+        className: 'btn sm',
+        href: '/api/config/export',
+        download: 'atelier-config.json',
+        textContent: tr.status.exportBtn,
+      }),
+      el('button', {
+        type: 'button',
+        className: 'btn sm',
+        textContent: tr.status.importBtn,
+        onClick: () => importInput.click(),
+      }),
+      importInput,
+    ]),
+  ]);
 
   tabBody.appendChild(
-    el('div', { className: 'card' }, [
-      el('h3', { className: 'card-title', textContent: tr.status.cdpTitle }),
-      el('p', { className: 'card-desc', textContent: tr.status.cdpGuide }),
-      el('div', { className: 'field-row' }, [
-        el('span', {
-          className: `badge ${cdp.connected ? 'ok' : 'warn'}`,
-          textContent: cdp.connected ? `${tr.cdpConnected} · Port ${cdp.port}` : cdp.lastError || tr.cdpDisconnected,
-        }),
-        el('div', { className: 'topbar-actions' }, [
-          el('button', {
-            type: 'button',
-            className: 'btn',
-            textContent: tr.status.reconnect,
-            onClick: async () => {
-              const res = await apiJson('/api/cdp/reconnect', { method: 'POST' });
-              state.payload.cdpStatus = res.cdpStatus;
-              renderAll();
-              showToast(tr.toast.cdpReconnected);
-            },
-          }),
-          el('button', {
-            type: 'button',
-            className: 'btn danger',
-            textContent: tr.status.remove,
-            onClick: async () => {
-              await apiJson('/api/cdp/remove', { method: 'POST' });
-              showToast(tr.toast.cdpRemoved);
-            },
-          }),
-        ]),
-      ]),
-    ])
-  );
-
-  tabBody.appendChild(
-    el('div', { className: 'card' }, [
-      el('h3', { className: 'card-title', textContent: tr.status.backupTitle }),
-      el('div', { className: 'topbar-actions' }, [
-        el('a', {
-          className: 'btn',
-          href: '/api/config/export',
-          download: 'atelier-config.json',
-          textContent: tr.status.exportBtn,
-        }),
-        el('button', {
-          type: 'button',
-          className: 'btn',
-          textContent: tr.status.importBtn,
-          onClick: () => importInput.click(),
-        }),
-        importInput,
-      ]),
+    el('div', { className: 'workspace-grid-status' }, [
+      buildAutostartCard(tr),
+      el('div', { className: 'stack-col' }, [cdpCard, backupCard]),
     ])
   );
 }
 
-export async function refreshWeScan() {
+export async function refreshWeScan(force = false) {
   try {
-    state.weScan = await apiJson('/api/we/scan');
-    renderAll();
+    state.weScan = await apiJson(force ? '/api/we/scan?refresh=1' : '/api/we/scan');
+    if (state.payload) renderAll();
   } catch (err) {
     showToast(err.message);
   }
@@ -889,22 +1340,47 @@ export async function refreshWeScan() {
 
 export function formatWallpaperKind(kind, item = null) {
   if (item?.capturedFromWe) return 'WE captured';
-  if (kind === 'scene-bundle') return 'live scene';
-  if (kind === 'scene-spritesheet') return 'animated scene';
-  if (kind === 'scene-image') return 'scene';
+  if (kind === 'scene-bundle') return 'Live scene';
+  if (kind === 'scene-spritesheet') return 'Animated scene';
+  if (kind === 'scene-image' || kind === 'scene-preview') return 'Scene';
+  if (kind === 'video') return 'Video';
+  if (kind === 'image') return 'Image';
+  if (kind === 'web') return 'Web';
   return String(kind || '');
 }
 
 function renderAll() {
   if (!state.payload) return;
-  renderTopbar();
-  renderTabs();
+  renderSidebarNav();
+  renderSidebarFooter();
+  renderPaneHeader();
 
   while (tabBody.firstChild) tabBody.removeChild(tabBody.firstChild);
-  if (state.activeTab === 'theme') renderThemeTab();
-  else if (state.activeTab === 'wallpaper') renderWallpaperTab(tabBody, state, { el, t, apiJson, patchConfig, applyPayload, showToast, refreshWeScan, makeToggleRow, makeRangeField, makeCustomSelect, formatWallpaperKind });
-  else if (state.activeTab === 'css') renderCssTab();
-  else renderStatusTab();
+  if (state.activeTab === 'theme') {
+    renderThemeTab();
+  } else if (state.activeTab === 'wallpaper') {
+    renderWallpaperTab(tabBody, state, {
+      el,
+      t,
+      apiJson,
+      patchConfig,
+      applyPayload,
+      showToast,
+      refreshWeScan,
+      refreshAdvisor,
+      refreshPerf,
+      makeToggleRow,
+      makeRangeField,
+      makeCustomSelect,
+      formatWallpaperKind,
+      formatBytes,
+      formatTemplate,
+    });
+  } else if (state.activeTab === 'css') {
+    renderCssTab();
+  } else {
+    renderStatusTab();
+  }
 }
 
 function connectEvents() {
@@ -912,13 +1388,19 @@ function connectEvents() {
   const onUpdate = (ev) => {
     try {
       const data = JSON.parse(ev.data);
-      if (data && data.config) applyPayload(data);
+      if (data && data.config) {
+        applyPayload(data);
+        if (state.activeTab === 'status') refreshPerf();
+      }
     } catch {
-      // Ignore
+      // Ignore malformed SSE event
     }
   };
   es.addEventListener('config-updated', onUpdate);
-  es.addEventListener('vault-updated', onUpdate);
+  es.addEventListener('vault-updated', (ev) => {
+    onUpdate(ev);
+    refreshAdvisor();
+  });
   es.addEventListener('cdp-status', onUpdate);
 }
 
@@ -926,11 +1408,17 @@ async function refreshDesktopStatus() {
   if (state.desktopMode) return;
   try {
     state.desktopStatus = await apiJson('/api/studio/desktop-status');
-    if (state.payload) renderTopbar();
+    if (state.payload) renderSidebarFooter();
   } catch {
     // Non-fatal
   }
 }
+
+setInterval(() => {
+  if (!document.hidden && state.activeTab === 'status' && state.payload) {
+    refreshPerf();
+  }
+}, 10000);
 
 async function init() {
   const initial = await apiJson('/api/config');
@@ -938,6 +1426,8 @@ async function init() {
   applyPayload(initial);
   connectEvents();
   refreshWeScan();
+  refreshAdvisor();
+  refreshPerf();
   refreshAutostartStatus();
   refreshDesktopStatus();
 }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_CONFIG, validateConfig } from '../src/config/schema.mjs';
 import { compileSwarmCss, compileThemeCss } from '../src/themes/compiler.mjs';
 import { listPresets } from '../src/themes/presets.mjs';
 
@@ -80,8 +81,11 @@ test('auto mode emits both dark and light host selectors and applies accent + ch
   assert.equal(css.includes('canvas.ag-atelier-wp-media'), true);
   assert.equal(css.includes('image-rendering: pixelated'), true);
   assert.equal(css.includes('@keyframes ag-atelier-a-glow'), true);
-  assert.equal(css.includes('@keyframes ag-atelier-turbo-shift'), true);
   assert.equal(css.includes('[data-ag-atelier-turbo="1"]'), true);
+  assert.equal(css.includes('color: #FF4D4F !important;'), true);
+  assert.equal(css.includes('stroke: rgba(255, 255, 255, 0.95);'), true);
+  assert.equal(css.includes('html[data-ag-atelier-hidden="1"]'), true);
+  assert.equal(css.includes('animation-play-state: paused !important;'), true);
   assert.equal(css.includes('--atelier-logo-dur: 3s;'), true);
   assert.equal(css.includes('.agy-inset-shell'), true);
   assert.equal(css.includes('.agy-sheet'), true);
@@ -260,8 +264,12 @@ function createMockBrowserEnv({ storageMap = new Map(), withHead = false, withBo
       }
       return false;
     }
+    get childNodes() {
+      return this.children;
+    }
     get textContent() {
-      return this._textContent;
+      if (this._textContent || this.children.length === 0) return this._textContent;
+      return this.children.map((ch) => (ch.nodeType === 3 ? String(ch.nodeValue || '') : String(ch.textContent || ''))).join('');
     }
     set textContent(v) {
       this._textContent = String(v ?? '');
@@ -364,6 +372,11 @@ function createMockBrowserEnv({ storageMap = new Map(), withHead = false, withBo
           p = p.replace(':not([data-wp-outgoing="1"])', '');
         }
         if (p.startsWith('#')) return this.id === p.slice(1);
+        const clsAttrM = /^\.([a-z0-9_-]+)\[([^=\]]+)(?:="([^"]*)")?\]$/i.exec(p);
+        if (clsAttrM) {
+          if (!this.classList.contains(clsAttrM[1])) return false;
+          return clsAttrM[3] !== undefined ? this.getAttribute(clsAttrM[2]) === clsAttrM[3] : this.hasAttribute(clsAttrM[2]);
+        }
         if (p.startsWith('.')) return this.classList.contains(p.slice(1));
         if (/^[a-z][a-z0-9-]*$/i.test(p)) return this.tagName === p.toUpperCase();
         const attrOpM = /^\[([^=\^*~|\]]+)(\*|\^)="([^"]*)"\]$/.exec(p);
@@ -871,7 +884,7 @@ test('in-app runtime tags active Side Panel terminal without stealing focus and 
   win.__AG_ATELIER__.destroy();
 });
 
-test('Quick Panel renders animated 4-color Settings Gear SVG (not Gemini star), uses adaptive non-clipping sizing, and launches via POST /api/studio/open with fallback', async () => {
+test('Quick Panel renders crisp white Settings Gear SVG (no rainbow FAB ring), uses consistent fixed height across tabs, and launches via POST /api/studio/open with fallback', async () => {
   const env = createMockBrowserEnv({ withHead: true, withBody: true });
   const { doc, win } = env;
 
@@ -889,7 +902,7 @@ test('Quick Panel renders animated 4-color Settings Gear SVG (not Gemini star), 
   const payload = {
     config: {
       theme: { enabled: true, preset: 'midnight-glass', mode: 'dark', glassBlur: 22, customCssEnabled: false },
-      wallpaper: { enabled: false, activeId: '', opacity: 0.72, blur: 0, dim: 0.3 },
+      wallpaper: { enabled: false, activeId: '', opacity: 0.72, blur: 0, dim: 0.3, ecoMode: true },
       composer: { showContextMeter: true, showModelLogos: true },
       ui: { language: 'en', showQuickLauncher: true },
     },
@@ -904,29 +917,32 @@ test('Quick Panel renders animated 4-color Settings Gear SVG (not Gemini star), 
   const host = doc.getElementById('ag-atelier-panel-host');
   assert.ok(host && host.shadowRoot, 'Quick Panel Shadow DOM must mount');
 
-  // Verify adaptive non-clipping Quick Panel CSS
+  // Verify consistent fixed Quick Panel height, white gear / quiet hairline border (zero rainbow ring), & hidden Eco pause
   const shadowStyle = host.shadowRoot.querySelectorAll('style')[0];
   assert.ok(shadowStyle);
   const css = shadowStyle.textContent;
-  assert.equal(css.includes('height: auto;'), true);
-  assert.equal(css.includes('max-height: min(472px, calc(100vh - 96px));'), true);
+  assert.equal(css.includes('height: min(444px, calc(100vh - 96px));'), true);
+  assert.equal(css.includes('flex: 1 1 auto;'), true);
   assert.equal(css.includes('width: 304px;'), true);
   assert.equal(css.includes('height: 372px'), false, 'cramped fixed height: 372px must be removed');
+  assert.equal(css.includes('conic-gradient'), false, 'rainbow conic-gradient FAB ring must be removed');
+  assert.equal(css.includes('m3-fab-orbit'), false);
+  assert.equal(css.includes(':host([data-ag-atelier-hidden="1"])'), true);
+  assert.equal(css.includes('animation-play-state: paused !important;'), true);
   assert.equal(css.includes('tabular-nums'), true);
   assert.equal(css.includes('prefers-reduced-motion: reduce'), true);
-  assert.equal(css.includes('#4285F4, #EA4335, #FBBC05, #34A853, #4285F4'), true);
 
-  // Verify FAB (.launcher) renders animated 4-color Settings Gear SVG (NOT Gemini sparkle)
+  // Verify FAB (.launcher) renders crisp white Settings Gear SVG (NOT Gemini sparkle, NOT 4-color gradient)
   const launcher = host.shadowRoot.querySelector('.launcher');
   assert.ok(launcher);
   const fabSvg = launcher.querySelector('svg[data-icon="settings-gear"]');
   assert.ok(fabSvg, 'FAB must render settings-gear SVG');
   assert.equal(fabSvg.getAttribute('viewBox'), '0 0 24 24');
-  const fabStops = fabSvg.querySelectorAll('stop').map((s) => s.getAttribute('stop-color'));
-  assert.deepEqual(fabStops, ['#4285F4', '#EA4335', '#FBBC05', '#34A853', '#4285F4']);
-  assert.equal(fabSvg.querySelectorAll('animateTransform').length, 1);
-  const fabPath = fabSvg.querySelector('path')?.getAttribute('d') || '';
-  assert.equal(fabPath.includes('M12 2L14.6'), false, 'FAB must not render Gemini star path');
+  assert.equal(fabSvg.querySelectorAll('stop').length, 0, 'gear must be clean white without rainbow gradient stops');
+  assert.equal(fabSvg.querySelectorAll('animateTransform').length, 0);
+  const fabPathEl = fabSvg.querySelector('path');
+  assert.equal(fabPathEl?.getAttribute('fill'), 'currentColor');
+  assert.equal((fabPathEl?.getAttribute('d') || '').includes('M12 2L14.6'), false, 'FAB must not render Gemini star path');
 
   // Open Quick Panel drawer and check header icon + footer button
   launcher.dispatch('click');
@@ -935,7 +951,8 @@ test('Quick Panel renders animated 4-color Settings Gear SVG (not Gemini star), 
   assert.ok(headBrand);
   const headSvg = headBrand.querySelector('svg[data-icon="settings-gear"]');
   assert.ok(headSvg, 'Quick Panel header must render settings-gear SVG');
-  assert.equal(headSvg.querySelectorAll('animateTransform').length, 1);
+  assert.equal(headSvg.querySelectorAll('stop').length, 0);
+  assert.equal(headSvg.querySelector('path')?.getAttribute('fill'), 'currentColor');
   const headPath = headSvg.querySelector('path')?.getAttribute('d') || '';
   assert.equal(headPath.includes('M12 2L14.6'), false, 'header must not render Gemini star path');
 
@@ -1035,4 +1052,195 @@ test('in-app runtime visually collapses native View Usage row via attributes whi
 
   assert.equal(viewUsage.getAttribute('data-ag-atelier-hidden-usage-row'), null);
   assert.equal(footerWrap.getAttribute('data-ag-atelier-usage-footer'), null);
+});
+
+test('Eco mode default, hidden-document GPU pause, strict video VRAM teardown, frosted tooltips, sidebar polish, white Context Ring, red Turbo, and max-effort-only gradient', async () => {
+  // 1. Schema default & normalization for wallpaper.ecoMode
+  assert.equal(DEFAULT_CONFIG.wallpaper.ecoMode, true);
+  assert.equal(validateConfig({}).wallpaper.ecoMode, true);
+  assert.equal(validateConfig({ wallpaper: { ecoMode: false } }).wallpaper.ecoMode, false);
+
+  // 2. Compiled CSS assertions for #94 (hidden GPU pause), #96 (frosted tooltips), #103 (sidebar, 4-dot spinner, white ring, red Turbo, max-effort gradient)
+  const css = compileThemeCss({ theme: { enabled: true, preset: 'midnight-glass', mode: 'dark', glassEnabled: true, glassBlur: 22 } });
+  assert.equal(css.includes('html[data-ag-atelier-hidden="1"]'), true);
+  assert.equal(css.includes('animation-play-state: paused !important;'), true);
+  assert.equal(css.includes('[role="tooltip"]'), true);
+  assert.equal(css.includes('.compact-tooltip'), true);
+  assert.equal(css.includes('[data-slot="tooltip-content"]'), true);
+  assert.equal(css.includes('[data-slot="hover-card-content"]'), true);
+  assert.equal(css.includes('[data-hover-card-popup]'), true);
+  assert.equal(css.includes('[data-base-ui-portal] [data-open][data-side]'), true);
+  assert.equal(css.includes('[data-testid="sidecars-view"]'), true);
+  assert.equal(css.includes('[data-main-content-body] > div > .bg-background'), true);
+  assert.equal(css.includes('[data-testid="customization-card"]'), true);
+  assert.equal(css.includes('[data-testid="sidebar-navigation-items"]'), true);
+  assert.equal(css.includes('[data-testid="automations-button"]'), true);
+  assert.equal(css.includes('[href="/customizations"]'), true);
+  assert.equal(css.includes('[data-testid="conversation-row-sidebar"][data-selected="true"]'), true);
+  assert.equal(css.includes('.bg-sidebar:not([data-testid="project-header"])'), true);
+  assert.equal(css.includes('[data-testid="new-conversation-button"]'), true);
+  assert.equal(css.includes('[data-testid="project-header"]'), true);
+  // Seamless single-layer sidebar: conversation-list-sidebar is transparent (no stacked blur seam above Projects)
+  assert.equal(css.includes('html[data-ag-atelier="on"] [data-testid="conversation-list-sidebar"],html[data-ag-atelier="on"] [data-testid="conversation-list-sidebar"] > div'), true);
+  // Frameless project-header (no box/border frame) & frameless selected row
+  assert.equal(css.includes('[data-testid="project-header"]{background: transparent !important;border: 0 !important;box-shadow: none !important;'), true);
+  assert.equal(css.includes('[data-testid="conversation-row-sidebar"][data-selected="true"]{background: rgba(255, 255, 255, 0.08) !important;border: 0 !important;box-shadow: none !important;'), true);
+  assert.equal(css.includes('[data-testid="status-loading-spinner"] [data-agent-state-dot]'), true);
+  assert.equal(css.includes('@keyframes ag-atelier-dot-cycle'), true);
+  assert.equal(css.includes('stroke: rgba(255, 255, 255, 0.95);'), true);
+  assert.equal(css.includes('color: #FF4D4F !important;'), true);
+  assert.equal(css.includes('[data-ag-atelier-max-effort="1"]'), true);
+  // Zero new global :has() selectors introduced
+  const hasCount = (css.match(/:has\(/g) || []).length;
+  assert.equal(hasCount <= 1, true, `Expected <= 1 scoped :has() rule, got ${hasCount}`);
+
+  // 3. Runtime lifecycle: hidden GPU pause + video preload="metadata" + VRAM teardown + white Context Ring + red Turbo + max-effort trigger/slider
+  const env = createMockBrowserEnv({ withHead: true, withBody: true });
+  const { doc, win, html } = env;
+
+  const docListeners = new Map();
+  const origAddDoc = doc.addEventListener;
+  doc.addEventListener = (type, fn, opts) => {
+    if (!docListeners.has(type)) docListeners.set(type, []);
+    docListeners.get(type).push(fn);
+    return origAddDoc.call(doc, type, fn, opts);
+  };
+  const revokedUrls = [];
+  win.URL = {
+    createObjectURL: () => 'blob:mock-video-1',
+    revokeObjectURL: (u) => revokedUrls.push(u),
+  };
+
+  // Mount composer footer with Turbo trigger + Model Selector trigger (Extra High vs Medium)
+  const footer = doc.createElement('div');
+  footer.setAttribute('data-testid', 'composer-footer');
+  const modelTrig = doc.createElement('button');
+  modelTrig.setAttribute('data-testid', 'model-selector-trigger');
+  const outerLabel = doc.createElement('span');
+  outerLabel.className = 'min-w-0';
+  outerLabel.appendChild(doc.createTextNode('Gemini 4 Neon'));
+  const effortSpan = doc.createElement('span');
+  effortSpan.className = 'opacity-70';
+  effortSpan.textContent = ' Extra High';
+  outerLabel.appendChild(effortSpan);
+  modelTrig.appendChild(outerLabel);
+  footer.appendChild(modelTrig);
+
+  const turboBtn = doc.createElement('button');
+  turboBtn.setAttribute('data-testid', 'permissions-selector-trigger');
+  const turboSvg = doc.createElement('svg');
+  turboBtn.appendChild(turboSvg);
+  const turboLabel = doc.createElement('span');
+  turboLabel.textContent = 'Turbo';
+  turboBtn.appendChild(turboLabel);
+  footer.appendChild(turboBtn);
+  doc.body.appendChild(footer);
+
+  // Also mount a model selector menu with effort slider to verify max-only active gradient
+  const menu = doc.createElement('div');
+  menu.setAttribute('role', 'menu');
+  const panel = doc.createElement('div');
+  panel.setAttribute('data-testid', 'model-selector-panel');
+  const rowItem = doc.createElement('div');
+  rowItem.setAttribute('role', 'menuitem');
+  const effGrp = doc.createElement('span');
+  effGrp.setAttribute('data-testid', 'model-selector-effort-group');
+  effGrp.setAttribute('data-model-base', 'Gemini 4 Neon');
+  effGrp.textContent = 'Gemini 4 Neon';
+  const rowEffSpan = doc.createElement('span');
+  rowEffSpan.textContent = 'Medium';
+  const checkSpan = doc.createElement('span');
+  checkSpan.className = 'ml-auto';
+  rowItem.appendChild(effGrp);
+  rowItem.appendChild(rowEffSpan);
+  rowItem.appendChild(checkSpan);
+  panel.appendChild(rowItem);
+  menu.appendChild(panel);
+  doc.body.appendChild(menu);
+
+  const payload = {
+    config: {
+      theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' },
+      wallpaper: { enabled: true, activeId: 'wp-vid', opacity: 0.72, blur: 0, dim: 0.16, fit: 'cover', ecoMode: true },
+      composer: { showContextMeter: true, showModelLogos: true },
+      ui: { language: 'en', showQuickLauncher: true },
+    },
+    compiledCss: css,
+    vault: [{ id: 'wp-vid', kind: 'video', mediaRel: 'loop.mp4', sizeBytes: 5000 }],
+    studioUrl: 'http://127.0.0.1:19420',
+  };
+
+  vm.runInNewContext(RUNTIME_SRC, win);
+  win.__AG_ATELIER__.applyUpdate(payload);
+
+  // Video element attributes & metadata preload
+  const video = doc.querySelector('video');
+  assert.ok(video);
+  assert.equal(video.preload, 'metadata');
+  assert.equal(video.disablePictureInPicture, true);
+  assert.equal(video.disableRemotePlayback, true);
+  assert.equal(video.playsInline, true);
+  assert.equal(video.muted, true);
+
+  let loadCalls = 0;
+  let pauseCalls = 0;
+  const origLoad = video.load.bind(video);
+  const origPause = video.pause.bind(video);
+  video.load = () => { loadCalls++; return origLoad(); };
+  video.pause = () => { pauseCalls++; return origPause(); };
+  video.play();
+  assert.equal(video.paused, false);
+
+  // Visibility hidden -> stamps data-ag-atelier-hidden="1" on <html> & Quick Panel host AND pauses video!
+  doc.hidden = true;
+  for (const fn of docListeners.get('visibilitychange') || []) fn();
+  assert.equal(html.getAttribute('data-ag-atelier-hidden'), '1');
+  assert.equal(html.dataset.agAtelierHidden, '1');
+  assert.equal(doc.getElementById('ag-atelier-panel-host').getAttribute('data-ag-atelier-hidden'), '1');
+  assert.equal(video.paused, true);
+
+  // Visible again -> clears hidden attr and resumes video seamlessly
+  doc.hidden = false;
+  for (const fn of docListeners.get('visibilitychange') || []) fn();
+  assert.equal(html.getAttribute('data-ag-atelier-hidden'), null);
+  assert.equal(video.paused, false);
+
+  // White Context Ring (zero 4-color gradient defs) & red Turbo (zero rainbow gradient defs)
+  const ctxMeter = doc.getElementById('ag-atelier-context-meter');
+  assert.ok(ctxMeter);
+  assert.equal(ctxMeter.querySelectorAll('linearGradient').length, 0);
+  assert.equal(ctxMeter.querySelector('.ag-atelier-ctx-arc')?.getAttribute('stroke'), 'rgba(255, 255, 255, 0.95)');
+  assert.equal(turboBtn.getAttribute('data-ag-atelier-turbo'), '1');
+  assert.equal(turboSvg.querySelectorAll('linearGradient').length, 0);
+
+  // Collapsed trigger max-effort highlighting: Extra High IS max for Gemini 4 Neon -> tagged!
+  assert.equal(effortSpan.getAttribute('data-ag-atelier-max-effort'), '1');
+
+  // Inside slider: Medium is NOT max -> active button has .active WITHOUT data-ag-atelier-max-effort
+  const medBtn = panel.querySelector('.ag-atelier-effort-label-btn[data-effort-level="Medium"]');
+  const maxBtn = panel.querySelector('.ag-atelier-effort-label-btn[data-effort-level="Extra High"]');
+  assert.ok(medBtn && maxBtn);
+  assert.equal(medBtn.classList.contains('active'), true);
+  assert.equal(medBtn.getAttribute('data-ag-atelier-max-effort'), null);
+  assert.equal(rowEffSpan.getAttribute('data-ag-atelier-max-effort'), null);
+
+  // Switching trigger effort to Medium removes max-effort tag cleanly
+  effortSpan.textContent = ' Medium';
+  win.__AG_ATELIER__.applyUpdate(payload);
+  assert.equal(effortSpan.getAttribute('data-ag-atelier-max-effort'), null);
+
+  // Disabling wallpaper invokes strict VRAM teardown (pause + removeAttribute('src') + load + blob revoke + remove)
+  video.src = 'blob:mock-video-1';
+  video.setAttribute('src', 'blob:mock-video-1');
+  win.__AG_ATELIER__.applyUpdate({
+    ...payload,
+    config: { ...payload.config, wallpaper: { ...payload.config.wallpaper, enabled: false } },
+  });
+  assert.equal(pauseCalls > 0, true);
+  assert.equal(loadCalls > 0, true);
+  assert.equal(video.getAttribute('src'), null);
+  assert.equal(revokedUrls.includes('blob:mock-video-1'), true);
+  assert.equal(doc.querySelector('video'), null);
+
+  win.__AG_ATELIER__.destroy();
 });

@@ -408,8 +408,8 @@ namespace AntigravityEnhancedStudio {
         if (hr != 0) {
           DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, ref dark, sizeof(int));
         }
-        // Seamless #0d1018 caption bar color on Windows 11 22000+ (COLORREF = 0x00BBGGRR)
-        int captionColor = 0x0018100D;
+        // Seamless #0b0d12 caption bar color on Windows 11 22000+ (COLORREF = 0x00BBGGRR)
+        int captionColor = 0x00120D0B;
         DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
       } catch {
         // Non-fatal on older Windows builds
@@ -538,7 +538,7 @@ namespace AntigravityEnhancedStudio {
       SelfTestExitCode = 1;
 
       Text = opts.Title;
-      BackColor = Color.FromArgb(13, 16, 24);
+      BackColor = Color.FromArgb(11, 13, 18);
       ForeColor = Color.FromArgb(227, 227, 227);
       MinimumSize = new Size(900, 620);
       KeyPreview = true;
@@ -904,19 +904,19 @@ namespace AntigravityEnhancedStudio {
       }
       _controller = controller;
 
-      // Apply #0d1018 dark WebView2 background immediately so zero white flash occurs
+      // Apply #0b0d12 dark WebView2 background immediately so zero white flash occurs
       try {
         ICoreWebView2Controller2 ctrl2 = controller as ICoreWebView2Controller2;
         if (ctrl2 != null) {
           COREWEBVIEW2_COLOR bg;
           bg.A = 255;
-          bg.R = 13;
-          bg.G = 16;
-          bg.B = 24;
+          bg.R = 11;
+          bg.G = 13;
+          bg.B = 18;
           int bgHr = ctrl2.put_DefaultBackgroundColor(bg);
           COREWEBVIEW2_COLOR readBack;
           if (bgHr == 0 && ctrl2.get_DefaultBackgroundColor(out readBack) == 0) {
-            _darkBgVerified = (readBack.R == 13 && readBack.G == 16 && readBack.B == 24);
+            _darkBgVerified = (readBack.R == 11 && readBack.G == 13 && readBack.B == 18);
           }
         }
       } catch {
@@ -1107,7 +1107,7 @@ namespace AntigravityEnhancedStudio {
       lbl.Dock = DockStyle.Fill;
       lbl.TextAlign = ContentAlignment.MiddleCenter;
       lbl.ForeColor = Color.FromArgb(242, 139, 130);
-      lbl.BackColor = Color.FromArgb(13, 16, 24);
+      lbl.BackColor = Color.FromArgb(11, 13, 18);
       lbl.Font = new Font("Segoe UI", 10.5f, FontStyle.Regular);
       lbl.Text = "Antigravity Enhanced Studio could not initialize WebView2.\\n\\n" + message;
       Controls.Add(lbl);

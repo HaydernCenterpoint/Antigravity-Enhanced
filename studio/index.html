@@ -11,8 +11,8 @@
 </head>
 <body>
   <div id="atelier-app" class="studio-shell">
-    <header class="topbar">
-      <div class="brand">
+    <aside class="app-sidebar" aria-label="Primary navigation">
+      <div class="sidebar-brand" aria-label="Antigravity Enhanced">
         <span class="brand-logo-wrap" aria-hidden="true">
           <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" fill="none">
             <defs>
@@ -23,38 +23,42 @@
                 <stop offset="100%" stop-color="#34A853"/>
               </linearGradient>
               <linearGradient id="studioCardStroke" x1="12" y1="12" x2="168" y2="168" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#4285F4" stop-opacity="0.72"/>
-                <stop offset="35%" stop-color="#EA4335" stop-opacity="0.58"/>
-                <stop offset="70%" stop-color="#FBBC05" stop-opacity="0.58"/>
-                <stop offset="100%" stop-color="#34A853" stop-opacity="0.72"/>
+                <stop offset="0%" stop-color="#4285F4" stop-opacity="0.55"/>
+                <stop offset="35%" stop-color="#EA4335" stop-opacity="0.45"/>
+                <stop offset="70%" stop-color="#FBBC05" stop-opacity="0.45"/>
+                <stop offset="100%" stop-color="#34A853" stop-opacity="0.55"/>
               </linearGradient>
-              <radialGradient id="studioCardBg" cx="50%" cy="38%" r="58%">
-                <stop offset="0%" stop-color="#4285F4" stop-opacity="0.26"/>
-                <stop offset="56%" stop-color="#111726" stop-opacity="0.96"/>
-                <stop offset="100%" stop-color="#090D16" stop-opacity="1"/>
-              </radialGradient>
             </defs>
-            <rect x="8" y="8" width="164" height="164" rx="40" fill="url(#studioCardBg)" stroke="url(#studioCardStroke)" stroke-width="4"/>
-            <rect x="12" y="12" width="156" height="156" rx="36" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5"/>
+            <rect x="8" y="8" width="164" height="164" rx="40" fill="#131722" stroke="url(#studioCardStroke)" stroke-width="4"/>
+            <rect x="12" y="12" width="156" height="156" rx="36" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1.5"/>
             <g transform="translate(15.5, 16) scale(0.83)">
               <path d="M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z" fill="url(#studioPrismA)"/>
             </g>
           </svg>
         </span>
         <div class="brand-copy">
-          <div class="brand-title" id="brand-title">Antigravity Enhanced</div>
-          <div class="brand-sub" id="brand-sub">Config Studio &amp; Wallpaper Engine Connector</div>
+          <div class="brand-title" id="brand-title">Antigravity</div>
+          <div class="brand-sub" id="brand-sub">Enhanced</div>
         </div>
       </div>
 
-      <div class="topbar-actions" id="topbar-actions"></div>
-    </header>
+      <nav class="sidebar-nav" id="sidebar-nav" role="tablist" aria-orientation="vertical"></nav>
 
-    <main class="workspace">
-      <section class="controls-pane">
-        <nav class="tab-bar" id="tab-bar" role="tablist"></nav>
-        <div class="tab-body" id="tab-body"></div>
-      </section>
+      <footer class="sidebar-footer" id="sidebar-footer"></footer>
+    </aside>
+
+    <main class="app-workspace">
+      <header class="pane-header" id="pane-header">
+        <div class="pane-header-copy">
+          <h1 class="pane-title" id="pane-title"></h1>
+          <p class="pane-subtitle" id="pane-subtitle"></p>
+        </div>
+        <div class="pane-actions" id="pane-actions"></div>
+      </header>
+
+      <div class="pane-scroll">
+        <div class="pane-content" id="tab-body"></div>
+      </div>
     </main>
 
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
