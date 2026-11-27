@@ -1303,6 +1303,9 @@ test('built-in browser pane preserves frosted chrome, single-layer omnibox, disj
   // Body stays transparent under browser hole so WebContentsView shows cleanly without black bleed
   assert.equal(/body:is\(\[data-has-browser-hole="true"\],\s*\[data-has-drawer-browser-hole="true"\]\)\{\s*background-color:\s*transparent !important/.test(css), true);
 
+  // Top title menu bar matches Windows native titleBarOverlay dark color (#111114) seamlessly
+  assert.equal(css.includes('.agy-shell > .shrink-0.flex.bg-sidebar{background: #111114 !important'), true);
+
   // Compiled CSS stays comfortably under the 64 KiB Chromium boot cache limit
   assert.equal(Buffer.byteLength(css, 'utf8') < 64000, true);
 

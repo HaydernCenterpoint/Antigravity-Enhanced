@@ -907,7 +907,7 @@ ${glassBlurDecl}
 html[data-ag-atelier="on"] :is(
   aside,
   [data-testid="sidebar-split"] > div:first-child,
-  .agy-shell .bg-sidebar:not([data-testid="title-menu-bar"]):not([data-testid="project-header"]),
+  .agy-shell .bg-sidebar:not([data-testid="title-menu-bar"]):not([data-testid="project-header"]):not(.shrink-0),
   .atelier-sidebar
 ):not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]) {
   background: color-mix(in srgb, var(--sidebar) var(--atelier-sidebar-alpha), transparent) !important;
@@ -917,9 +917,15 @@ ${glassBlurDecl}
 }
 
 html[data-ag-atelier="on"] .agy-shell > .shrink-0.flex.bg-sidebar {
+  background: #111114 !important;
+  backdrop-filter: none !important;
   border-right: 0 !important;
   border-bottom: 0 !important;
   box-shadow: none !important;
+}
+
+html[data-ag-atelier="on"][data-ag-atelier-host-theme="light"] .agy-shell > .shrink-0.flex.bg-sidebar {
+  background: var(--sidebar, #F5F5F7) !important;
 }
 
 html[data-ag-atelier="on"] [data-testid="title-menu-bar"] {
