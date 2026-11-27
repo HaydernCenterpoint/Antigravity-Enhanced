@@ -1032,12 +1032,19 @@ html[data-ag-atelier="on"]:not([data-ag-atelier-host-theme="light"]) [data-testi
   --row-bg: transparent !important;
 }
 
-html[data-ag-atelier="on"] :is(.agy-sidebar-row, [data-testid="project-header"]) .agy-row-actions {
+html[data-ag-atelier="on"] :is(.agy-sidebar-row, [data-testid="conversation-row-history"], [data-testid="project-header"]) :is(.agy-row-actions, .agy-row-shortcut-badge, .agy-status-overflow) {
   background: transparent !important;
   background-image: none !important;
 }
 
-html[data-ag-atelier="on"] .agy-sidebar-row:is(:hover, :focus-within) > div:first-of-type {
+html[data-ag-atelier="on"] :is(.agy-sidebar-row, [data-testid="conversation-row-history"], [data-testid="project-header"]) :is(.agy-row-actions, .agy-row-shortcut-badge)::before {
+  display: none !important;
+  content: none !important;
+  background: transparent !important;
+  background-image: none !important;
+}
+
+html[data-ag-atelier="on"] :is(.agy-sidebar-row, [data-testid="conversation-row-history"]):is(:hover, :focus-within) > div:first-of-type {
   -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 82px), transparent calc(100% - 54px));
   mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 82px), transparent calc(100% - 54px));
 }

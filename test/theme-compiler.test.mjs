@@ -1093,8 +1093,8 @@ test('Eco mode default, hidden-document GPU pause, strict video VRAM teardown, f
   assert.equal(css.includes('[data-base-ui-portal] [data-open][data-side]'), true);
   assert.equal(css.includes('.agy-dialog'), true);
   assert.equal(css.includes('[role="alertdialog"]'), true);
-  assert.equal(css.includes('.agy-row-actions{background: transparent !important;background-image: none !important;}'), true);
-  assert.equal(css.includes('.agy-sidebar-row:is(:hover, :focus-within) > div:first-of-type'), true);
+  assert.equal(css.includes(':is(.agy-row-actions, .agy-row-shortcut-badge)::before{display: none !important;content: none !important;'), true);
+  assert.equal(css.includes(':is(.agy-sidebar-row, [data-testid="conversation-row-history"]):is(:hover, :focus-within) > div:first-of-type'), true);
   assert.equal(css.includes('[data-testid="sidecars-view"]'), true);
   assert.equal(css.includes('[data-main-content-body] > div > .bg-background'), true);
   assert.equal(css.includes('[data-testid="customization-card"]'), true);
