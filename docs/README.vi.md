@@ -14,7 +14,7 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  Bộ tùy biến giao diện kính mờ chuẩn <strong>Zero-ASAR</strong> cho <strong>Antigravity</strong> — 16 bộ chủ đề Material 3 Expressive, tải trực tiếp ảnh &amp; video nền tới 512&nbsp;MiB, tự động quét Steam Wallpaper Engine, đồng bộ giao diện Swarm UI tức thì và ứng dụng Desktop Windows Native không viền.
+  Bộ tùy biến giao diện kính mờ chuẩn <strong>Zero-ASAR</strong> cho <strong>Antigravity</strong> — 16 bộ chủ đề Material 3 Expressive, chế độ <strong>Hình nền Desktop (Làm mờ)</strong> kiểu kính Acrylic, tải trực tiếp ảnh &amp; video nền tới 512&nbsp;MiB, tự động quét Steam Wallpaper Engine, đồng bộ giao diện Swarm UI tức thì và ứng dụng Desktop Windows Native không viền.
 </p>
 
 <p align="center">
@@ -43,28 +43,57 @@
 
 <p align="center">
   <a href="media/antigravity-enhanced-promo.mp4">
-    <img src="media/promo-preview.gif" alt="Antigravity Enhanced — Video giới thiệu sản phẩm" width="100%" />
+    <img src="media/promo-preview.gif" alt="Antigravity Enhanced — Video giới thiệu biến đổi giao diện Antigravity Trước → Sau" width="100%" />
   </a>
 </p>
 
 <p align="center">
   <strong>
-    <a href="media/antigravity-enhanced-promo.mp4">Xem video quảng cáo Full HD 1080p 60fps (kèm nhạc nền stereo)</a>
+    <a href="media/antigravity-enhanced-promo.mp4">Xem video quảng cáo 28 giây — 1920×1080 @ 60fps (H.264 + Nhạc nền AAC Stereo)</a>
   </strong>
   &nbsp;·&nbsp;
   <a href="media/README.md">Mở thư mục Media Demo &amp; ảnh độ phân giải gốc</a>
+  <br />
+  <sub>6 hồi trình diễn biến đổi Trước → Sau của không gian Antigravity: giao diện phẳng đơn sắc → sóng ánh sáng lăng kính 4 màu → Midnight Glass + Swarm Side Panel kính mờ → Sakura + Quick Panel M3 trực tiếp → Crimson Customizations mờ dần thanh dính → Ứng dụng Desktop Native 16 Preset &amp; Tải tệp cục bộ 512 MiB.</sub>
 </p>
 
 ### Thư viện ảnh giao diện thực tế
 
+<p align="center">
+  <a href="media/antigravity-workspace-midnight.png">
+    <img src="media/antigravity-workspace-midnight.png" alt="Không gian Antigravity — Midnight Glass + Swarm Side Panel kính mờ" width="100%" />
+  </a>
+  <br />
+  <strong>Không gian Antigravity — Midnight Glass + Swarm Side Panel kính mờ</strong><br />
+  <sub>Ảnh thực tế dựng từ CSS &amp; runtime biên dịch trên nền cực quang khớp chuẩn dưới thanh menu <code>30px</code>: thanh bên và khung hội thoại kính mờ, diff mã <code>+42 -8</code> + nút <code>Review</code>, khung soạn thảo nổi (chữ 4 màu động <code>Extra High</code>, vòng ngữ cảnh trắng, chỉ báo <code>Turbo</code> đỏ) cùng bảng Swarm UI Side Panel viền 4 màu chuyển động.</sub>
+</p>
+
 <table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-workspace-sakura.png">
+        <img src="media/antigravity-workspace-sakura.png" alt="Không gian Antigravity — Kính mờ Sakura + Quick Panel M3 trực tiếp" width="100%" />
+      </a>
+      <br />
+      <strong>Kính mờ Sakura + Bảng điều khiển nhanh Quick Panel M3</strong><br />
+      <sub>Hình nền hoàng hôn hoa anh đào, thanh bên và luồng trò chuyện kính mờ ánh hồng cùng Quick Panel xuyên thấu mở trực tiếp (<code>Sakura ✓</code>, cuộn chọn 16 preset, thanh trượt <code>Glass Blur</code>, Custom CSS, <code>Open Setting ↗</code>).</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-customizations-fade.png">
+        <img src="media/antigravity-customizations-fade.png" alt="Customizations Crimson — Hiệu ứng mờ dần tiến bộ dưới thanh tiêu đề dính" width="100%" />
+      </a>
+      <br />
+      <strong>Crimson Customizations — Hiệu ứng mờ dần dưới thanh dính</strong><br />
+      <sub>Kính mờ đỏ rượu vang trên nền lụa thẫm với các thẻ plugin/Marketplace tan mịn tự nhiên khi cuộn qua thanh tìm kiếm và tab cố định phía trên.</sub>
+    </td>
+  </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="media/studio-presets-dark.png">
         <img src="media/studio-presets-dark.png" alt="Config Studio Chế độ Tối — Thư viện 16 Preset" width="100%" />
       </a>
       <br />
-      <strong>Material 3 Dark Mode — Thư viện 16 Preset</strong><br />
+      <strong>Config Studio Chế độ Tối — Thư viện 16 Preset</strong><br />
       <sub>Ứng dụng Desktop không viền với logo Prismatic <strong>A + Enhanced</strong>, bộ chữ Google Sans, bộ lọc <code>All (16) / Dark (12) / Light (4)</code>, chỉ báo <code>CDP</code> thời gian thực và nút đổi 6 ngôn ngữ.</sub>
     </td>
     <td width="50%" valign="top">
@@ -91,18 +120,18 @@
       </a>
       <br />
       <strong>Tải ảnh &amp; video từ máy (512 MiB) &amp; Cố vấn tài nguyên</strong><br />
-      <sub>Khu vực kéo thả trực quan với công tắc <code>Apply immediately</code>, thống kê VRAM GPU thực tế và chuyển đổi <code>Convert to Eco Video</code> 1 chạm không làm hỏng tệp gốc.</sub>
+      <sub>Khu vực kéo thả trực quan với công tắc <code>Apply immediately</code>, nút 1 chạm <code>Hình nền Desktop (Làm mờ)</code>, thống kê VRAM GPU thực tế và chuyển đổi <code>Convert to Eco Video</code> không làm hỏng tệp gốc.</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
   <a href="media/quick-panel-showcase.png">
-    <img src="media/quick-panel-showcase.png" alt="Không gian Antigravity kính mờ Sakura kèm Quick Panel trong suốt" width="100%" />
+    <img src="media/quick-panel-showcase.png" alt="Cận cảnh Quick Panel M3 Expressive trong ứng dụng" width="100%" />
   </a>
   <br />
-  <strong>Không gian làm việc kính mờ &amp; Bảng điều khiển nhanh Quick Panel</strong><br />
-  <sub>Giao diện Antigravity áp dụng chủ đề <code>Sakura</code> trên nền <code>Sakura Moonrise</code>, thanh bên xuyên thấu liền mạch, khung soạn thảo Prismatic <strong>A</strong> (chỉ báo <code>Turbo</code> &amp; vòng ngữ cảnh trắng) và Quick Panel nổi (<code>Ctrl+Shift+Alt+T</code> hoặc bánh răng trắng <code>⚙</code> góc dưới bên phải) cuộn mượt toàn bộ 16 preset.</sub>
+  <strong>Cận cảnh Bảng điều khiển nhanh Quick Panel M3 Expressive</strong><br />
+  <sub>Quick Panel nổi xuyên thấu (<code>Ctrl+Shift+Alt+T</code> hoặc bánh răng trắng <code>⚙</code> góc dưới bên phải) cuộn mượt toàn bộ 16 preset, chuyển nhanh sang <code>Hình nền Desktop (Làm mờ)</code>, thanh trượt độ mờ kính, bật tắt Custom CSS và nút <code>Open Setting ↗</code>.</sub>
 </p>
 
 ---
@@ -150,7 +179,8 @@ node cli/install-plugin.mjs --agent --json --dry-run
 | Nhóm tính năng | Chi tiết kỹ thuật |
 | --- | --- |
 | **16 Preset Thiết kế** | 12 chủ đề Tối + 4 chủ đề Sáng đạt chuẩn tương phản WCAG AA, bộ lọc nhanh `All / Dark / Light` và đồng bộ màu động Material 3 theo thời gian thực. |
-| **Phủ kính mờ toàn diện** | Áp dụng thống nhất trên vùng chat chính, thanh Projects liền khối, Automations, Customizations, hộp thoại, tooltip và hỗ trợ Custom CSS tải nóng tức thì. |
+| **Phủ kính mờ toàn diện** | Áp dụng thống nhất trên vùng chat chính, thanh Projects liền khối, Automations, Customizations (kèm hiệu ứng mờ dần tiến bộ dưới thanh tiêu đề dính), hộp thoại, tooltip và hỗ trợ Custom CSS tải nóng tức thì. |
+| **Chế độ Hình nền Desktop (Làm mờ)** | Hiệu ứng kính Acrylic xuyên thấu tức thì: chọn **Hình nền Desktop (Làm mờ)** trong Quick Panel hoặc Config Studio để làm mờ mịn và nhìn xuyên thấu trực tiếp hình nền Windows Desktop của bạn, không viền sáng ở mép. |
 | **Khung hình nền chuẩn xác** | Hình nền bắt đầu ngay dưới thanh tiêu đề trên (`--atelier-wp-top`), đồng bộ vùng cắt Browser Side Panel và cách ly GPU cho terminal `xterm` mượt tuyệt đối. |
 | **Tải ảnh &amp; video từ máy** | Kéo thả hoặc chọn nhiều tệp cùng lúc với **12 định dạng** tối đa **512 MiB**, truyền tải theo luồng không ngốn RAM, thanh tiến trình XHR, tự trích xuất ảnh đại diện video và công tắc áp dụng ngay. |
 | **Tự động quét Wallpaper Engine** | Không cần nhập đường dẫn thủ công: tự đọc Windows Registry, quét đa ổ đĩa `C:`–`Z:`, phân tích `libraryfolders.vdf`, bản cài độc lập, tiến trình đang chạy và tệp `config.json`. |
@@ -187,6 +217,13 @@ Toàn bộ 16 bảng màu trong [`src/themes/presets.mjs`](../src/themes/presets
 ---
 
 ## Tải Media từ máy & Wallpaper Engine
+
+### Chế độ Hình nền Desktop (Làm mờ) — Kiểu Acrylic
+
+Muốn có hiệu ứng kính mờ Acrylic nhìn xuyên thấu ra màn hình nền Windows ngay lập tức mà không cần tải tệp hay cài Wallpaper Engine? Chỉ cần chọn **`Hình nền Desktop (Làm mờ)`** trong **Quick Panel** hoặc bật ngay tại **Config Studio**:
+
+- **Xuyên thấu hình nền Windows trực tiếp:** Tự động nhận diện hình nền Desktop Windows hiện tại (hỗ trợ dự phòng ảnh xem trước từ Wallpaper Engine), truyền tải mượt qua `/api/desktop-wallpaper` và CDP blob, kèm làm mờ vượt khung (overscan) triệt tiêu hoàn toàn viền trắng ở các cạnh.
+- **Tương thích trọn vẹn hiệu ứng kính:** Tôn trọng đầy đủ thanh trượt độ mờ kính, độ trong suốt bề mặt, lớp phủ tối, khung nền `--atelier-wp-top` dưới thanh menu và vùng cắt Browser Side Panel.
 
 ### Thông số tải ảnh & video cục bộ
 
@@ -265,15 +302,18 @@ Antigravity-Enhanced/
 │   ├── README.es.md                 # Tài liệu Tiếng Tây Ban Nha
 │   ├── README.fr.md                 # Tài liệu Tiếng Pháp
 │   ├── README.hi.md                 # Tài liệu Tiếng Hindi
-│   └── media/                       # Thư mục ảnh & video Demo sản phẩm
-│       ├── README.md                # Danh mục tài nguyên Media Demo
-│       ├── antigravity-enhanced-promo.mp4   # Video quảng cáo 1080p 60fps kèm âm thanh stereo
-│       ├── promo-preview.gif                # Ảnh động xem trước tự phát
-│       ├── studio-presets-dark.png          # Thư viện 16 Preset chế độ Tối
-│       ├── studio-sakura-crimson.png        # Giao diện đồng bộ màu động Sakura/Crimson
-│       ├── studio-light-mode.png            # Chế độ Sáng Material 3 & Windows 11 DWM
-│       ├── studio-wallpaper-upload.png      # Khu vực tải ảnh/video 512 MiB & Cố vấn tài nguyên
-│       └── quick-panel-showcase.png         # Không gian Antigravity & Quick Panel xuyên thấu
+│   └── media/                       # Thư mục ảnh & video Demo sản phẩm (8 PNG + MP4 + GIF + README)
+│       ├── README.md                # Danh mục tài nguyên Media Demo & thông số kỹ thuật
+│       ├── antigravity-enhanced-promo.mp4     # Video quảng cáo 28s 1920×1080 @ 60fps H.264 + AAC stereo
+│       ├── promo-preview.gif                  # Ảnh động 10.5s xem trước biến đổi Trước → Sau
+│       ├── antigravity-workspace-midnight.png # Không gian Antigravity Midnight Glass + Swarm Side Panel
+│       ├── antigravity-workspace-sakura.png   # Không gian Antigravity Sakura + Quick Panel M3 trực tiếp
+│       ├── antigravity-customizations-fade.png # Crimson Customizations hiệu ứng mờ dần thanh dính
+│       ├── studio-presets-dark.png            # Config Studio thư viện 16 Preset chế độ Tối
+│       ├── studio-sakura-crimson.png          # Config Studio đồng bộ màu động Sakura/Crimson
+│       ├── studio-light-mode.png              # Config Studio chế độ Sáng Material 3 & DWM
+│       ├── studio-wallpaper-upload.png        # Khu vực tải ảnh/video 512 MiB & Cố vấn tài nguyên
+│       └── quick-panel-showcase.png           # Cận cảnh Quick Panel M3 xuyên thấu trong ứng dụng
 ├── sidecars/daemon/                 # Dịch vụ nền HTTP/SSE & giám sát CDP thụ động
 ├── skills/atelier/SKILL.md          # Định nghĩa kỹ năng tích hợp cho AI Agent
 ├── src/

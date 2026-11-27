@@ -812,11 +812,46 @@ export function renderWallpaperTab(container, state, ctx) {
           })
         );
 
+  const desktopWpInfo = state.payload?.desktopWallpaper || null;
+  const isDesktopWpActive = Boolean(
+    cfg.wallpaper.enabled && (!cfg.wallpaper.activeId || cfg.wallpaper.activeId === '__desktop__')
+  );
+  const desktopWpAvailable = desktopWpInfo ? Boolean(desktopWpInfo.available) : true;
+  const desktopWpIcon = makeWpSvgIcon('btn-icon', [
+    { tag: 'rect', x: '3', y: '4', width: '18', height: '13', rx: '2.2' },
+    { d: 'M8.5 20h7' },
+    { d: 'M12 17v3' },
+  ]);
+  const desktopWpBtn = el(
+    'button',
+    {
+      type: 'button',
+      id: 'btn-use-desktop-wallpaper',
+      className: `btn sm ${isDesktopWpActive ? 'primary' : 'tonal'}`,
+      'aria-pressed': isDesktopWpActive ? 'true' : 'false',
+      disabled: !desktopWpAvailable ? 'true' : null,
+      title: desktopWpAvailable ? tr.wp.desktopWpDesc : tr.wp.desktopWpUnavailable,
+      onClick: async () => {
+        if (!desktopWpAvailable) return;
+        await patchConfig({ wallpaper: { enabled: true, activeId: '' } }, tr.toast.wpDesktopApplied);
+        refreshAdvisor();
+        refreshPerf();
+      },
+    },
+    [
+      desktopWpIcon,
+      el('span', { textContent: isDesktopWpActive ? tr.wp.desktopWpActive : tr.wp.desktopWpBtn }),
+    ]
+  );
+
   container.appendChild(
     el('section', { className: 'panel', id: 'vault-panel' }, [
       el('div', { className: 'panel-head' }, [
         el('h2', { className: 'panel-title', textContent: tr.wp.vaultTitle }),
-        el('span', { className: 'numeric-readout', textContent: formatTemplate(tr.wp.itemCount, { n: vault.length }) }),
+        el('div', { className: 'inline-group' }, [
+          desktopWpBtn,
+          el('span', { className: 'numeric-readout', textContent: formatTemplate(tr.wp.itemCount, { n: vault.length }) }),
+        ]),
       ]),
       uploadDropzone,
       vaultListEl,

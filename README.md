@@ -14,7 +14,7 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  <strong>Zero-ASAR</strong> frosted-glass visual engine, 16 Material 3 Expressive presets, 512&nbsp;MiB local image &amp; video wallpaper streaming, automatic Steam Wallpaper Engine discovery, instant Swarm UI theming, and a frameless Windows Native Desktop App for <strong>Antigravity</strong>.
+  <strong>Zero-ASAR</strong> frosted-glass visual engine, 16 Material 3 Expressive presets, blurred Windows <strong>Desktop Wallpaper (Acrylic)</strong> mode, 512&nbsp;MiB local image &amp; video wallpaper streaming, automatic Steam Wallpaper Engine discovery, instant Swarm UI theming, and a frameless Windows Native Desktop App for <strong>Antigravity</strong>.
 </p>
 
 <p align="center">
@@ -43,28 +43,57 @@
 
 <p align="center">
   <a href="docs/media/antigravity-enhanced-promo.mp4">
-    <img src="docs/media/promo-preview.gif" alt="Antigravity Enhanced — Interactive Promo Showcase" width="100%" />
+    <img src="docs/media/promo-preview.gif" alt="Antigravity Enhanced — 6-Act Before → After Antigravity Workspace Promo Preview" width="100%" />
   </a>
 </p>
 
 <p align="center">
   <strong>
-    <a href="docs/media/antigravity-enhanced-promo.mp4">Watch Full 1080p 60fps Promo Video (with stereo keynote soundtrack)</a>
+    <a href="docs/media/antigravity-enhanced-promo.mp4">Watch Full 28s Promo Video — 1920×1080 @ 60fps (H.264 + Stereo AAC Soundtrack)</a>
   </strong>
   &nbsp;·&nbsp;
   <a href="docs/media/README.md">Browse Demo Media Directory &amp; Full-Resolution Assets</a>
+  <br />
+  <sub>6-act Before → After Antigravity workspace transformation: plain monochrome IDE → 4-color prismatic light wave → Midnight Glass + Frosted Swarm Side Panel → Sakura + Live M3 Quick Panel → Crimson Customizations progressive sticky fade → Native Desktop App 16 Presets &amp; 512 MiB Local Upload.</sub>
 </p>
 
 ### Visual Gallery
 
+<p align="center">
+  <a href="docs/media/antigravity-workspace-midnight.png">
+    <img src="docs/media/antigravity-workspace-midnight.png" alt="Antigravity Workspace — Midnight Glass + Frosted Swarm Side Panel" width="100%" />
+  </a>
+  <br />
+  <strong>Antigravity Workspace — Midnight Glass + Frosted Swarm Side Panel</strong><br />
+  <sub>Real compiled stylesheet &amp; runtime over an aurora backdrop framed cleanly below the <code>30px</code> top menu bar: frosted sidebar &amp; chat bubbles, <code>+42 -8</code> code diff + <code>Review</code> pill, floating composer bar (animated 4-color <code>Extra High</code>, white Context Ring, red <code>Turbo</code>), and the frosted Swarm UI Side Panel with orbiting 4-color borders.</sub>
+</p>
+
 <table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/media/antigravity-workspace-sakura.png">
+        <img src="docs/media/antigravity-workspace-sakura.png" alt="Antigravity Workspace — Sakura Glass + Live M3 Quick Panel" width="100%" />
+      </a>
+      <br />
+      <strong>Sakura Frosted Glass + Live M3 Expressive Quick Panel</strong><br />
+      <sub>Cherry-blossom twilight wallpaper, rose-tinted frosted sidebar &amp; conversation stream, and the live translucent Quick Panel popped open (<code>Sakura ✓</code>, scrollable 16 presets, <code>Glass Blur</code> slider, Custom CSS, <code>Open Setting ↗</code>).</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/media/antigravity-customizations-fade.png">
+        <img src="docs/media/antigravity-customizations-fade.png" alt="Antigravity Customizations — Crimson Progressive Sticky Header Fade" width="100%" />
+      </a>
+      <br />
+      <strong>Crimson Customizations — Progressive Sticky Header Fade</strong><br />
+      <sub>Obsidian-burgundy frosted glass over crimson silk waves with scrolled Customizations / Marketplace cards dissolving smoothly beneath the frosted sticky search &amp; tab header.</sub>
+    </td>
+  </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="docs/media/studio-presets-dark.png">
         <img src="docs/media/studio-presets-dark.png" alt="Config Studio Dark Mode — 16 Designer Presets Gallery" width="100%" />
       </a>
       <br />
-      <strong>Material 3 Dark Mode — 16 Presets Gallery</strong><br />
+      <strong>Config Studio Dark Mode — 16 Presets Gallery</strong><br />
       <sub>Frameless Prismatic <strong>A + Enhanced</strong> desktop shell, Google Sans typography, filterable <code>All (16) / Dark (12) / Light (4)</code> gallery, live <code>CDP</code> target pill, and 6-language switcher.</sub>
     </td>
     <td width="50%" valign="top">
@@ -91,18 +120,18 @@
       </a>
       <br />
       <strong>Local Media Upload (512 MiB) &amp; Hardware Risk Advisor</strong><br />
-      <sub>Drag-and-drop image/video dropzone with <code>Apply immediately</code> toggle, live GPU VRAM telemetry, and non-destructive 1-click <code>Convert to Eco Video</code>.</sub>
+      <sub>Drag-and-drop image/video dropzone with <code>Apply immediately</code> toggle, 1-click <code>Desktop Wallpaper (Blurred)</code> mode, live GPU VRAM telemetry, and non-destructive <code>Convert to Eco Video</code>.</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
   <a href="docs/media/quick-panel-showcase.png">
-    <img src="docs/media/quick-panel-showcase.png" alt="Antigravity Workspace with Sakura Frosted Glass & Translucent Quick Panel" width="100%" />
+    <img src="docs/media/quick-panel-showcase.png" alt="In-App Material 3 Expressive Quick Panel Close-Up" width="100%" />
   </a>
   <br />
-  <strong>In-App Frosted Glass Workspace &amp; M3 Expressive Quick Panel</strong><br />
-  <sub>Live Antigravity session styled with <code>Sakura</code> frosted glass, seamless translucent sidebar, Prismatic <strong>A</strong> composer bar (<code>Turbo</code> &amp; white Context Ring), and the floating Quick Panel (<code>Ctrl+Shift+Alt+T</code> or bottom-right white <code>⚙</code> gear) with all 16 scrollable presets.</sub>
+  <strong>In-App M3 Expressive Quick Panel Close-Up</strong><br />
+  <sub>Floating translucent Quick Panel (<code>Ctrl+Shift+Alt+T</code> or bottom-right white <code>⚙</code> gear) with scrollable 16-preset selector, <code>Desktop Wallpaper (Blurred)</code> switcher, live Glass Blur slider, Custom CSS toggle, and 1-click <code>Open Setting ↗</code>.</sub>
 </p>
 
 ---
@@ -150,7 +179,8 @@ node cli/install-plugin.mjs --agent --json --dry-run
 | Capability | Highlights |
 | --- | --- |
 | **16 Designer Presets** | 12 Dark + 4 Light WCAG AA verified palettes with M3 Expressive `All / Dark / Light` filter chips and live Dynamic Color accent sync across Studio and Antigravity. |
-| **Complete Frosted-Glass Engine** | Seamless frosted coverage across the main workspace, unified Projects sidebar, Automations, Customizations, dialogs, hover tooltips, and hot-reloaded Custom CSS. |
+| **Complete Frosted-Glass Engine** | Seamless frosted coverage across the main workspace, unified Projects sidebar, Automations, Customizations (with progressive sticky header scroll fade), dialogs, hover tooltips, and hot-reloaded Custom CSS. |
+| **Desktop Wallpaper (Blurred) Mode** | Acrylic-style live desktop translucency: select **Desktop Wallpaper (Blurred)** in the Quick Panel or Config Studio to softly blur and see through to your live Windows Desktop wallpaper with zero edge halo bleed. |
 | **Clean Top-Bar Wallpaper Framing** | Backdrop begins cleanly right below the top menu bar (`--atelier-wp-top`) with synchronized Browser Side Panel cutout offsets and GPU-isolated, lag-free `xterm` terminals. |
 | **Local Image &amp; Video Upload** | Drag-and-drop &amp; multi-file picker supporting **12 formats** up to **512 MiB** with backpressure streaming, determinate XHR progress, auto video thumbnails, and `Apply immediately`. |
 | **Auto Wallpaper Engine Discovery** | Zero-config scanning across Windows Registry, mounted drives `C:`–`Z:`, `libraryfolders.vdf`, standalone installs, live `wallpaper64`/`wallpaper32` processes, and `config.json`. |
@@ -187,6 +217,13 @@ All 16 built-in themes in [`src/themes/presets.mjs`](src/themes/presets.mjs) are
 ---
 
 ## Local Media Upload & Wallpaper Engine
+
+### Desktop Wallpaper (Blurred) — Acrylic Mode
+
+Want an instant Windows Acrylic see-through look with zero files to import? Select **`Desktop Wallpaper (Blurred)`** in the in-app **Quick Panel** or click **Use Desktop Wallpaper (Blurred)** in **Config Studio**:
+
+- **Live Windows Desktop See-Through:** Automatically resolves your active Windows Desktop wallpaper (with Wallpaper Engine fallback), streams it cleanly via `/api/desktop-wallpaper` &amp; CDP blobs, and applies an overscanned frosted Acrylic blur so edges stay halo-free.
+- **Full Glass Controls:** Seamlessly honors your Glass Blur, surface opacity, backdrop dim, `--atelier-wp-top` top-bar framing, and Browser Side Panel cutouts.
 
 ### Local Image & Video Upload Specifications
 
@@ -265,15 +302,18 @@ Antigravity-Enhanced/
 │   ├── README.es.md                 # Español documentation
 │   ├── README.fr.md                 # Français documentation
 │   ├── README.hi.md                 # हिन्दी documentation
-│   └── media/                       # Product showcase demo assets
+│   └── media/                       # Product showcase demo assets (8 PNGs + MP4 + GIF + README)
 │       ├── README.md                # Showcase media index & technical specs
-│       ├── antigravity-enhanced-promo.mp4   # 1080p 60fps promo video with stereo audio
-│       ├── promo-preview.gif                # Auto-playing animated hero preview
-│       ├── studio-presets-dark.png          # Dark mode 16-preset M3 gallery
-│       ├── studio-sakura-crimson.png        # Sakura/Crimson Dynamic Color view
-│       ├── studio-light-mode.png            # Material 3 Light mode & DWM sync
-│       ├── studio-wallpaper-upload.png      # Local upload dropzone & Risk Advisor
-│       └── quick-panel-showcase.png         # Live workspace & translucent Quick Panel
+│       ├── antigravity-enhanced-promo.mp4     # 28s 1920×1080 @ 60fps H.264 + stereo AAC promo video
+│       ├── promo-preview.gif                  # 10.5s animated Before → After highlight preview
+│       ├── antigravity-workspace-midnight.png # Antigravity Midnight Glass + Frosted Swarm Side Panel
+│       ├── antigravity-workspace-sakura.png   # Antigravity Sakura Glass + Live M3 Quick Panel
+│       ├── antigravity-customizations-fade.png # Crimson Customizations progressive sticky header fade
+│       ├── studio-presets-dark.png            # Config Studio Dark mode 16-preset M3 gallery
+│       ├── studio-sakura-crimson.png          # Config Studio Sakura/Crimson Dynamic Color view
+│       ├── studio-light-mode.png              # Config Studio Material 3 Light mode & DWM sync
+│       ├── studio-wallpaper-upload.png        # Local 512 MiB upload dropzone & Risk Advisor
+│       └── quick-panel-showcase.png           # In-app translucent M3 Quick Panel close-up
 ├── sidecars/daemon/                 # Background Studio HTTP/SSE & passive CDP watcher
 ├── skills/atelier/SKILL.md          # Built-in Antigravity Agent skill metadata
 ├── src/

@@ -4,6 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getMimeType } from '../wallpaper/vault.mjs';
 import { isPathInside } from '../wallpaper/discovery.mjs';
+import {
+  DESKTOP_WALLPAPER_ID,
+  detectImageMimeFromBytes,
+  isDesktopWallpaperActiveId,
+  resolveDesktopWallpaper,
+} from '../wallpaper/desktop-wallpaper.mjs';
 import { CdpSession, discoverCdpPort, isEligibleSwarmTarget, listAllEligibleTargets } from './transport.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -68,6 +74,10 @@ export class AtelierInjector {
       this.runtimeBytes = bundle.bytes;
     }
     this.wallpapersDir = options.wallpapersDir ? path.resolve(options.wallpapersDir) : null;
+    this.desktopWallpaperResolver =
+      typeof options.desktopWallpaperResolver === 'function'
+        ? options.desktopWallpaperResolver
+        : resolveDesktopWallpaper;
     this.persistSwarmGuards = Boolean(options.persistSwarmGuards);
     this.scriptIdsByTarget = new Map(); // targetId -> scriptIdentifier
     this.scriptDigestByTarget = new Map(); // targetId -> digest of installed addScriptToEvaluateOnNewDocument
@@ -636,7 +646,7 @@ export class AtelierInjector {
     return true;
   }
 
-  async pushSingleBlob(session, mediaKey, filePath) {
+  async pushSingleBlob(session, mediaKey, filePath, mimeTypeOverride = '') {
     if (!fs.existsSync(filePath)) return 'skipped';
     const stat = fs.statSync(filePath);
     if (!stat.isFile() || stat.size === 0 || stat.size > MAX_CDP_BLOB_BYTES) return 'skipped';
@@ -648,7 +658,7 @@ export class AtelierInjector {
     if (hasRes?.result?.value === true) return 'cached';
 
     const buf = fs.readFileSync(filePath);
-    const mimeType = getMimeType(filePath);
+    const mimeType = mimeTypeOverride || detectImageMimeFromBytes(buf) || getMimeType(filePath);
 
     await session.send('Runtime.evaluate', {
       expression: `window.__AG_ATELIER__?.beginMediaBlob?.(${JSON.stringify(mediaKey)}, ${JSON.stringify(mimeType)})`,
@@ -671,12 +681,30 @@ export class AtelierInjector {
     return 'pushed';
   }
 
-  async syncMediaBlobsForSession(session, payload, wallpapersDir) {
-    const rootDir = wallpapersDir ? path.resolve(wallpapersDir) : this.wallpapersDir;
-    if (!rootDir || !payload?.config?.wallpaper?.enabled) return false;
+  async syncMediaBlobsForSession(session, payload, wallpapersDir, options = {}) {
+    if (!payload?.config?.wallpaper?.enabled) return false;
 
     const activeId = payload.config.wallpaper.activeId;
-    if (!activeId || !Array.isArray(payload.vault)) return false;
+    if (isDesktopWallpaperActiveId(activeId)) {
+      if (payload.desktopWallpaper && payload.desktopWallpaper.available === false) {
+        return false;
+      }
+      const desktopWp =
+        options.desktopWallpaper && options.desktopWallpaper.filePath
+          ? options.desktopWallpaper
+          : typeof this.desktopWallpaperResolver === 'function'
+            ? this.desktopWallpaperResolver()
+            : resolveDesktopWallpaper();
+      if (!desktopWp || !desktopWp.available || !desktopWp.filePath) return false;
+      const versionKey = String(payload.desktopWallpaper?.versionKey || desktopWp.versionKey || '');
+      if (!versionKey) return false;
+      const mediaKey = `${DESKTOP_WALLPAPER_ID}:${versionKey}`;
+      const mimeType = payload.desktopWallpaper?.mimeType || desktopWp.mimeType || '';
+      return (await this.pushSingleBlob(session, mediaKey, desktopWp.filePath, mimeType)) === 'pushed';
+    }
+
+    const rootDir = wallpapersDir ? path.resolve(wallpapersDir) : this.wallpapersDir;
+    if (!rootDir || !Array.isArray(payload.vault)) return false;
     const wp = payload.vault.find((i) => i.id === activeId);
     if (!wp || wp.kind === 'web' || !wp.mediaRel) return false;
 
@@ -721,7 +749,7 @@ export class AtelierInjector {
       returnByValue: true,
     });
 
-    await this.syncMediaBlobsForSession(session, payload, options.wallpapersDir).catch(() => false);
+    await this.syncMediaBlobsForSession(session, payload, options.wallpapersDir, options).catch(() => false);
 
     await session.send('Runtime.evaluate', {
       expression: `window.__AG_ATELIER_DIGEST__ = ${JSON.stringify(serialized.digest)}; try { window.__AG_ATELIER__?.applyUpdate(${serialized.safeJson}); } catch (_) {}`,
@@ -816,7 +844,7 @@ export class AtelierInjector {
             }
           }
 
-          await this.syncMediaBlobsForSession(session, payload, options.wallpapersDir).catch(() => false);
+          await this.syncMediaBlobsForSession(session, payload, options.wallpapersDir, options).catch(() => false);
           await session.send('Runtime.evaluate', {
             expression: `window.__AG_ATELIER_DIGEST__ = ${JSON.stringify(serialized.digest)}; window.__AG_ATELIER__.applyUpdate(${serialized.safeJson});`,
             returnByValue: true,

@@ -171,6 +171,10 @@ export const DICT = {
       uploadProgressFile: 'Tệp {index}/{total}: {name}',
       uploadUnsupported: 'Định dạng không hỗ trợ: {name}',
       uploadTooLarge: 'Tệp vượt quá giới hạn 512 MB: {name}',
+      desktopWpBtn: 'Dùng hình nền Desktop (Làm mờ)',
+      desktopWpActive: 'Đang dùng hình nền Desktop',
+      desktopWpDesc: 'Làm mờ và hiển thị trực tiếp hình nền Windows Desktop của bạn phía sau Antigravity',
+      desktopWpUnavailable: 'Không tìm thấy hình nền Windows Desktop',
     },
     css: {
       title: 'Trình soạn thảo Custom CSS',
@@ -253,6 +257,7 @@ export const DICT = {
       wpUploadedApplied: 'Đã tải lên và áp dụng: {name}',
       wpUploadedMulti: 'Đã tải lên {n} hình nền vào kho',
       wpUploadError: 'Lỗi tải lên ({name}): {error}',
+      wpDesktopApplied: 'Đã bật hình nền Desktop (Làm mờ)',
     },
   },
   en: {
@@ -418,6 +423,10 @@ export const DICT = {
       uploadProgressFile: 'File {index}/{total}: {name}',
       uploadUnsupported: 'Unsupported file format: {name}',
       uploadTooLarge: 'File exceeds 512 MB limit: {name}',
+      desktopWpBtn: 'Use Desktop Wallpaper (Blurred)',
+      desktopWpActive: 'Desktop Wallpaper Active',
+      desktopWpDesc: 'Blur and show your current Windows Desktop wallpaper behind Antigravity',
+      desktopWpUnavailable: 'Windows Desktop wallpaper not found',
     },
     css: {
       title: 'Custom CSS Editor',
@@ -500,6 +509,7 @@ export const DICT = {
       wpUploadedApplied: 'Uploaded & applied: {name}',
       wpUploadedMulti: 'Uploaded {n} wallpapers to Vault',
       wpUploadError: 'Upload error ({name}): {error}',
+      wpDesktopApplied: 'Desktop wallpaper (blurred) enabled',
     },
   },
   zh: {
@@ -665,6 +675,10 @@ export const DICT = {
       uploadProgressFile: '文件 {index}/{total}：{name}',
       uploadUnsupported: '不支持的文件格式：{name}',
       uploadTooLarge: '文件超过 512 MB 限制：{name}',
+      desktopWpBtn: '使用桌面壁纸（毛玻璃模糊）',
+      desktopWpActive: '已启用桌面壁纸',
+      desktopWpDesc: '在 Antigravity 后方以毛玻璃模糊方式显示当前 Windows 桌面壁纸',
+      desktopWpUnavailable: '未检测到 Windows 桌面壁纸',
     },
     css: {
       title: '自定义 CSS 编辑器',
@@ -747,6 +761,7 @@ export const DICT = {
       wpUploadedApplied: '已上传并应用：{name}',
       wpUploadedMulti: '已上传 {n} 个壁纸至壁纸库',
       wpUploadError: '上传失败 ({name})：{error}',
+      wpDesktopApplied: '已启用毛玻璃桌面壁纸',
     },
   },
   es: {
@@ -912,6 +927,10 @@ export const DICT = {
       uploadProgressFile: 'Archivo {index}/{total}: {name}',
       uploadUnsupported: 'Formato no compatible: {name}',
       uploadTooLarge: 'El archivo supera el límite de 512 MB: {name}',
+      desktopWpBtn: 'Usar fondo de escritorio (Desenfocado)',
+      desktopWpActive: 'Fondo de escritorio activo',
+      desktopWpDesc: 'Desenfoca y muestra tu fondo de escritorio actual de Windows detrás de Antigravity',
+      desktopWpUnavailable: 'No se encontró el fondo de escritorio de Windows',
     },
     css: {
       title: 'Editor de CSS personalizado',
@@ -994,6 +1013,7 @@ export const DICT = {
       wpUploadedApplied: 'Subido y aplicado: {name}',
       wpUploadedMulti: 'Se subieron {n} fondos a la galería',
       wpUploadError: 'Error al subir ({name}): {error}',
+      wpDesktopApplied: 'Fondo de escritorio desenfocado activado',
     },
   },
   fr: {
@@ -1159,6 +1179,10 @@ export const DICT = {
       uploadProgressFile: 'Fichier {index}/{total} : {name}',
       uploadUnsupported: 'Format non pris en charge : {name}',
       uploadTooLarge: 'Le fichier dépasse la limite de 512 Mo : {name}',
+      desktopWpBtn: 'Utiliser le fond du Bureau (Flouté)',
+      desktopWpActive: 'Fond du Bureau actif',
+      desktopWpDesc: 'Floute et affiche votre fond d’écran Windows actuel derrière Antigravity',
+      desktopWpUnavailable: 'Fond d’écran du Bureau Windows introuvable',
     },
     css: {
       title: 'Éditeur CSS personnalisé',
@@ -1241,6 +1265,7 @@ export const DICT = {
       wpUploadedApplied: 'Importé et appliqué : {name}',
       wpUploadedMulti: '{n} fonds importés dans la bibliothèque',
       wpUploadError: 'Erreur d’import ({name}) : {error}',
+      wpDesktopApplied: 'Fond d’écran du Bureau flouté activé',
     },
   },
   hi: {
@@ -1406,6 +1431,10 @@ export const DICT = {
       uploadProgressFile: 'फ़ाइल {index}/{total}: {name}',
       uploadUnsupported: 'असमर्थित फ़ाइल फ़ॉर्मेट: {name}',
       uploadTooLarge: 'फ़ाइल 512 MB सीमा से अधिक है: {name}',
+      desktopWpBtn: 'डेस्कटॉप वॉलपेपर उपयोग करें (ब्लर)',
+      desktopWpActive: 'डेस्कटॉप वॉलपेपर सक्रिय',
+      desktopWpDesc: 'Antigravity के पीछे अपना वर्तमान Windows डेस्कटॉप वॉलपेपर ब्लर करके दिखाएँ',
+      desktopWpUnavailable: 'Windows डेस्कटॉप वॉलपेपर नहीं मिला',
     },
     css: {
       title: 'कस्टम CSS संपादक',
@@ -1488,6 +1517,7 @@ export const DICT = {
       wpUploadedApplied: 'अपलोड और लागू हुआ: {name}',
       wpUploadedMulti: '{n} वॉलपेपर वॉल्ट में अपलोड हुए',
       wpUploadError: 'अपलोड त्रुटि ({name}): {error}',
+      wpDesktopApplied: 'ब्लर डेस्कटॉप वॉलपेपर चालू हो गया',
     },
   },
 };

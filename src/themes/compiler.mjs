@@ -171,6 +171,15 @@ ${wpMediaFrame}
   object-fit: contain !important;
 }
 
+html[data-ag-atelier="on"] #ag-atelier-wallpaper-root[data-ag-desktop-backdrop="1"] .ag-atelier-wp-media,
+#ag-atelier-wallpaper-root[data-ag-desktop-backdrop="1"] .ag-atelier-wp-media {
+  inset: -32px;
+  width: calc(100% + 64px);
+  height: calc(100% + 64px);
+  filter: blur(max(18px, var(--atelier-wp-blur, 0px))) saturate(1.18);
+  object-fit: cover !important;
+}
+
 #ag-atelier-wallpaper-root .ag-atelier-wp-scrim {
   position: absolute;
   inset: 0;

@@ -14,7 +14,7 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  Motor visual de vidrio esmerilado <strong>Zero-ASAR</strong> para <strong>Antigravity</strong>: 16 temas Material 3 Expressive, carga local en streaming de imágenes y videos de hasta 512&nbsp;MiB, detección automática de Steam Wallpaper Engine, estilizado instantáneo de Swarm UI y aplicación nativa de escritorio sin marcos para Windows.
+  Motor visual de vidrio esmerilado <strong>Zero-ASAR</strong> para <strong>Antigravity</strong>: 16 temas Material 3 Expressive, modo Acrylic <strong>Fondo de escritorio (Desenfocado)</strong> de Windows, carga local en streaming de imágenes y videos de hasta 512&nbsp;MiB, detección automática de Steam Wallpaper Engine, estilizado instantáneo de Swarm UI y aplicación nativa de escritorio sin marcos para Windows.
 </p>
 
 <p align="center">
@@ -43,28 +43,57 @@
 
 <p align="center">
   <a href="media/antigravity-enhanced-promo.mp4">
-    <img src="media/promo-preview.gif" alt="Antigravity Enhanced — Vista previa promocional animada" width="100%" />
+    <img src="media/promo-preview.gif" alt="Antigravity Enhanced — Vista previa promocional de transformación Antes → Después del espacio de trabajo Antigravity" width="100%" />
   </a>
 </p>
 
 <p align="center">
   <strong>
-    <a href="media/antigravity-enhanced-promo.mp4">Ver video promocional completo 1080p 60fps (con banda sonora estéreo)</a>
+    <a href="media/antigravity-enhanced-promo.mp4">Ver video promocional completo de 28s — 1920×1080 @ 60fps (H.264 + Banda sonora AAC Estéreo)</a>
   </strong>
   &nbsp;·&nbsp;
   <a href="media/README.md">Explorar el directorio de medios demo y capturas en alta resolución</a>
+  <br />
+  <sub>Transformación Antes → Después en 6 actos del espacio de trabajo Antigravity: interfaz monocroma plana → onda prismática de 4 colores → Midnight Glass + Swarm Side Panel esmerilado → Sakura + Quick Panel M3 en vivo → Crimson Customizations con desvanecimiento progresivo → App nativa de escritorio con 16 temas y carga local de 512 MiB.</sub>
 </p>
 
 ### Galería visual
 
+<p align="center">
+  <a href="media/antigravity-workspace-midnight.png">
+    <img src="media/antigravity-workspace-midnight.png" alt="Espacio de trabajo Antigravity — Midnight Glass + Swarm Side Panel esmerilado" width="100%" />
+  </a>
+  <br />
+  <strong>Espacio de trabajo Antigravity — Midnight Glass + Swarm Side Panel esmerilado</strong><br />
+  <sub>Renderizado real con hojas de estilo y runtime compilados sobre fondo aurora encuadrado bajo la barra superior de <code>30px</code>: barra lateral y burbujas esmeriladas, diff <code>+42 -8</code> + botón <code>Review</code>, compositor flotante (<code>Extra High</code> animado en 4 colores, anillo de contexto blanco, indicador <code>Turbo</code> rojo) y Swarm UI Side Panel con bordes orbitales de 4 colores.</sub>
+</p>
+
 <table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-workspace-sakura.png">
+        <img src="media/antigravity-workspace-sakura.png" alt="Espacio de trabajo Antigravity — Sakura Glass + Quick Panel M3 en vivo" width="100%" />
+      </a>
+      <br />
+      <strong>Vidrio esmerilado Sakura + Quick Panel M3 en vivo</strong><br />
+      <sub>Fondo crepuscular de cerezos en flor, barra lateral y conversación con vidrio rosado y Quick Panel translúcido abierto en vivo (<code>Sakura ✓</code>, 16 temas desplazables, deslizador <code>Glass Blur</code>, Custom CSS y <code>Open Setting ↗</code>).</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-customizations-fade.png">
+        <img src="media/antigravity-customizations-fade.png" alt="Crimson Customizations — Desvanecimiento progresivo bajo cabecera fija" width="100%" />
+      </a>
+      <br />
+      <strong>Crimson Customizations — Desvanecimiento progresivo de cabecera fija</strong><br />
+      <sub>Vidrio esmerilado borgoña obsidiana sobre ondas carmesí donde las tarjetas de plugins/Marketplace se disuelven suavemente al deslizarse bajo la cabecera fija de búsqueda y pestañas.</sub>
+    </td>
+  </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="media/studio-presets-dark.png">
         <img src="media/studio-presets-dark.png" alt="Config Studio Modo Oscuro — Galería de 16 temas" width="100%" />
       </a>
       <br />
-      <strong>Material 3 Modo Oscuro — Galería de 16 Temas</strong><br />
+      <strong>Config Studio Modo Oscuro — Galería de 16 Temas</strong><br />
       <sub>Aplicación de escritorio sin marcos con emblema prismático <strong>A + Enhanced</strong>, tipografía Google Sans, filtros <code>All (16) / Dark (12) / Light (4)</code>, indicador <code>CDP</code> en vivo y selector de 6 idiomas.</sub>
     </td>
     <td width="50%" valign="top">
@@ -91,18 +120,18 @@
       </a>
       <br />
       <strong>Carga local (512 MiB) y Asesor de recursos de hardware</strong><br />
-      <sub>Zona de arrastrar y soltar con interruptor <code>Apply immediately</code>, telemetría VRAM de GPU en vivo y conversión no destructiva en 1 clic a <code>Convert to Eco Video</code>.</sub>
+      <sub>Zona de arrastrar y soltar con interruptor <code>Apply immediately</code>, botón de 1 clic <code>Fondo de escritorio (Desenfocado)</code>, telemetría VRAM de GPU en vivo y conversión no destructiva a <code>Convert to Eco Video</code>.</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
   <a href="media/quick-panel-showcase.png">
-    <img src="media/quick-panel-showcase.png" alt="Espacio de trabajo Antigravity con Sakura y Quick Panel translúcido" width="100%" />
+    <img src="media/quick-panel-showcase.png" alt="Detalle del Quick Panel M3 Expressive integrado" width="100%" />
   </a>
   <br />
-  <strong>Espacio de trabajo translúcido y Quick Panel M3 Expressive</strong><br />
-  <sub>Sesión real de Antigravity con vidrio esmerilado <code>Sakura</code>, barra lateral translúcida continua, compositor Prismático <strong>A</strong> (<code>Turbo</code> y anillo de contexto blanco) y Quick Panel flotante (<code>Ctrl+Shift+Alt+T</code> o engranaje blanco <code>⚙</code> inferior derecho) con los 16 temas desplazables.</sub>
+  <strong>Detalle del Quick Panel M3 Expressive integrado</strong><br />
+  <sub>Quick Panel flotante translúcido (<code>Ctrl+Shift+Alt+T</code> o engranaje blanco <code>⚙</code> inferior derecho) con los 16 temas desplazables, modo <code>Fondo de escritorio (Desenfocado)</code>, deslizador de desenfoque de vidrio, interruptor Custom CSS y botón <code>Open Setting ↗</code>.</sub>
 </p>
 
 ---
@@ -150,7 +179,8 @@ node cli/install-plugin.mjs --agent --json --dry-run
 | Capacidad | Detalles clave |
 | --- | --- |
 | **16 Temas de diseño** | 12 oscuros + 4 claros con contraste WCAG AA verificado, chips de filtro `All / Dark / Light` y armonización Dynamic Color en vivo. |
-| **Cobertura completa de vidrio esmerilado** | Estilizado uniforme en el área principal, barra lateral unificada de Projects, Automations, Customizations, diálogos, tooltips y Custom CSS con recarga en caliente. |
+| **Cobertura completa de vidrio esmerilado** | Estilizado uniforme en el área principal, barra lateral unificada de Projects, Automations, Customizations (con desvanecimiento progresivo bajo la cabecera fija), diálogos, tooltips y Custom CSS con recarga en caliente. |
+| **Modo Fondo de escritorio (Desenfocado)** | Translucidez en vivo estilo Acrylic: selecciona **Fondo de escritorio (Desenfocado)** en el Quick Panel o Config Studio para difuminar suavemente y ver a través hacia tu fondo de pantalla real de Windows sin halos blancos en los bordes. |
 | **Encuadre exacto bajo la barra superior** | El fondo comienza justo debajo de la barra de menú superior (`--atelier-wp-top`) con recorte sincronizado para Browser Side Panel y terminales `xterm` aislados en GPU sin lag. |
 | **Carga local de imágenes y videos** | Arrastrar y soltar o selección múltiple con **12 formatos** hasta **512 MiB**, streaming sin búfer en RAM, progreso XHR en vivo, miniaturas automáticas de video y aplicación inmediata. |
 | **Descubrimiento automático de Wallpaper Engine** | Escaneo sin configuración en el Registro de Windows, unidades `C:`–`Z:`, `libraryfolders.vdf`, instalaciones independientes, procesos activos y `config.json`. |
@@ -187,6 +217,13 @@ Los 16 temas integrados en [`src/themes/presets.mjs`](../src/themes/presets.mjs)
 ---
 
 ## Carga local y Wallpaper Engine
+
+### Fondo de escritorio (Desenfocado) — Modo Acrylic
+
+¿Quieres un efecto translúcido Windows Acrylic al instante sin subir archivos ni instalar Wallpaper Engine? Selecciona **`Fondo de escritorio (Desenfocado)`** en el **Quick Panel** o en **Config Studio**:
+
+- **Transparencia hacia tu escritorio real de Windows:** Resuelve automáticamente tu fondo de pantalla activo de Windows (con respaldo de vista previa de Wallpaper Engine), lo transmite vía `/api/desktop-wallpaper` y blobs CDP, y aplica desenfoque con sobre-escaneo para eliminar cualquier halo blanco en los bordes.
+- **Control total del vidrio:** Respeta fielmente tus ajustes de desenfoque, opacidad de superficie, atenuación de fondo, encuadre `--atelier-wp-top` y recorte del Browser Side Panel.
 
 ### Especificaciones de carga local de imágenes y videos
 
@@ -265,15 +302,18 @@ Antigravity-Enhanced/
 │   ├── README.es.md                 # Documentación en español (archivo actual)
 │   ├── README.fr.md                 # Documentación en francés
 │   ├── README.hi.md                 # Documentación en hindi
-│   └── media/                       # Recursos multimedia de demostración
+│   └── media/                       # Recursos multimedia de demostración (8 PNG + MP4 + GIF + README)
 │       ├── README.md                # Índice y especificaciones de medios demo
-│       ├── antigravity-enhanced-promo.mp4   # Video promocional 1080p 60fps con audio estéreo
-│       ├── promo-preview.gif                # Vista previa animada en reproducción automática
-│       ├── studio-presets-dark.png          # Galería de 16 temas en modo oscuro
-│       ├── studio-sakura-crimson.png        # Armonización Dynamic Color Sakura/Crimson
-│       ├── studio-light-mode.png            # Modo claro Material 3 y sincronización DWM
-│       ├── studio-wallpaper-upload.png      # Carga local 512 MiB y Asesor de recursos
-│       └── quick-panel-showcase.png         # Espacio de trabajo y Quick Panel translúcido
+│       ├── antigravity-enhanced-promo.mp4     # Video promocional 28s 1920×1080 @ 60fps H.264 + AAC estéreo
+│       ├── promo-preview.gif                  # Vista previa animada 10.5s Antes → Después
+│       ├── antigravity-workspace-midnight.png # Antigravity Midnight Glass + Swarm Side Panel esmerilado
+│       ├── antigravity-workspace-sakura.png   # Antigravity Sakura Glass + Quick Panel M3 en vivo
+│       ├── antigravity-customizations-fade.png # Crimson Customizations desvanecimiento progresivo
+│       ├── studio-presets-dark.png            # Config Studio galería de 16 temas en modo oscuro
+│       ├── studio-sakura-crimson.png          # Config Studio armonización Dynamic Color Sakura/Crimson
+│       ├── studio-light-mode.png              # Config Studio modo claro Material 3 y DWM
+│       ├── studio-wallpaper-upload.png        # Carga local 512 MiB y Asesor de recursos
+│       └── quick-panel-showcase.png           # Detalle del Quick Panel M3 translúcido
 ├── sidecars/daemon/                 # Demonio HTTP/SSE y monitor CDP pasivo
 ├── skills/atelier/SKILL.md          # Metadatos de habilidad para el Agente de Antigravity
 ├── src/

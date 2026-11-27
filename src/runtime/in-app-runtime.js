@@ -86,10 +86,12 @@
       wpDim: 'Lớp phủ tối',
       wpVault: 'Hình nền đã cài',
       noVault: 'Chưa cài hình nền',
+      desktopWp: 'Hình nền Desktop (Làm mờ)',
       wpStatus: {
         off: 'Đang tắt',
         loading: 'Đang tải...',
         playing: 'Đang phát',
+        desktop: 'Nền Desktop',
         'preview-fallback': 'Ảnh xem trước',
         error: 'Lỗi tải nền',
       },
@@ -134,10 +136,12 @@
       wpDim: 'Dim Scrim',
       wpVault: 'Installed Wallpapers',
       noVault: 'No wallpaper selected',
+      desktopWp: 'Desktop Wallpaper (Blurred)',
       wpStatus: {
         off: 'Off',
         loading: 'Loading...',
         playing: 'Playing',
+        desktop: 'Desktop',
         'preview-fallback': 'Preview fallback',
         error: 'Load failed',
       },
@@ -182,10 +186,12 @@
       wpDim: '暗化遮罩',
       wpVault: '已安装壁纸',
       noVault: '未选择壁纸',
+      desktopWp: '桌面壁纸（毛玻璃模糊）',
       wpStatus: {
         off: '已关闭',
         loading: '加载中...',
         playing: '播放中',
+        desktop: '桌面壁纸',
         'preview-fallback': '预览图',
         error: '加载失败',
       },
@@ -230,10 +236,12 @@
       wpDim: 'Capa oscura',
       wpVault: 'Fondos instalados',
       noVault: 'Sin fondo activo',
+      desktopWp: 'Fondo de escritorio (Desenfocado)',
       wpStatus: {
         off: 'Apagado',
         loading: 'Cargando...',
         playing: 'En curso',
+        desktop: 'Escritorio',
         'preview-fallback': 'Vista previa',
         error: 'Error de carga',
       },
@@ -278,10 +286,12 @@
       wpDim: 'Voile sombre',
       wpVault: 'Fonds installés',
       noVault: 'Aucun fond actif',
+      desktopWp: 'Fond d’écran Bureau (Flouté)',
       wpStatus: {
         off: 'Désactivé',
         loading: 'Chargement...',
         playing: 'En cours',
+        desktop: 'Bureau',
         'preview-fallback': 'Aperçu',
         error: 'Échec',
       },
@@ -326,10 +336,12 @@
       wpDim: 'डिम ओवरले',
       wpVault: 'इंस्टॉल वॉलपेपर',
       noVault: 'कोई वॉलपेपर नहीं',
+      desktopWp: 'डेस्कटॉप वॉलपेपर (ब्लर)',
       wpStatus: {
         off: 'बंद',
         loading: 'लोड हो रहा…',
         playing: 'चालू',
+        desktop: 'डेस्कटॉप',
         'preview-fallback': 'प्रीव्यू',
         error: 'लोड विफल',
       },
@@ -642,6 +654,7 @@
     config: null,
     compiledCss: '',
     vault: [],
+    desktopWallpaper: null,
     studioUrl: 'http://127.0.0.1:19420',
     mediaBlobUrl: '',
     drawerOpen: false,
@@ -1118,6 +1131,8 @@
   }
 
   function findMediaBlobUrl(wpId, relPath) {
+    const exact = relPath ? `${wpId}:${relPath}` : '';
+    if (exact && state.mediaBlobs.has(exact)) return state.mediaBlobs.get(exact);
     const prefix = `${wpId}:${relPath}:`;
     for (const [k, url] of state.mediaBlobs.entries()) {
       if (k === wpId || k.startsWith(prefix)) return url;
@@ -1489,8 +1504,26 @@
     syncVideoPlayback();
   }
 
+  function isDesktopBackdropConfig(wpCfg) {
+    return Boolean(wpCfg?.enabled && (!wpCfg.activeId || wpCfg.activeId === '__desktop__'));
+  }
+
   function getActiveWallpaper() {
-    const id = state.config?.wallpaper?.activeId;
+    const wpCfg = state.config?.wallpaper;
+    if (!wpCfg) return null;
+    if (isDesktopBackdropConfig(wpCfg)) {
+      if (state.desktopWallpaper?.available) {
+        return {
+          id: '__desktop__',
+          kind: 'desktop',
+          mimeType: state.desktopWallpaper.mimeType || 'image/jpeg',
+          sizeBytes: Number(state.desktopWallpaper.sizeBytes) || 0,
+          versionKey: String(state.desktopWallpaper.versionKey || '1'),
+        };
+      }
+      return null;
+    }
+    const id = wpCfg.activeId;
     if (!id || !Array.isArray(state.vault)) return null;
     return state.vault.find((item) => item.id === id) || null;
   }
@@ -1594,6 +1627,19 @@
     const mediaNodes = wpRoot.querySelectorAll('.ag-atelier-wp-media:not([data-wp-outgoing="1"])');
     const mediaNode = mediaNodes.length > 0 ? mediaNodes[mediaNodes.length - 1] : null;
     if (!mediaNode || mediaNode.tagName === 'IFRAME') return;
+
+    if (wpRoot.getAttribute('data-ag-desktop-backdrop') === '1') {
+      if (mediaNode.hasAttribute('data-wp-fit-mode')) {
+        mediaNode.removeAttribute('data-wp-fit-mode');
+      }
+      const staleAmbient = wpRoot.querySelector('.ag-atelier-wp-ambient:not([data-wp-outgoing="1"])');
+      if (staleAmbient) {
+        if (staleAmbient.tagName === 'VIDEO') disposeVideoElement(staleAmbient);
+        else staleAmbient.remove();
+      }
+      syncWallpaperTopOffset(wpRoot);
+      return;
+    }
 
     const isCanvas = mediaNode.tagName === 'CANVAS';
     const natW = isCanvas
@@ -1893,15 +1939,35 @@
     syncWallpaperTopOffset(rootEl);
     syncBrowserHoleCutout();
 
-    const verTag = wp.sizeBytes || wp.extractorVersion || '';
+    const isDesktop = wp.kind === 'desktop';
+    if (isDesktop) {
+      if (rootEl.getAttribute('data-ag-desktop-backdrop') !== '1') {
+        rootEl.setAttribute('data-ag-desktop-backdrop', '1');
+      }
+    } else if (rootEl.hasAttribute('data-ag-desktop-backdrop')) {
+      rootEl.removeAttribute('data-ag-desktop-backdrop');
+    }
+
+    const desktopVer = isDesktop ? String(wp.versionKey || '1') : '';
+    const verTag = isDesktop ? desktopVer : wp.sizeBytes || wp.extractorVersion || '';
     const verQ = wp.kind !== 'web' && verTag ? `?v=${encodeURIComponent(verTag)}` : '';
-    const httpSrc = wp.mediaRel
-      ? `${state.studioUrl}/api/media/${encodeURIComponent(wp.id)}/${wp.mediaRel}${verQ}`
-      : `${state.studioUrl}/api/media/${encodeURIComponent(wp.id)}${verQ}`;
-    const blobSrc = state.mediaBlobUrl || (wp.mediaRel ? findMediaBlobUrl(wp.id, wp.mediaRel) : '');
-    const cacheKey = `${wp.id}:${wp.mediaRel || ''}:${wp.sizeBytes || 0}`;
-    const preferHttp = wp.kind === 'web' || !state.httpMediaFailed.has(cacheKey);
-    const mediaSrc = state.mediaBlobUrl || (preferHttp ? httpSrc : blobSrc || httpSrc);
+    const httpSrc = isDesktop
+      ? `${state.studioUrl}/api/desktop-wallpaper${verQ}`
+      : wp.mediaRel
+        ? `${state.studioUrl}/api/media/${encodeURIComponent(wp.id)}/${wp.mediaRel}${verQ}`
+        : `${state.studioUrl}/api/media/${encodeURIComponent(wp.id)}${verQ}`;
+    const blobSrc = isDesktop
+      ? state.mediaBlobs.get(`__desktop__:${desktopVer}`) || findMediaBlobUrl('__desktop__', desktopVer)
+      : state.mediaBlobUrl || (wp.mediaRel ? findMediaBlobUrl(wp.id, wp.mediaRel) : '');
+    const cacheKey = isDesktop
+      ? `__desktop__:${desktopVer}`
+      : `${wp.id}:${wp.mediaRel || ''}:${wp.sizeBytes || 0}`;
+    const preferHttp = isDesktop
+      ? !blobSrc && !state.httpMediaFailed.has(cacheKey)
+      : wp.kind === 'web' || !state.httpMediaFailed.has(cacheKey);
+    const mediaSrc = isDesktop
+      ? blobSrc || httpSrc
+      : state.mediaBlobUrl || (preferHttp ? httpSrc : blobSrc || httpSrc);
     const sceneEngine =
       wp.kind === 'scene-bundle' &&
       G.__AG_ATELIER_SCENE_ENGINE__ &&
@@ -1991,7 +2057,7 @@
             targetObj.src = blobSrc;
             return;
           }
-          const ok = await tryBlobFallback(httpSrc, targetObj, `${wp.id}:${wp.mediaRel}:${wp.sizeBytes || 0}`);
+          const ok = await tryBlobFallback(httpSrc, targetObj, cacheKey);
           if (ok || isDestroyed) return;
         }
         if (!retriedHttp && curSrc.startsWith('blob:') && wp.kind !== 'web') {
@@ -2027,7 +2093,7 @@
         imgReadyCalled = true;
         const done = () => {
           if (seq !== wpSwapSeq || isDestroyed) return;
-          setWallpaperStatus('playing');
+          setWallpaperStatus(isDesktop ? 'desktop' : 'playing');
           finishSwap();
         };
         if (typeof imgNode.decode === 'function') {
@@ -4659,19 +4725,30 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-      if (res.ok) {
+      if (res && res.ok) {
         const data = await res.json();
         if (data && data.config) {
           applyUpdate({
             config: data.config,
             compiledCss: data.compiledCss,
             vault: data.vault || state.vault,
+            desktopWallpaper: data.desktopWallpaper || state.desktopWallpaper,
             studioUrl: state.studioUrl,
           });
+          return;
         }
       }
     } catch {
-      // Local studio may be unreachable under strict CSP
+      // Local studio may be unreachable under strict CSP; apply wallpaper patch optimistically below
+    }
+    if (patch && patch.wallpaper && state.config?.wallpaper) {
+      state.config = {
+        ...state.config,
+        wallpaper: { ...state.config.wallpaper, ...patch.wallpaper },
+      };
+      syncHostAttributes(true);
+      renderWallpaperLayer();
+      renderPanelContent();
     }
   }
 
@@ -5626,6 +5703,7 @@
       cfg.wallpaper.blur,
       cfg.wallpaper.dim,
       state.wallpaperStatus,
+      Boolean(state.desktopWallpaper?.available),
       (state.vault || []).map((v) => v.id),
       cfg.composer?.showContextMeter !== false,
       cfg.composer?.showModelLogos !== false,
@@ -5696,7 +5774,7 @@
         bodySlot.appendChild(makeSwitch(t.customCss, cfg.theme.customCssEnabled, (v) => pushConfigPatch({ theme: { customCssEnabled: v } })));
       } else if (state.drawerTab === 'wallpaper') {
         const tone =
-          state.wallpaperStatus === 'playing'
+          state.wallpaperStatus === 'playing' || state.wallpaperStatus === 'desktop'
             ? 'ok'
             : state.wallpaperStatus === 'error'
               ? 'error'
@@ -5712,13 +5790,15 @@
         );
 
         const wpOpts = [
-          { value: '', label: t.noVault },
+          { value: '', label: t.desktopWp || t.noVault },
           ...(state.vault || []).map((item) => ({
             value: item.id,
             label: `${item.title} (${item.capturedFromWe ? 'WE captured' : item.kind === 'scene-bundle' ? 'live scene' : item.kind})`,
           })),
         ];
-        const activeWpOpt = wpOpts.find((o) => o.value === cfg.wallpaper.activeId) || wpOpts[0];
+        const normalizedActiveId =
+          !cfg.wallpaper.activeId || cfg.wallpaper.activeId === '__desktop__' ? '' : cfg.wallpaper.activeId;
+        const activeWpOpt = wpOpts.find((o) => o.value === normalizedActiveId) || wpOpts[0];
         const chevSvg = svgEl('svg', { className: 'm3-dd-chev', width: '16', height: '16', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
           svgEl('path', { d: 'M6 9l6 6 6-6', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
         ]);
@@ -5738,7 +5818,7 @@
             'div',
             { className: 'm3-dd-menu', role: 'listbox' },
             wpOpts.map((opt) => {
-              const selected = opt.value === cfg.wallpaper.activeId;
+              const selected = opt.value === normalizedActiveId;
               return el(
                 'button',
                 {
@@ -5749,7 +5829,9 @@
                   onClick: (ev) => {
                     ev.stopPropagation();
                     state.wpMenuOpen = false;
-                    pushConfigPatch({ wallpaper: { activeId: opt.value, enabled: Boolean(opt.value) } });
+                    renderPanelContent();
+                    const nextActiveId = opt.value === '__desktop__' ? '' : opt.value;
+                    pushConfigPatch({ wallpaper: { enabled: true, activeId: nextActiveId } });
                   },
                 },
                 [
@@ -5822,6 +5904,7 @@
               config: data.config || state.config,
               compiledCss: typeof data.compiledCss === 'string' ? data.compiledCss : state.compiledCss,
               vault: Array.isArray(data.vault) ? data.vault : state.vault,
+              desktopWallpaper: data.desktopWallpaper || state.desktopWallpaper,
               studioUrl,
             });
           }
@@ -6463,6 +6546,9 @@
     if (payload.config) state.config = payload.config;
     if (typeof payload.compiledCss === 'string') state.compiledCss = payload.compiledCss;
     if (Array.isArray(payload.vault)) state.vault = payload.vault;
+    if (payload.desktopWallpaper && typeof payload.desktopWallpaper === 'object') {
+      state.desktopWallpaper = payload.desktopWallpaper;
+    }
     if (payload.studioUrl) state.studioUrl = payload.studioUrl;
     if (typeof payload.mediaBlobUrl === 'string') state.mediaBlobUrl = payload.mediaBlobUrl;
 

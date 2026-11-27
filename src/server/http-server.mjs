@@ -19,6 +19,12 @@ import { detectModelBrand, estimateTokensFromText } from '../themes/model-brands
 import { listPresets } from '../themes/presets.mjs';
 import { isPathInside, scanWallpaperEngineLibrary } from '../wallpaper/discovery.mjs';
 import {
+  DESKTOP_WALLPAPER_ID,
+  isDesktopWallpaperActiveId,
+  resolveDesktopWallpaper,
+  toPublicDesktopWallpaperMeta,
+} from '../wallpaper/desktop-wallpaper.mjs';
+import {
   VIDEO_PROFILES,
   analyzeVaultWallpapers,
   detectHardwareProfile,
@@ -644,6 +650,10 @@ export class AtelierServer {
       typeof options.desktopLauncher === 'function' ? options.desktopLauncher : launchNativeDesktopStudio;
     this.desktopStatusProvider =
       typeof options.desktopStatusProvider === 'function' ? options.desktopStatusProvider : getDesktopStatus;
+    this.desktopWallpaperResolver =
+      typeof options.desktopWallpaperResolver === 'function'
+        ? options.desktopWallpaperResolver
+        : resolveDesktopWallpaper;
     this.weScanTtlMs = options.weScanTtlMs ?? WE_SCAN_CACHE_TTL_MS;
     this.maxHotMediaBytes = options.maxHotMediaBytes ?? MAX_HOT_MEDIA_CACHE_BYTES;
     const rawMaxUpload = Number(options.maxMediaUploadBytes);
@@ -923,6 +933,10 @@ export class AtelierServer {
     const daemonPerf = this.getDaemonPerf ? this.getDaemonPerf() : {};
     const activeRaw = cfg.wallpaper?.activeId ? this.vault.get(cfg.wallpaper.activeId) : null;
     const activeEnriched = activeRaw ? this.vault.enrichItem(activeRaw) : null;
+    const desktopActive =
+      !activeEnriched && cfg.wallpaper?.enabled && isDesktopWallpaperActiveId(cfg.wallpaper.activeId)
+        ? this.getDesktopWallpaper()
+        : null;
 
     return {
       daemonRssMb: Math.round((mem.rss / 1048576) * 10) / 10,
@@ -942,7 +956,16 @@ export class AtelierServer {
             ecoOptimized: Boolean(activeEnriched.ecoOptimized),
             ecoRecommended: Boolean(activeEnriched.ecoRecommended),
           }
-        : null,
+        : desktopActive?.available
+          ? {
+              id: DESKTOP_WALLPAPER_ID,
+              title: 'Desktop Wallpaper',
+              kind: 'desktop',
+              sizeBytes: desktopActive.sizeBytes,
+              ecoOptimized: true,
+              ecoRecommended: false,
+            }
+          : null,
       ecoMode: cfg.wallpaper?.ecoMode !== false,
       thumbCacheCount: this.getThumbCacheCount(),
       ffmpegAvailable: this.isFfmpegReady(),
@@ -1077,16 +1100,37 @@ export class AtelierServer {
     return compiled;
   }
 
+  getDesktopWallpaper(options = {}) {
+    try {
+      const resolved = this.desktopWallpaperResolver(options);
+      if (resolved && resolved.available && resolved.filePath) {
+        return resolved;
+      }
+    } catch {
+      // Non-fatal: desktop wallpaper may be unavailable on non-Windows hosts
+    }
+    return {
+      available: false,
+      filePath: '',
+      mimeType: '',
+      sizeBytes: 0,
+      mtimeMs: 0,
+      versionKey: '',
+    };
+  }
+
   buildRuntimePayload() {
     const config = this.store.get();
     const customCss = this.store.getCustomCss();
     const cfgJson = JSON.stringify(config || {});
+    const desktopWallpaper = toPublicDesktopWallpaperMeta(this.getDesktopWallpaper());
     return {
       config,
       customCss,
       compiledCss: this.getCompiledCss(config, customCss, cfgJson),
       compiledSwarmCss: this.getCompiledSwarmCss(config, cfgJson),
       vault: this.vault.list(),
+      desktopWallpaper,
       presets: listPresets(),
       studioUrl: this.getStudioUrl(),
       cdpStatus: this.injector ? this.injector.getStatus() : { connected: false, port: null, targetCount: 0 },
@@ -1154,6 +1198,7 @@ export class AtelierServer {
         return await this.injector.syncAuto(this.buildRuntimePayload(), {
           port: this.cdpPort,
           wallpapersDir: this.vault.wallpapersDir,
+          desktopWallpaper: this.getDesktopWallpaper(),
           ...extraOptions,
         });
       } finally {
@@ -1194,7 +1239,7 @@ export class AtelierServer {
       if (!isAllowedOrigin(origin)) return sendJson(res, 403, { error: 'Forbidden origin' });
       res.writeHead(204, {
         'Access-Control-Allow-Origin': origin || '*',
-        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, X-Filename, X-Title',
       });
       res.end();
@@ -1372,7 +1417,7 @@ export class AtelierServer {
       if (req.method === 'GET' && pathname === '/api/config') {
         return sendJson(res, 200, this.buildRuntimePayload(), origin);
       }
-      if (req.method === 'PUT' && pathname === '/api/config') {
+      if ((req.method === 'PUT' || req.method === 'PATCH') && pathname === '/api/config') {
         const patch = await readJsonBody(req);
         this.store.update(patch);
         this.warmActiveMediaCache();
@@ -1408,6 +1453,51 @@ export class AtelierServer {
         const payload = this.buildRuntimePayload();
         this.broadcast('config-updated', payload);
         return sendJson(res, 200, payload, origin);
+      }
+
+      // Windows Desktop Wallpaper live backdrop endpoint (with ETag 304 & no-cache)
+      if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/api/desktop-wallpaper') {
+        const forceRefresh = url.searchParams.get('refresh') === '1';
+        const resolved = this.getDesktopWallpaper({ forceRefresh });
+        if (!resolved.available || !resolved.filePath || !fs.existsSync(resolved.filePath)) {
+          return sendJson(res, 404, { error: 'Desktop wallpaper not found', available: false }, origin);
+        }
+        let stat;
+        try {
+          stat = fs.statSync(resolved.filePath);
+        } catch {
+          return sendJson(res, 404, { error: 'Desktop wallpaper not found', available: false }, origin);
+        }
+        const etag = `"${resolved.versionKey}"`;
+        const headers = {
+          'Content-Type': resolved.mimeType || 'image/jpeg',
+          ETag: etag,
+          'Cache-Control': 'no-cache',
+          'Access-Control-Allow-Origin': '*',
+          'Cross-Origin-Resource-Policy': 'cross-origin',
+        };
+        const ifNoneMatch = String(req.headers['if-none-match'] || '').trim();
+        if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === resolved.versionKey)) {
+          res.writeHead(304, headers);
+          res.end();
+          return;
+        }
+        res.writeHead(200, {
+          ...headers,
+          'Content-Length': String(stat.size),
+        });
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        const stream = fs.createReadStream(resolved.filePath);
+        res.on('close', () => stream.destroy());
+        stream.on('error', () => {
+          if (!res.headersSent) res.writeHead(500);
+          res.end();
+        });
+        stream.pipe(res);
+        return;
       }
 
       // Wallpaper Vault endpoints

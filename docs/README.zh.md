@@ -14,7 +14,7 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  面向 <strong>Antigravity</strong> 的 <strong>Zero-ASAR</strong> 磨砂玻璃视觉定制引擎——内置 16 套 Material 3 Expressive 主题预设、最高 512&nbsp;MiB 本地图片/视频壁纸流式上传、Steam Wallpaper Engine 自动发现、Swarm UI 即时换肤以及无边框 Windows 原生桌面应用。
+  面向 <strong>Antigravity</strong> 的 <strong>Zero-ASAR</strong> 磨砂玻璃视觉定制引擎——内置 16 套 Material 3 Expressive 主题预设、Acrylic 风格<strong>桌面壁纸（毛玻璃模糊）</strong>透视模式、最高 512&nbsp;MiB 本地图片/视频壁纸流式上传、Steam Wallpaper Engine 自动发现、Swarm UI 即时换肤以及无边框 Windows 原生桌面应用。
 </p>
 
 <p align="center">
@@ -43,28 +43,57 @@
 
 <p align="center">
   <a href="media/antigravity-enhanced-promo.mp4">
-    <img src="media/promo-preview.gif" alt="Antigravity Enhanced — 动态宣传预览" width="100%" />
+    <img src="media/promo-preview.gif" alt="Antigravity Enhanced — 6 幕 Antigravity 工作区改造前后对比宣传预览" width="100%" />
   </a>
 </p>
 
 <p align="center">
   <strong>
-    <a href="media/antigravity-enhanced-promo.mp4">观看完整 1080p 60fps 宣传视频（含立体声电子配乐）</a>
+    <a href="media/antigravity-enhanced-promo.mp4">观看完整 28 秒宣传视频 — 1920×1080 @ 60fps（H.264 + 立体声 AAC 配乐）</a>
   </strong>
   &nbsp;·&nbsp;
   <a href="media/README.md">浏览演示媒体目录与原始高清素材</a>
+  <br />
+  <sub>6 幕 Antigravity 工作区 Before → After 视觉蜕变：原生平面单色界面 → 四色棱镜光波扫过 → Midnight Glass 磨砂玻璃与 Swarm 侧边栏 → Sakura 与实时 M3 快捷面板 → Crimson Customizations 渐进吸顶虚化 → 原生桌面端 16 套预设与 512 MiB 本地上传。</sub>
 </p>
 
 ### 界面实拍画廊
 
+<p align="center">
+  <a href="media/antigravity-workspace-midnight.png">
+    <img src="media/antigravity-workspace-midnight.png" alt="Antigravity 工作区 — Midnight Glass 与磨砂 Swarm 侧边栏" width="100%" />
+  </a>
+  <br />
+  <strong>Antigravity 工作区 — Midnight Glass + 磨砂 Swarm 侧边栏</strong><br />
+  <sub>由真实编译样式表与运行时渲染的极光壁纸（精准起始于 <code>30px</code> 顶部菜单栏下方）：磨砂侧栏与对话气泡、<code>+42 -8</code> 代码差异与 <code>Review</code> 胶囊、悬浮输入栏（四色流光 <code>Extra High</code>、白色上下文环、红色 <code>Turbo</code>）以及带四色环绕流光边框的磨砂 Swarm UI 侧边栏。</sub>
+</p>
+
 <table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-workspace-sakura.png">
+        <img src="media/antigravity-workspace-sakura.png" alt="Antigravity 工作区 — Sakura 磨砂玻璃与实时 M3 快捷面板" width="100%" />
+      </a>
+      <br />
+      <strong>Sakura 磨砂玻璃工作区 + 实时 M3 Expressive 快捷面板</strong><br />
+      <sub>暮色樱花壁纸搭配玫瑰色磨砂侧栏与对话流，实时展开半透明 M3 快捷面板（<code>Sakura ✓</code>、可滚动 16 套预设、<code>Glass Blur</code> 模糊滑块、Custom CSS 与 <code>Open Setting ↗</code>）。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-customizations-fade.png">
+        <img src="media/antigravity-customizations-fade.png" alt="Crimson Customizations — 吸顶顶栏渐进磨砂虚化" width="100%" />
+      </a>
+      <br />
+      <strong>Crimson Customizations — 吸顶栏渐进磨砂淡出</strong><br />
+      <sub>黑曜勃艮第磨砂玻璃覆于绯红丝绸波浪之上，滚动浏览插件/市场卡片时，内容在磨砂吸顶搜索栏与标签栏下方自然柔和淡出。</sub>
+    </td>
+  </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="media/studio-presets-dark.png">
         <img src="media/studio-presets-dark.png" alt="Config Studio 深色模式 — 16 套预设画廊" width="100%" />
       </a>
       <br />
-      <strong>Material 3 深色模式 — 16 套预设画廊</strong><br />
+      <strong>Config Studio 深色模式 — 16 套预设画廊</strong><br />
       <sub>无边框四色棱镜 <strong>A + Enhanced</strong> 桌面端、Google Sans 字体体系、可筛选的 <code>All (16) / Dark (12) / Light (4)</code> 卡片矩阵、实时 <code>CDP</code> 连接指示与 6 语言切换器。</sub>
     </td>
     <td width="50%" valign="top">
@@ -91,18 +120,18 @@
       </a>
       <br />
       <strong>本地媒体上传（512 MiB）与硬件风险顾问</strong><br />
-      <sub>支持拖放上传与 <code>Apply immediately</code> 即时生效开关，结合实时 GPU 显存评估与无损一键 <code>Convert to Eco Video</code> 节能转码。</sub>
+      <sub>支持拖放上传与 <code>Apply immediately</code> 即时生效开关、一键启用 <code>桌面壁纸（毛玻璃模糊）</code>、结合实时 GPU 显存评估与无损一键 <code>Convert to Eco Video</code> 节能转码。</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
   <a href="media/quick-panel-showcase.png">
-    <img src="media/quick-panel-showcase.png" alt="Antigravity 樱花磨砂玻璃工作区与快捷面板" width="100%" />
+    <img src="media/quick-panel-showcase.png" alt="应用内 M3 Expressive 快捷面板特写" width="100%" />
   </a>
   <br />
-  <strong>应用内磨砂玻璃工作区与 M3 Expressive 快捷面板</strong><br />
-  <sub>应用 <code>Sakura</code> 磨砂玻璃与 <code>Sakura Moonrise</code> 壁纸的 Antigravity 实景：无缝半透明侧栏、四色棱镜 <strong>A</strong> 输入栏（红色 <code>Turbo</code> 与白色上下文环），以及可滚动切换全部 16 套预设的悬浮快捷面板（<code>Ctrl+Shift+Alt+T</code> 或右下角白色 <code>⚙</code> 齿轮）。</sub>
+  <strong>应用内 M3 Expressive 快捷面板特写</strong><br />
+  <sub>半透明悬浮快捷面板（<code>Ctrl+Shift+Alt+T</code> 或右下角白色 <code>⚙</code> 齿轮）：可滚动切换全部 16 套预设、一键切至 <code>桌面壁纸（毛玻璃模糊）</code>、实时磨砂模糊滑块、Custom CSS 开关与 <code>Open Setting ↗</code> 快捷入口。</sub>
 </p>
 
 ---
@@ -150,7 +179,8 @@ node cli/install-plugin.mjs --agent --json --dry-run
 | 功能模块 | 关键特性 |
 | --- | --- |
 | **16 套精选主题预设** | 12 套深色 + 4 套浅色均通过 WCAG AA 对比度校验，支持 `All / Dark / Light` 筛选芯片与实时 Material 3 动态取色同步。 |
-| **全域磨砂玻璃覆盖** | 一体化覆盖主工作区、无缝 Projects 侧栏、Automations、Customizations、弹窗、悬浮提示气泡，并支持 Custom CSS 热重载。 |
+| **全域磨砂玻璃覆盖** | 一体化覆盖主工作区、无缝 Projects 侧栏、Automations、Customizations（含吸顶标题栏滚动渐进淡出）、弹窗、悬浮提示气泡，并支持 Custom CSS 热重载。 |
+| **桌面壁纸（毛玻璃模糊）模式** | Acrylic 亚克力级桌面透视体验：在快捷面板或 Config Studio 中选择 **桌面壁纸（毛玻璃模糊）**，即可柔和虚化并直接透视您的实时 Windows 桌面壁纸，边缘零白晕光环。 |
 | **精准顶栏下壁纸构图** | 壁纸从顶部菜单栏正下方起始（`--atelier-wp-top`），实时同步 Browser Side Panel 挖空坐标，同时对 `xterm` 终端执行 GPU 隔离以消除卡顿。 |
 | **本地图片与视频上传** | 拖放或多选上传 **12 种格式**，单文件最高 **512 MiB**，背压直写磁盘零内存缓冲，带实时 XHR 进度条、自动视频缩略图与即时应用开关。 |
 | **Wallpaper Engine 自动发现** | 零配置自动探测 Windows 注册表、`C:`–`Z:` 挂载磁盘、`libraryfolders.vdf`、独立安装目录、运行中的 `wallpaper64`/`wallpaper32` 进程及 `config.json`。 |
@@ -187,6 +217,13 @@ node cli/install-plugin.mjs --agent --json --dry-run
 ---
 
 ## 本地媒体上传与 Wallpaper Engine
+
+### 桌面壁纸（毛玻璃模糊）— Acrylic 透视模式
+
+希望零导入文件、无需 Wallpaper Engine 也能享受通透的 Windows Acrylic 亚克力毛玻璃效果？在应用内 **快捷面板** 或 **Config Studio** 中直接选择 **`桌面壁纸（毛玻璃模糊）`**：
+
+- **实时透视 Windows 桌面壁纸：** 自动解析当前系统的 Windows 桌面壁纸（支持 Wallpaper Engine 预览图回退），经由 `/api/desktop-wallpaper` 与 CDP Blob 稳定渲染，并采用超采样模糊彻底消除边缘白晕。
+- **完整保留磨砂控件：** 全面遵循您的模糊强度、表面不透明度、背景压暗、`--atelier-wp-top` 顶栏下构图以及 Browser Side Panel 挖空偏移。
 
 ### 本地图片与视频上传规格
 
@@ -265,15 +302,18 @@ Antigravity-Enhanced/
 │   ├── README.es.md                 # 西班牙语文档 (Español)
 │   ├── README.fr.md                 # 法语文档 (Français)
 │   ├── README.hi.md                 # 印地语文档 (हिन्दी)
-│   └── media/                       # 产品宣传与演示素材目录
+│   └── media/                       # 产品宣传与演示素材目录（8 PNG + MP4 + GIF + README）
 │       ├── README.md                # 演示媒体索引与技术参数说明
-│       ├── antigravity-enhanced-promo.mp4   # 1080p 60fps 立体声宣传视频
-│       ├── promo-preview.gif                # README 自动播放动画预览
-│       ├── studio-presets-dark.png          # 深色模式 16 套预设画廊截图
-│       ├── studio-sakura-crimson.png        # Sakura/Crimson 动态色彩联动截图
-│       ├── studio-light-mode.png            # Material 3 浅色模式与 DWM 同步截图
-│       ├── studio-wallpaper-upload.png      # 本地 512 MiB 上传与风险顾问截图
-│       └── quick-panel-showcase.png         # 实景工作区与悬浮快捷面板截图
+│       ├── antigravity-enhanced-promo.mp4     # 28 秒 1920×1080 @ 60fps H.264 + 立体声 AAC 宣传视频
+│       ├── promo-preview.gif                  # 10.5 秒 Before → After 改造对比动画预览
+│       ├── antigravity-workspace-midnight.png # Antigravity Midnight Glass + 磨砂 Swarm 侧边栏
+│       ├── antigravity-workspace-sakura.png   # Antigravity Sakura 磨砂玻璃 + 实时 M3 快捷面板
+│       ├── antigravity-customizations-fade.png # Crimson Customizations 吸顶渐进虚化截图
+│       ├── studio-presets-dark.png            # Config Studio 深色模式 16 套预设画廊截图
+│       ├── studio-sakura-crimson.png          # Config Studio Sakura/Crimson 动态色彩联动截图
+│       ├── studio-light-mode.png              # Config Studio Material 3 浅色模式与 DWM 同步截图
+│       ├── studio-wallpaper-upload.png        # 本地 512 MiB 上传与硬件风险顾问截图
+│       └── quick-panel-showcase.png           # 应用内半透明 M3 快捷面板特写截图
 ├── sidecars/daemon/                 # 后台 Studio HTTP/SSE 服务与被动 CDP 监听器
 ├── skills/atelier/SKILL.md          # 内置 Antigravity Agent 技能定义
 ├── src/
