@@ -1,0 +1,27 @@
+{
+  "name": "antigravity-enhanced",
+  "version": "1.0.0",
+  "description": "Zero-ASAR frosted glass UI, Steam Wallpaper Engine connector, custom Model Selector & Swarm UI themes, and silent Windows auto-start for Antigravity.",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/HaydernCenterpoint/Antigravity-Enhanced#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HaydernCenterpoint/Antigravity-Enhanced.git"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "studio": "node cli/studio.mjs",
+    "daemon": "node sidecars/daemon/main.mjs",
+    "inject": "node cli/inject.mjs",
+    "watch": "node cli/inject.mjs --watch",
+    "remove": "node cli/remove.mjs",
+    "install:plugin": "node cli/install-plugin.mjs",
+    "autostart:install": "node cli/autostart.mjs install",
+    "autostart:uninstall": "node cli/autostart.mjs uninstall",
+    "autostart:status": "node cli/autostart.mjs status",
+    "test": "node --test test/*.test.mjs"
+  }
+}

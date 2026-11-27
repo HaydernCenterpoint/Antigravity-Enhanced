@@ -1,0 +1,10 @@
+{
+  "command": "node",
+  "args": [
+    "main.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "Antigravity Atelier Daemon",
+  "description": "Local Config Studio HTTP server, Steam Wallpaper Engine watcher, and non-invasive CDP theme injector for Antigravity Atelier.",
+  "has_web_ui": false
+}

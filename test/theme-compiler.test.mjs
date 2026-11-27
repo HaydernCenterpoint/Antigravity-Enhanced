@@ -1,0 +1,740 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { compileSwarmCss, compileThemeCss } from '../src/themes/compiler.mjs';
+import { listPresets } from '../src/themes/presets.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const RUNTIME_SRC = fs.readFileSync(path.resolve(__dirname, '../src/runtime/in-app-runtime.js'), 'utf8');
+
+test('all 6 presets exist and compile cleanly', () => {
+  const presets = listPresets();
+  assert.equal(presets.length, 6);
+
+  for (const preset of presets) {
+    const css = compileThemeCss({
+      theme: { enabled: true, preset: preset.id, mode: preset.appearance },
+    });
+    assert.equal(css.includes(preset.tokens['--background']), true);
+    assert.equal(css.includes('html[data-ag-atelier="on"]'), true);
+  }
+});
+
+test('auto mode emits both dark and light host selectors and applies accent + chat width', () => {
+  const css = compileThemeCss(
+    {
+      theme: {
+        enabled: true,
+        preset: 'midnight-glass',
+        darkPreset: 'tokyo-night',
+        lightPreset: 'warm-paper',
+        mode: 'auto',
+        accentColor: '#FF5500',
+        chatMaxWidth: 'full',
+        glassEnabled: true,
+        glassBlur: 18,
+        animatedLogoSpeed: 'fast',
+      },
+      composer: {
+        modelLogoSize: 19,
+      },
+    },
+    'body { border: 1px solid red; } </style><script>'
+  );
+
+  assert.equal(css.includes('[data-ag-atelier-host-theme="dark"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-host-theme="light"]'), true);
+  assert.equal(css.includes('--primary: #FF5500;'), true);
+  assert.equal(css.includes('--max-conversation-width: 100%;'), true);
+  assert.equal(css.includes('backdrop-filter: blur(var(--atelier-glass-blur))'), true);
+  assert.equal(css.includes('--atelier-model-logo-size: 19px;'), true);
+  assert.equal(css.includes('#ag-atelier-context-meter'), true);
+  assert.equal(css.includes('#ag-atelier-below-composer-bar'), false);
+  assert.equal(css.includes('#ag-atelier-speed-badge'), false);
+  assert.equal(css.includes('@keyframes ag-atelier-speed-pulse'), false);
+  assert.equal(css.includes('#ag-atelier-context-popover'), true);
+  assert.equal(css.includes('color-mix(in srgb, var(--card, #141824) var(--atelier-surface-alpha, 42%), transparent)'), true);
+  assert.equal(css.includes('"Google Sans Flex"'), true);
+  assert.equal(css.includes('.ag-atelier-ctx-bar-seg'), true);
+  assert.equal(css.includes('.ag-atelier-ctx-row'), true);
+  assert.equal(css.includes('.ag-atelier-ctx-acc-btn'), true);
+  assert.equal(css.includes('.ag-atelier-ctx-stat'), false);
+  assert.equal(css.includes('#ag-atelier-model-quota-bar'), true);
+  assert.equal(css.includes('.ag-atelier-quota-tab-logo'), true);
+  assert.equal(css.includes('#ag-atelier-model-quota-bar::before'), false);
+  assert.equal(css.includes('[data-testid="model-selector-panel"] [data-testid="model-selector-header"]'), true);
+  assert.equal(css.includes('[data-testid="model-selector-panel"] :is([role="separator"], hr)'), true);
+  assert.equal(css.includes('[role="menu"] [data-testid="model-selector-panel"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-stealth-submenu="1"]'), true);
+  assert.equal(css.includes('.ag-atelier-inline-drawer'), true);
+  assert.equal(css.includes('@keyframes ag-atelier-effort-flow'), true);
+  assert.equal(css.includes('[role="menu"]'), true);
+  assert.equal(css.includes('contain: strict'), true);
+  assert.equal(css.includes('canvas.ag-atelier-wp-media'), true);
+  assert.equal(css.includes('image-rendering: pixelated'), true);
+  assert.equal(css.includes('@keyframes ag-atelier-a-glow'), true);
+  assert.equal(css.includes('@keyframes ag-atelier-turbo-shift'), true);
+  assert.equal(css.includes('[data-ag-atelier-turbo="1"]'), true);
+  assert.equal(css.includes('--atelier-logo-dur: 3s;'), true);
+  assert.equal(css.includes('.agy-inset-shell'), true);
+  assert.equal(css.includes('.agy-sheet'), true);
+  assert.equal(css.includes('[data-main-content-body]'), true);
+  assert.equal(css.includes('[data-testid="conversation-view"]::before'), true);
+  assert.equal(css.includes('[data-side-panel-body="true"]::before'), true);
+  assert.equal(css.includes('[data-side-panel-body="true"] [data-testid="autoscroll-viewport"]'), true);
+  assert.equal(css.includes('[data-side-panel-body="true"] .pointer-events-none[style*="linear-gradient"]'), true);
+  assert.equal(css.includes('[data-testid="sidecar-iframe-slot"]:has(iframe[src*="swarm"])'), true);
+  assert.equal(css.includes('[data-hoisted-slot-rim="side"]'), true);
+  assert.equal(css.includes('--card-gap-right: 0px !important;'), true);
+  assert.equal(css.includes('[data-testid="user-message-actions"]'), true);
+  assert.equal(css.includes('button[data-testid="revert-button"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-env-bar="1"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-env-dock-parent="1"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-env-bar-wrap="1"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-env-docked="1"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-env-full="1"]'), true);
+  assert.equal(css.includes('[data-testid="input-box-bottom-toolbar"]'), true);
+  assert.equal(css.includes('border-radius: 16px 16px 0 0 !important;'), true);
+  assert.equal(css.includes('border-bottom: 0 !important;'), true);
+  assert.equal(css.includes('margin-bottom: -1px !important;'), true);
+  assert.equal(css.includes('border-top-left-radius: 0 !important;'), true);
+  assert.equal(css.includes('[data-testid="location-selector-trigger"]'), true);
+  assert.equal(css.includes('[data-testid="project-selector-trigger"]'), true);
+  assert.equal(css.includes('button[aria-label="Select Environment"]'), true);
+  assert.equal(css.includes('[data-testid="right-cluster-fade"]'), true);
+  assert.equal(css.includes(':not(.monaco-editor):not(.monaco-editor *):not(.xterm):not(.xterm *)'), true);
+  assert.equal(css.includes('[data-ag-atelier-hidden-scrim="1"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-composer-dock="1"]'), true);
+  assert.equal(css.includes('.pointer-events-none[style*="linear-gradient"]'), true);
+  assert.equal(css.includes('[data-testid="user-message-bubble"]'), true);
+  assert.equal(css.includes('[data-testid="overview-panel-host-gutter"]'), true);
+  assert.equal(css.includes('[data-testid="toggle-aux-sidebar"]'), true);
+  assert.equal(css.includes('[data-side-panel-strip="true"]'), true);
+  assert.equal(css.includes('[data-side-panel-body="true"]'), true);
+  assert.equal(css.includes('scrollbar-width: none !important;'), true);
+  assert.equal(css.includes('[class*="@container/titlebar"]'), true);
+  assert.equal(css.includes('data-ag-atelier-hole-clipped="1"'), true);
+  assert.equal(css.includes('[data-pane-id]:not([data-has-browser-hole="true"])'), true);
+  assert.equal(css.includes('body[data-has-browser-hole="true"] #ag-atelier-wallpaper-root'), true);
+  assert.equal(css.toLowerCase().includes('</style'), false);
+});
+
+test('compiler avoids GPU blur filter pass when wallpaper blur is 0, enables it when > 0, and memoizes cleanly', () => {
+  const cssZeroBlur = compileThemeCss({ wallpaper: { blur: 0 } });
+  assert.equal(cssZeroBlur.includes('filter: none;'), true);
+  assert.equal(cssZeroBlur.includes('filter: blur(var(--atelier-wp-blur'), false);
+  assert.equal(compileThemeCss({ wallpaper: { blur: 0 } }), cssZeroBlur);
+
+  const cssWithBlur = compileThemeCss({ wallpaper: { blur: 10 } });
+  assert.equal(cssWithBlur.includes('filter: blur(var(--atelier-wp-blur, 0px));'), true);
+  assert.equal(cssWithBlur.includes('contain: layout style;'), true);
+  assert.equal(cssWithBlur.includes('transition: opacity 160ms ease-out;'), true);
+  assert.equal(cssWithBlur.includes('html[data-ag-atelier="on"]:not([data-ag-atelier-wallpaper="on"])'), true);
+  assert.equal(cssWithBlur.includes('var(--atelier-boot-bg, var(--body-background, var(--background, #090D16)))'), true);
+  assert.equal(cssWithBlur.includes('min-width: 24px;'), true);
+});
+
+test('compileSwarmCss returns empty when theme disabled and emits frosted glass + orbiting 4-color Antigravity borders when enabled', () => {
+  assert.equal(compileSwarmCss({ theme: { enabled: false } }), '');
+
+  const swarmCss = compileSwarmCss({
+    theme: { enabled: true, glassEnabled: true, glassBlur: 20, surfaceOpacity: 0.42, animatedLogoSpeed: 'fast' },
+  });
+  assert.equal(compileSwarmCss({
+    theme: { enabled: true, glassEnabled: true, glassBlur: 20, surfaceOpacity: 0.42, animatedLogoSpeed: 'fast' },
+  }), swarmCss);
+  assert.equal(swarmCss.includes('@property --ag-swarm-angle'), true);
+  assert.equal(swarmCss.includes('@keyframes ag-swarm-orbit'), true);
+  assert.equal(swarmCss.includes('--atelier-logo-dur: 3s;'), true);
+  assert.equal(swarmCss.includes('conic-gradient(from var(--ag-swarm-angle, 0deg), #4285F4, #EA4335, #FBBC05, #34A853, #4285F4)'), true);
+  assert.equal(swarmCss.includes('mask-composite: exclude;'), true);
+  assert.equal(swarmCss.includes('section.o2-th.running'), true);
+  assert.equal(swarmCss.includes('section.o2-run'), true);
+  assert.equal(swarmCss.includes('.o2-br.running .o2-card'), true);
+  assert.equal(swarmCss.includes('.o2-m.working .o2-tile'), true);
+  assert.equal(swarmCss.includes('.o2-m.needs_you .o2-tile'), true);
+  assert.equal(swarmCss.includes('section.o2-th.done'), true);
+  assert.equal(swarmCss.includes('html[data-theme="light"]'), true);
+  assert.equal(swarmCss.includes('prefers-reduced-motion: reduce'), true);
+});
+
+function createMockBrowserEnv({ storageMap = new Map(), withHead = false, withBody = false } = {}) {
+  const mutationObservers = [];
+
+  class MockClassList {
+    constructor(el) {
+      this.el = el;
+    }
+    _list() {
+      return String(this.el.className || '').split(/\s+/).filter(Boolean);
+    }
+    add(...cls) {
+      const set = new Set(this._list());
+      for (const c of cls) if (c) set.add(c);
+      this.el.className = Array.from(set).join(' ');
+    }
+    remove(...cls) {
+      const set = new Set(this._list());
+      for (const c of cls) set.delete(c);
+      this.el.className = Array.from(set).join(' ');
+    }
+    contains(c) {
+      return this._list().includes(c);
+    }
+    toggle(c, force) {
+      const has = this.contains(c);
+      const next = force === undefined ? !has : Boolean(force);
+      if (next) this.add(c);
+      else this.remove(c);
+      return next;
+    }
+  }
+
+  class MockStyle {
+    constructor() {
+      this._props = new Map();
+    }
+    setProperty(k, v) {
+      this._props.set(k, String(v));
+    }
+    getPropertyValue(k) {
+      return this._props.get(k) || '';
+    }
+    removeProperty(k) {
+      this._props.delete(k);
+    }
+  }
+
+  class MockElement {
+    constructor(tagName) {
+      this.nodeType = 1;
+      this.tagName = String(tagName || 'div').toUpperCase();
+      this.id = '';
+      this.className = '';
+      this.classList = new MockClassList(this);
+      this.attrs = new Map();
+      this.style = new MockStyle();
+      this.dataset = {};
+      this.children = [];
+      this.parentNode = null;
+      this._textContent = '';
+      this.textContentWrites = 0;
+      this._listeners = new Map();
+      this.shadowRoot = null;
+      this.paused = true;
+      this.readyState = 0;
+      this.naturalWidth = 0;
+      this.naturalHeight = 0;
+      this.videoWidth = 0;
+      this.videoHeight = 0;
+      this.complete = false;
+      this.width = 0;
+      this.height = 0;
+      this.src = '';
+    }
+    get parentElement() {
+      return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null;
+    }
+    get firstChild() {
+      return this.children[0] || null;
+    }
+    get nextSibling() {
+      if (!this.parentNode) return null;
+      const idx = this.parentNode.children.indexOf(this);
+      return idx >= 0 ? this.parentNode.children[idx + 1] || null : null;
+    }
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === doc.documentElement) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    get textContent() {
+      return this._textContent;
+    }
+    set textContent(v) {
+      this._textContent = String(v ?? '');
+      this.textContentWrites += 1;
+    }
+    setAttribute(k, v) {
+      if (k === 'id') this.id = String(v);
+      else if (k === 'class') this.className = String(v);
+      this.attrs.set(k, String(v));
+    }
+    getAttribute(k) {
+      if (k === 'id') return this.id || null;
+      if (k === 'class') return this.className || null;
+      return this.attrs.has(k) ? this.attrs.get(k) : null;
+    }
+    hasAttribute(k) {
+      if (k === 'id') return Boolean(this.id);
+      return this.attrs.has(k);
+    }
+    removeAttribute(k) {
+      if (k === 'id') this.id = '';
+      this.attrs.delete(k);
+    }
+    appendChild(child) {
+      if (child.parentNode) child.remove();
+      child.parentNode = this;
+      this.children.push(child);
+      notifyMutation(this, [child], []);
+      return child;
+    }
+    insertBefore(child, ref) {
+      if (!ref) return this.appendChild(child);
+      if (child.parentNode) child.remove();
+      const idx = this.children.indexOf(ref);
+      child.parentNode = this;
+      if (idx < 0) this.children.push(child);
+      else this.children.splice(idx, 0, child);
+      notifyMutation(this, [child], []);
+      return child;
+    }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) {
+        this.children.splice(idx, 1);
+        child.parentNode = null;
+        notifyMutation(this, [], [child]);
+      }
+      return child;
+    }
+    remove() {
+      if (this.parentNode) this.parentNode.removeChild(this);
+    }
+    attachShadow() {
+      this.shadowRoot = new MockElement('shadow-root');
+      return this.shadowRoot;
+    }
+    addEventListener(type, fn, opts) {
+      if (!this._listeners.has(type)) this._listeners.set(type, []);
+      this._listeners.get(type).push({ fn, once: Boolean(opts && opts.once) });
+    }
+    removeEventListener(type, fn) {
+      const list = this._listeners.get(type);
+      if (!list) return;
+      this._listeners.set(type, list.filter((e) => e.fn !== fn));
+    }
+    dispatch(type, ev = {}) {
+      const list = Array.from(this._listeners.get(type) || []);
+      for (const entry of list) {
+        if (entry.once) this.removeEventListener(type, entry.fn);
+        entry.fn(ev);
+      }
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+    }
+    load() {}
+    decode() {
+      return Promise.resolve();
+    }
+    getBoundingClientRect() {
+      return this._rect || { left: 0, top: 0, right: 100, bottom: 24, width: 100, height: 24 };
+    }
+    closest(sel) {
+      let cur = this;
+      while (cur) {
+        if (cur.matches(sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    matches(sel) {
+      const parts = sel.split(',').map((s) => s.trim()).filter(Boolean);
+      return parts.some((p) => {
+        if (p.includes(':not([data-wp-outgoing="1"])')) {
+          if (this.getAttribute('data-wp-outgoing') === '1') return false;
+          p = p.replace(':not([data-wp-outgoing="1"])', '');
+        }
+        if (p.startsWith('#')) return this.id === p.slice(1);
+        if (p.startsWith('.')) return this.classList.contains(p.slice(1));
+        if (p === 'video') return this.tagName === 'VIDEO';
+        if (p === 'img') return this.tagName === 'IMG';
+        const tagAttrM = /^([a-z]+)\[([^=\]]+)(?:="([^"]*)")?\]$/i.exec(p);
+        if (tagAttrM) {
+          if (this.tagName !== tagAttrM[1].toUpperCase()) return false;
+          return tagAttrM[3] !== undefined ? this.getAttribute(tagAttrM[2]) === tagAttrM[3] : this.hasAttribute(tagAttrM[2]);
+        }
+        const attrM = /^\[([^=\]]+)(?:="([^"]*)")?\]$/.exec(p);
+        if (attrM) {
+          return attrM[2] !== undefined ? this.getAttribute(attrM[1]) === attrM[2] : this.hasAttribute(attrM[1]);
+        }
+        return false;
+      });
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (node) => {
+        for (const ch of node.children) {
+          if (ch.nodeType === 1) {
+            if (ch.matches(sel)) out.push(ch);
+            walk(ch);
+          }
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    }
+  }
+
+  function notifyMutation(target, addedNodes, removedNodes) {
+    for (const obs of mutationObservers) {
+      if (!obs.active) continue;
+      for (const watch of obs.targets) {
+        if (watch.node === target || (watch.opts?.subtree && isDescendant(watch.node, target))) {
+          obs.cb([{ type: 'childList', target, addedNodes, removedNodes }]);
+          break;
+        }
+      }
+    }
+  }
+
+  function isDescendant(parent, node) {
+    let cur = node;
+    while (cur) {
+      if (cur === parent) return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  class MockMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.targets = [];
+      this.active = false;
+      mutationObservers.push(this);
+    }
+    observe(node, opts) {
+      this.active = true;
+      this.targets.push({ node, opts });
+    }
+    disconnect() {
+      this.active = false;
+      this.targets = [];
+    }
+  }
+
+  const html = new MockElement('html');
+  const docListeners = new Map();
+  const doc = {
+    documentElement: html,
+    head: null,
+    body: null,
+    hidden: false,
+    hasFocus: () => true,
+    createElement: (tag) => new MockElement(tag),
+    createElementNS: (_ns, tag) => new MockElement(tag),
+    createTextNode: (t) => ({ nodeType: 3, nodeValue: String(t), remove() {}, parentNode: null }),
+    getElementById(id) {
+      const walk = (node) => {
+        if (!node) return null;
+        if (node.id === id) return node;
+        for (const ch of node.children || []) {
+          const found = walk(ch);
+          if (found) return found;
+        }
+        return null;
+      };
+      return walk(html);
+    },
+    querySelectorAll: (sel) => html.querySelectorAll(sel),
+    querySelector: (sel) => html.querySelector(sel),
+    addEventListener(type, fn, opts) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push({ fn, once: Boolean(opts && opts.once) });
+    },
+    removeEventListener(type, fn) {
+      const list = docListeners.get(type);
+      if (!list) return;
+      docListeners.set(type, list.filter((e) => e.fn !== fn));
+    },
+  };
+
+  if (withHead) {
+    doc.head = new MockElement('head');
+    html.appendChild(doc.head);
+  }
+  if (withBody) {
+    doc.body = new MockElement('body');
+    html.appendChild(doc.body);
+  }
+
+  const win = {
+    document: doc,
+    innerWidth: 1440,
+    innerHeight: 900,
+    MutationObserver: MockMutationObserver,
+    TextEncoder,
+    localStorage: {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v)),
+      removeItem: (k) => storageMap.delete(k),
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (fn) => {
+      fn(Date.now());
+      return 1;
+    },
+    cancelAnimationFrame() {},
+    setTimeout,
+    clearTimeout,
+    location: { href: 'app://antigravity/index.html' },
+    NodeFilter: { SHOW_TEXT: 4 },
+  };
+  win.window = win;
+  win.globalThis = win;
+
+  function attachBodyNow() {
+    if (!doc.body) {
+      doc.body = new MockElement('body');
+      html.appendChild(doc.body);
+    }
+    return doc.body;
+  }
+
+  return { win, doc, html, attachBodyNow, storageMap };
+}
+
+test('in-app runtime boots safely at document_start, hydrates Frame-0 from boot cache, avoids CSS/media rewrites on reconcile, and crossfades wallpapers without dark flash', async () => {
+  const storageMap = new Map();
+  const compiledCss = compileThemeCss({
+    theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' },
+    wallpaper: { enabled: true, activeId: 'wp-img-1' },
+  });
+  const payload1 = {
+    config: {
+      theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' },
+      wallpaper: { enabled: true, activeId: 'wp-img-1', opacity: 0.75, blur: 0, dim: 0.3, fit: 'cover', pauseOnBlur: false },
+      composer: { showContextMeter: true, showModelLogos: true },
+      ui: { language: 'en', showQuickLauncher: true },
+    },
+    compiledCss,
+    vault: [
+      { id: 'wp-img-1', kind: 'scene-image', mediaRel: 'bg1.png', sizeBytes: 1024 },
+      { id: 'wp-vid-2', kind: 'video', mediaRel: 'bg2.mp4', sizeBytes: 2048 },
+    ],
+    studioUrl: 'http://127.0.0.1:19420',
+  };
+
+  // 1. document_start boot BEFORE head or body exists
+  const env1 = createMockBrowserEnv({ storageMap, withHead: false, withBody: false });
+  vm.runInNewContext(RUNTIME_SRC, env1.win);
+  assert.equal(Boolean(env1.win.__AG_ATELIER__), true);
+  env1.win.__AG_ATELIER__.applyUpdate(payload1);
+
+  const style1 = env1.doc.getElementById('ag-atelier-theme-css');
+  assert.ok(style1, 'theme <style> must mount immediately onto documentElement at document_start');
+  assert.equal(style1.parentNode, env1.html);
+  assert.equal(style1.textContentWrites, 1);
+  assert.equal(env1.html.getAttribute('data-ag-atelier'), 'on');
+  // Wallpaper attr MUST stay off until media actually decodes (zero blank/black flash)
+  assert.equal(env1.html.getAttribute('data-ag-atelier-wallpaper'), null);
+
+  // Compact boot cache must be saved and strictly < 64 KB
+  const rawCache = storageMap.get('ag_atelier_boot_cache_v1');
+  assert.ok(rawCache, 'ag_atelier_boot_cache_v1 must be populated');
+  assert.equal(Buffer.byteLength(rawCache, 'utf8') < 64 * 1024, true);
+  const parsedCache = JSON.parse(rawCache);
+  assert.equal(parsedCache.themeEnabled, true);
+  assert.equal(parsedCache.wallpaperOn, true);
+  assert.equal(parsedCache.hostThemeAttr, 'dark');
+  assert.equal(parsedCache.wallpaperBgColor, '#090D16');
+  assert.equal(typeof parsedCache.savedAt, 'number');
+
+  // When <body> appears later, whenBodyReady mounts wallpaper root & quick launcher automatically
+  env1.attachBodyNow();
+  const wpRoot = env1.doc.getElementById('ag-atelier-wallpaper-root');
+  assert.ok(wpRoot, 'wallpaper root must mount once body exists');
+  assert.equal(wpRoot.parentNode, env1.doc.body);
+  assert.ok(env1.doc.getElementById('ag-atelier-panel-host'), 'quick panel must mount once body exists');
+
+  const media1 = wpRoot.querySelector('.ag-atelier-wp-media');
+  assert.ok(media1);
+  assert.equal(media1.getAttribute('data-wp-entering'), '1');
+  assert.equal(env1.html.getAttribute('data-ag-atelier-wallpaper'), null);
+
+  // Trigger image load + decode -> now html[data-ag-atelier-wallpaper="on"] turns on & entering clears
+  media1.naturalWidth = 1920;
+  media1.naturalHeight = 1080;
+  media1.dispatch('load');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(env1.html.getAttribute('data-ag-atelier-wallpaper'), 'on');
+  assert.equal(media1.getAttribute('data-wp-entering'), null);
+
+  // 2. Three consecutive identical reconciles -> 0 CSS rewrites & 0 wallpaper node recreations
+  const writesBefore = style1.textContentWrites;
+  env1.win.__AG_ATELIER__.applyUpdate(payload1);
+  env1.win.__AG_ATELIER__.applyUpdate(payload1);
+  env1.win.__AG_ATELIER__.applyUpdate(payload1);
+  assert.equal(style1.textContentWrites, writesBefore, 'identical reconciles must perform 0 <style> rewrites');
+  assert.equal(wpRoot.querySelector('.ag-atelier-wp-media'), media1, 'identical reconciles must touch 0 wallpaper media nodes');
+
+  // 3. Wallpaper switch -> outgoing media stays underneath until incoming video decodes (loadeddata)
+  const payload2 = {
+    ...payload1,
+    config: { ...payload1.config, wallpaper: { ...payload1.config.wallpaper, activeId: 'wp-vid-2' } },
+  };
+  env1.win.__AG_ATELIER__.applyUpdate(payload2);
+  const mediasDuringSwitch = wpRoot.querySelectorAll('.ag-atelier-wp-media');
+  assert.equal(mediasDuringSwitch.length, 2, 'outgoing media must remain underneath while incoming decodes');
+  assert.equal(mediasDuringSwitch[0], media1);
+  assert.equal(media1.getAttribute('data-wp-outgoing'), '1');
+  const media2 = mediasDuringSwitch[1];
+  assert.equal(media2.tagName, 'VIDEO');
+  assert.equal(media2.getAttribute('data-wp-entering'), '1');
+  assert.equal(env1.html.getAttribute('data-ag-atelier-wallpaper'), 'on');
+
+  // Decode video first frame -> incoming reveals, outgoing cleaned up after 180ms
+  media2.readyState = 2;
+  media2.videoWidth = 1920;
+  media2.videoHeight = 1080;
+  media2.dispatch('loadeddata');
+  assert.equal(media2.getAttribute('data-wp-entering'), null);
+  await new Promise((r) => setTimeout(r, 230));
+  assert.equal(wpRoot.querySelectorAll('.ag-atelier-wp-media').length, 1);
+  assert.equal(wpRoot.querySelector('.ag-atelier-wp-media'), media2);
+  env1.win.__AG_ATELIER__.destroy();
+
+  // 4. Reload / fresh window at document_start hydrates synchronously from boot cache BEFORE applyUpdate()
+  const env2 = createMockBrowserEnv({ storageMap, withHead: false, withBody: false });
+  vm.runInNewContext(RUNTIME_SRC, env2.win);
+  const hydratedStyle = env2.doc.getElementById('ag-atelier-theme-css');
+  assert.ok(hydratedStyle, 'fresh window must hydrate <style> synchronously from ag_atelier_boot_cache_v1');
+  assert.equal(hydratedStyle.textContent, compiledCss);
+  assert.equal(hydratedStyle.textContentWrites, 1);
+  assert.equal(env2.html.getAttribute('data-ag-atelier'), 'on');
+  assert.equal(env2.html.getAttribute('data-ag-atelier-host-theme'), 'dark');
+  assert.equal(env2.html.getAttribute('data-ag-atelier-wallpaper'), null);
+
+  // First CDP applyUpdate with identical CSS causes 0 additional <style> rewrites
+  env2.win.__AG_ATELIER__.applyUpdate(payload1);
+  assert.equal(hydratedStyle.textContentWrites, 1, 'hydrated <style> must not rewrite on matching first applyUpdate');
+  env2.win.__AG_ATELIER__.destroy();
+});
+
+test('in-app runtime tags docked environment selector bar, wrapper, and composer only when present, handles full-width detection, and cleans up on removal and destroy', () => {
+  const env = createMockBrowserEnv({ withHead: true, withBody: true });
+  const { doc, win } = env;
+
+  // Build Home / New Conversation composer DOM with env selector bar
+  const inputBox = doc.createElement('div');
+  inputBox.setAttribute('data-testid', 'agent-input-box');
+  const surfaceComposer = doc.createElement('div');
+  surfaceComposer.className = 'surface-composer relative flex flex-col p-px rounded-2xl';
+  const gridWrap = doc.createElement('div');
+  gridWrap.className = 'grid';
+  const overflowWrap = doc.createElement('div');
+  overflowWrap.className = 'min-h-0 overflow-hidden';
+  const fitWrap = doc.createElement('div');
+  fitWrap.className = 'h-fit';
+  const toolbar = doc.createElement('div');
+  toolbar.setAttribute('data-testid', 'input-box-bottom-toolbar');
+  const flexRow = doc.createElement('div');
+  flexRow.className = 'flex items-center';
+  const envBar = doc.createElement('div');
+  envBar.className = 'no-focus-agent-input min-w-0';
+  envBar._rect = { left: 531, top: 861, right: 974, bottom: 901, width: 443, height: 40 };
+  const locBtn = doc.createElement('button');
+  locBtn.setAttribute('data-testid', 'location-selector-trigger');
+  const projBtn = doc.createElement('button');
+  projBtn.setAttribute('data-testid', 'project-selector-trigger');
+  const envBtn = doc.createElement('button');
+  envBtn.setAttribute('aria-label', 'Select Environment');
+  envBar.appendChild(locBtn);
+  envBar.appendChild(projBtn);
+  envBar.appendChild(envBtn);
+  flexRow.appendChild(envBar);
+  toolbar.appendChild(flexRow);
+  fitWrap.appendChild(toolbar);
+  overflowWrap.appendChild(fitWrap);
+  gridWrap.appendChild(overflowWrap);
+
+  const dockedCard = doc.createElement('div');
+  dockedCard.className = 'surface-composer-card';
+  dockedCard._rect = { left: 531, top: 900, right: 1389, bottom: 982, width: 858, height: 82 };
+
+  surfaceComposer.appendChild(gridWrap);
+  surfaceComposer.appendChild(dockedCard);
+  inputBox.appendChild(surfaceComposer);
+  doc.body.appendChild(inputBox);
+
+  // Build a separate normal conversation composer WITHOUT env selector triggers
+  const normalBox = doc.createElement('div');
+  normalBox.setAttribute('data-testid', 'agent-input-box');
+  const normalSurface = doc.createElement('div');
+  normalSurface.className = 'surface-composer';
+  const normalCard = doc.createElement('div');
+  normalCard.className = 'surface-composer-card';
+  normalSurface.appendChild(normalCard);
+  normalBox.appendChild(normalSurface);
+  doc.body.appendChild(normalBox);
+
+  const compiledCss = compileThemeCss({ theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' } });
+  const payload = {
+    config: {
+      theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' },
+      wallpaper: { enabled: false, activeId: '' },
+      composer: { showContextMeter: false, showModelLogos: false },
+      ui: { language: 'en', showQuickLauncher: false },
+    },
+    compiledCss,
+    vault: [],
+    studioUrl: 'http://127.0.0.1:19420',
+  };
+
+  vm.runInNewContext(RUNTIME_SRC, win);
+  win.__AG_ATELIER__.applyUpdate(payload);
+
+  // Compact docked state
+  assert.equal(envBar.getAttribute('data-ag-atelier-env-bar'), '1');
+  assert.equal(surfaceComposer.getAttribute('data-ag-atelier-env-dock-parent'), '1');
+  assert.equal(gridWrap.getAttribute('data-ag-atelier-env-bar-wrap'), '1');
+  assert.equal(dockedCard.getAttribute('data-ag-atelier-env-docked'), '1');
+  assert.equal(dockedCard.getAttribute('data-ag-atelier-env-full'), null);
+
+  // Normal composer without env bar MUST NOT be tagged
+  assert.equal(normalSurface.getAttribute('data-ag-atelier-env-dock-parent'), null);
+  assert.equal(normalCard.getAttribute('data-ag-atelier-env-docked'), null);
+
+  // Full-width env bar detection
+  envBar._rect = { left: 531, top: 861, right: 1389, bottom: 901, width: 858, height: 40 };
+  win.__AG_ATELIER__.applyUpdate({ ...payload, config: { ...payload.config, theme: { ...payload.config.theme } } });
+  assert.equal(dockedCard.getAttribute('data-ag-atelier-env-full'), '1');
+
+  // Removing env bar clears stale dock attributes on next sync
+  gridWrap.remove();
+  win.__AG_ATELIER__.applyUpdate(payload);
+  assert.equal(surfaceComposer.getAttribute('data-ag-atelier-env-dock-parent'), null);
+  assert.equal(dockedCard.getAttribute('data-ag-atelier-env-docked'), null);
+  assert.equal(dockedCard.getAttribute('data-ag-atelier-env-full'), null);
+
+  // Re-attach and verify destroy() removes all dock attributes cleanly
+  surfaceComposer.insertBefore(gridWrap, dockedCard);
+  win.__AG_ATELIER__.applyUpdate(payload);
+  assert.equal(envBar.getAttribute('data-ag-atelier-env-bar'), '1');
+  assert.equal(dockedCard.getAttribute('data-ag-atelier-env-docked'), '1');
+
+  win.__AG_ATELIER__.destroy();
+  assert.equal(envBar.getAttribute('data-ag-atelier-env-bar'), null);
+  assert.equal(surfaceComposer.getAttribute('data-ag-atelier-env-dock-parent'), null);
+  assert.equal(gridWrap.getAttribute('data-ag-atelier-env-bar-wrap'), null);
+  assert.equal(dockedCard.getAttribute('data-ag-atelier-env-docked'), null);
+  assert.equal(dockedCard.getAttribute('data-ag-atelier-env-full'), null);
+});

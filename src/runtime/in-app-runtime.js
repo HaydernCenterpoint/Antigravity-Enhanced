@@ -1,0 +1,5033 @@
+/* Antigravity Atelier - In-App Browser Runtime (Safe DOM API only) */
+(function (root) {
+  'use strict';
+  const G = root || (typeof globalThis !== 'undefined' ? globalThis : window);
+  if (!G || !G.document) return;
+  if (G.__AG_ATELIER__ && typeof G.__AG_ATELIER__.destroy === 'function') {
+    G.__AG_ATELIER__.destroy();
+  }
+
+  const STYLE_ID = 'ag-atelier-theme-css';
+  const WALLPAPER_ID = 'ag-atelier-wallpaper-root';
+  const PANEL_HOST_ID = 'ag-atelier-panel-host';
+  const TELEMETRY_WRAP_ID = 'ag-atelier-telemetry-wrap';
+  const BELOW_COMPOSER_BAR_ID = 'ag-atelier-below-composer-bar';
+  const SPEED_BADGE_ID = 'ag-atelier-speed-badge';
+  const CONTEXT_METER_ID = 'ag-atelier-context-meter';
+  const CONTEXT_POPOVER_ID = 'ag-atelier-context-popover';
+  const MODEL_QUOTA_BAR_ID = 'ag-atelier-model-quota-bar';
+  const SYNCED_QUOTA_STORAGE_KEY = 'ag_atelier_synced_quota_v1';
+  const BOOT_CACHE_STORAGE_KEY = 'ag_atelier_boot_cache_v1';
+  const BOOT_CACHE_MAX_BYTES = 64 * 1024 - 1;
+  const LOGO_CLASS = 'ag-atelier-model-logo';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  const PRESET_SWATCHES = [
+    { id: 'midnight-glass', label: 'Midnight', bg: '#090D16', accent: '#38BDF8' },
+    { id: 'obsidian-slate', label: 'Obsidian', bg: '#0B0C10', accent: '#818CF8' },
+    { id: 'tokyo-night', label: 'Tokyo', bg: '#1A1B26', accent: '#7AA2F7' },
+    { id: 'frosted-daylight', label: 'Daylight', bg: '#F3F6FB', accent: '#2563EB' },
+    { id: 'warm-paper', label: 'Paper', bg: '#F7F4EC', accent: '#C25934' },
+    { id: 'nord-snow', label: 'Nord', bg: '#ECEFF4', accent: '#5E81AC' },
+  ];
+
+  const MODEL_BRAND_RULES = [
+    { id: 'gemini', label: 'Google Gemini', accent: '#4285F4', ctx: 1000000, re: /\b(?:gemini|gemma|imagen|veo)\b/i },
+    { id: 'claude', label: 'Anthropic Claude', accent: '#D97757', ctx: 200000, re: /\b(?:claude|opus|sonnet|haiku|anthropic)\b/i },
+    { id: 'openai', label: 'OpenAI', accent: '#10A37F', ctx: 200000, re: /\b(?:gpt|openai|chatgpt|codex|o1|o3|o4)(?:-[a-z0-9.]+)?\b/i },
+    { id: 'deepseek', label: 'DeepSeek', accent: '#4D6BFE', ctx: 128000, re: /\b(?:deepseek)\b/i },
+    { id: 'qwen', label: 'Qwen', accent: '#6366F1', ctx: 256000, re: /\b(?:qwen)\b/i },
+    { id: 'llama', label: 'Meta Llama', accent: '#0668E1', ctx: 128000, re: /\b(?:llama|meta)\b/i },
+    { id: 'grok', label: 'xAI Grok', accent: '#E2E8F0', ctx: 256000, re: /\b(?:grok|xai)\b/i },
+    { id: 'mistral', label: 'Mistral', accent: '#F97316', ctx: 128000, re: /\b(?:mistral|codestral|devstral|mixtral)\b/i },
+  ];
+  const ROLE_PREFIX_RE = /^(?:orchestrator|agent|planner|assistant|worker)\s+/i;
+
+  const I18N = {
+    vi: {
+      title: 'Atelier',
+      tabs: { theme: 'Giao diện', wallpaper: 'Hình nền', bar: 'Thanh' },
+      themeOn: 'Tùy biến giao diện',
+      presets: 'Bộ màu',
+      glassBlur: 'Độ mờ kính',
+      customCss: 'Custom CSS',
+      contextMeter: 'Thanh Context',
+      modelLogos: 'Logo các Model',
+      animatedLogo: 'Logo A đa sắc động',
+      wallpaperOn: 'Bật hình nền',
+      wpOpacity: 'Độ rõ nền',
+      wpBlur: 'Làm mờ nền',
+      wpDim: 'Lớp phủ tối',
+      wpVault: 'Hình nền đã cài',
+      noVault: 'Chưa cài hình nền',
+      wpStatus: {
+        off: 'Đang tắt',
+        loading: 'Đang tải...',
+        playing: 'Đang phát',
+        'preview-fallback': 'Ảnh xem trước',
+        error: 'Lỗi tải nền',
+      },
+      openStudio: 'Mở Config Studio',
+      close: 'Đóng',
+      toggleTip: 'Antigravity Atelier (Ctrl+Shift+Alt+T)',
+    },
+    en: {
+      title: 'Atelier',
+      tabs: { theme: 'Theme', wallpaper: 'Wallpaper', bar: 'Bar' },
+      themeOn: 'Custom Theme',
+      presets: 'Presets',
+      glassBlur: 'Glass Blur',
+      customCss: 'Custom CSS',
+      contextMeter: 'Context Meter',
+      modelLogos: 'Model Logos',
+      animatedLogo: 'Animated A Logo',
+      wallpaperOn: 'Wallpaper Backdrop',
+      wpOpacity: 'Opacity',
+      wpBlur: 'Blur',
+      wpDim: 'Dim Scrim',
+      wpVault: 'Installed Wallpapers',
+      noVault: 'No wallpaper selected',
+      wpStatus: {
+        off: 'Off',
+        loading: 'Loading...',
+        playing: 'Playing',
+        'preview-fallback': 'Preview fallback',
+        error: 'Load failed',
+      },
+      openStudio: 'Open Config Studio',
+      close: 'Close',
+      toggleTip: 'Antigravity Atelier (Ctrl+Shift+Alt+T)',
+    },
+  };
+
+  function el(tag, attrs, children) {
+    const node = G.document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === undefined || v === null) continue;
+        if (k === 'className') node.className = v;
+        else if (k === 'textContent') node.textContent = v;
+        else if (k === 'style' && typeof v === 'object') Object.assign(node.style, v);
+        else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+        else node.setAttribute(k, String(v));
+      }
+    }
+    if (Array.isArray(children)) {
+      for (const child of children) {
+        if (child === null || child === undefined) continue;
+        node.appendChild(typeof child === 'string' ? G.document.createTextNode(child) : child);
+      }
+    }
+    return node;
+  }
+
+  function svgEl(tag, attrs, children) {
+    const node = G.document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === undefined || v === null) continue;
+        if (k === 'className') node.setAttribute('class', String(v));
+        else node.setAttribute(k, String(v));
+      }
+    }
+    if (Array.isArray(children)) {
+      for (const child of children) {
+        if (child) node.appendChild(child);
+      }
+    }
+    return node;
+  }
+
+  function detectBrand(text) {
+    const src = String(text || '').trim();
+    for (const rule of MODEL_BRAND_RULES) {
+      if (rule.re.test(src)) {
+        let ctx = rule.ctx;
+        if (rule.id === 'claude' && /\b1m\b/i.test(src)) ctx = 1000000;
+        else if (rule.id === 'openai' && /\b(?:gpt-5|codex)\b/i.test(src)) ctx = 400000;
+        return { id: rule.id, label: rule.label, accent: rule.accent, ctx };
+      }
+    }
+    return null;
+  }
+
+  function formatTokens(n) {
+    const val = Math.max(0, Math.round(Number(n) || 0));
+    if (val >= 1000000) {
+      const m = val / 1000000;
+      return Number.isInteger(m) ? `${m}M` : `${m.toFixed(1).replace(/\.0$/, '')}M`;
+    }
+    if (val >= 1000) {
+      const k = val / 1000;
+      return k >= 100 || Number.isInteger(k) ? `${Math.round(k)}K` : `${k.toFixed(1).replace(/\.0$/, '')}K`;
+    }
+    return String(val);
+  }
+
+  let gemGradSeq = 0;
+
+  function buildBrandSvg(brandId) {
+    if (brandId === 'gemini') {
+      const seq = ++gemGradSeq;
+      const clipId = `ag-gem-clip-${seq}`;
+      const gTop = `ag-gem-top-${seq}`;
+      const gLeft = `ag-gem-left-${seq}`;
+      const gBot = `ag-gem-bot-${seq}`;
+      const starPath =
+        'M12 1.2C12.95 1.2 13.7 6.95 14.95 9.05C17.05 10.3 22.8 11.05 22.8 12C22.8 12.95 17.05 13.7 14.95 14.95C13.7 17.05 12.95 22.8 12 22.8C11.05 22.8 10.3 17.05 9.05 14.95C6.95 13.7 1.2 12.95 1.2 12C1.2 11.05 6.95 10.3 9.05 9.05C10.3 6.95 11.05 1.2 12 1.2Z';
+      return svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+        svgEl('defs', null, [
+          svgEl('clipPath', { id: clipId }, [svgEl('path', { d: starPath })]),
+          svgEl('radialGradient', { id: gTop, cx: '0.5', cy: '0.12', r: '0.58' }, [
+            svgEl('stop', { offset: '0%', 'stop-color': '#EA4335' }),
+            svgEl('stop', { offset: '100%', 'stop-color': '#EA4335', 'stop-opacity': '0' }),
+          ]),
+          svgEl('radialGradient', { id: gLeft, cx: '0.12', cy: '0.5', r: '0.58' }, [
+            svgEl('stop', { offset: '0%', 'stop-color': '#FBBC04' }),
+            svgEl('stop', { offset: '100%', 'stop-color': '#FBBC04', 'stop-opacity': '0' }),
+          ]),
+          svgEl('radialGradient', { id: gBot, cx: '0.5', cy: '0.88', r: '0.58' }, [
+            svgEl('stop', { offset: '0%', 'stop-color': '#34A853' }),
+            svgEl('stop', { offset: '100%', 'stop-color': '#34A853', 'stop-opacity': '0' }),
+          ]),
+        ]),
+        svgEl('g', { 'clip-path': `url(#${clipId})` }, [
+          svgEl('rect', { x: '0', y: '0', width: '24', height: '24', fill: '#4285F4' }),
+          svgEl('rect', { x: '0', y: '0', width: '24', height: '24', fill: `url(#${gTop})` }),
+          svgEl('rect', { x: '0', y: '0', width: '24', height: '24', fill: `url(#${gLeft})` }),
+          svgEl('rect', { x: '0', y: '0', width: '24', height: '24', fill: `url(#${gBot})` }),
+        ]),
+      ]);
+    }
+    if (brandId === 'claude') {
+      return svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+        svgEl('path', {
+          d: 'M12.1 1.6l.95 7.45 4.8-5.7 1.3 1-4.3 6.2 6.85-2.75.6 1.55-7.05 2.05 6.85 2.9-.7 1.5-6.6-3.45 4.1 6.3-1.4.9-4.55-6-.95 7.6-1.65-.1.95-7.55-4.75 5.65-1.35-1.05 4.4-6.15-6.95 2.6-.55-1.55 7.1-2-6.8-2.95.65-1.5 6.65 3.45-4.05-6.3 1.4-.9 4.5 6 .9-7.55z',
+          fill: '#D97757',
+        }),
+      ]);
+    }
+    if (brandId === 'openai') {
+      return svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+        svgEl('path', {
+          d: 'M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z',
+          fill: 'currentColor',
+        }),
+      ]);
+    }
+    if (brandId === 'deepseek') {
+      return svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+        svgEl('circle', { cx: '12', cy: '12', r: '9.5', fill: '#4D6BFE' }),
+        svgEl('path', {
+          d: 'M7 13.5C8.5 9.5 14 7.5 17.5 10C15 11 13.5 13.5 13 16.5C10.5 16.5 8.2 15.3 7 13.5Z',
+          fill: '#FFFFFF',
+        }),
+      ]);
+    }
+    if (brandId === 'qwen') {
+      return svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+        svgEl('path', {
+          d: 'M12 2.5L20.5 7.25V16.75L12 21.5L3.5 16.75V7.25L12 2.5Z',
+          fill: 'rgba(99,102,241,0.18)',
+          stroke: '#818CF8',
+          'stroke-width': '1.9',
+        }),
+        svgEl('circle', { cx: '12', cy: '11.5', r: '3.6', fill: 'none', stroke: '#C7D2FE', 'stroke-width': '1.9' }),
+        svgEl('line', { x1: '14.5', y1: '14', x2: '17.2', y2: '16.8', stroke: '#C7D2FE', 'stroke-width': '1.9', 'stroke-linecap': 'round' }),
+      ]);
+    }
+    if (brandId === 'llama') {
+      return svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+        svgEl('path', {
+          d: 'M4.5 13.5C4.5 9.8 7 7.5 9.4 7.5C11.4 7.5 12.2 9.4 12.8 11.1C13.5 9.3 14.7 7.5 16.7 7.5C18.9 7.5 20.5 9.8 20.5 13.2C20.5 15.8 18.9 17.2 17 17.2C14.8 17.2 13.5 15.1 12.5 13.2C11.5 15.1 10.2 17.2 8 17.2C5.9 17.2 4.5 15.8 4.5 13.5Z',
+          fill: 'none',
+          stroke: '#3B82F6',
+          'stroke-width': '2.1',
+          'stroke-linejoin': 'round',
+        }),
+      ]);
+    }
+    if (brandId === 'grok') {
+      return svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+        svgEl('circle', { cx: '12', cy: '12', r: '8.5', fill: 'none', stroke: '#E2E8F0', 'stroke-width': '1.8' }),
+        svgEl('line', { x1: '6.5', y1: '17.5', x2: '17.5', y2: '6.5', stroke: '#F8FAFC', 'stroke-width': '2.1', 'stroke-linecap': 'round' }),
+      ]);
+    }
+    if (brandId === 'mistral') {
+      return svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+        svgEl('rect', { x: '3', y: '4', width: '5', height: '4', fill: '#FBBF24' }),
+        svgEl('rect', { x: '16', y: '4', width: '5', height: '4', fill: '#FBBF24' }),
+        svgEl('rect', { x: '3', y: '9', width: '18', height: '4', fill: '#F97316' }),
+        svgEl('rect', { x: '3', y: '14', width: '6', height: '5', fill: '#EA580C' }),
+        svgEl('rect', { x: '15', y: '14', width: '6', height: '5', fill: '#EA580C' }),
+      ]);
+    }
+    return svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+      svgEl('circle', { cx: '12', cy: '12', r: '7', fill: 'none', stroke: '#94A3B8', 'stroke-width': '2' }),
+      svgEl('circle', { cx: '12', cy: '12', r: '2.5', fill: '#94A3B8' }),
+    ]);
+  }
+
+  function buildGoogleSparkMark(size, animated = false) {
+    if (animated) {
+      const gradId = `ag-fab-grad-${++gemGradSeq}`;
+      return svgEl('svg', { className: 'fab-spark', width: String(size), height: String(size), viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+        svgEl('defs', null, [
+          svgEl('linearGradient', { id: gradId, x1: '0%', y1: '0%', x2: '100%', y2: '100%', gradientUnits: 'objectBoundingBox' }, [
+            svgEl('stop', { offset: '0%', 'stop-color': '#4285F4' }),
+            svgEl('stop', { offset: '25%', 'stop-color': '#EA4335' }),
+            svgEl('stop', { offset: '50%', 'stop-color': '#FBBC04' }),
+            svgEl('stop', { offset: '75%', 'stop-color': '#34A853' }),
+            svgEl('stop', { offset: '100%', 'stop-color': '#4285F4' }),
+            svgEl('animateTransform', {
+              attributeName: 'gradientTransform',
+              type: 'rotate',
+              from: '0 0.5 0.5',
+              to: '360 0.5 0.5',
+              dur: '5s',
+              repeatCount: 'indefinite',
+            }),
+          ]),
+        ]),
+        svgEl('path', {
+          d: 'M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z',
+          fill: `url(#${gradId})`,
+        }),
+      ]);
+    }
+    return svgEl('svg', { width: String(size), height: String(size), viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+      svgEl('path', {
+        d: 'M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z',
+        fill: '#4285F4',
+      }),
+      svgEl('path', { d: 'M12 2L14.6 9.4L12 12V2Z', fill: '#EA4335' }),
+      svgEl('path', { d: 'M2 12L9.4 9.4L12 12H2Z', fill: '#FBBC04' }),
+      svgEl('path', { d: 'M12 12L14.6 14.6L12 22V12Z', fill: '#34A853' }),
+    ]);
+  }
+
+  function loadSyncedQuota() {
+    try {
+      const raw = G.localStorage?.getItem(SYNCED_QUOTA_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.version === 2 && parsed.buckets && typeof parsed.buckets === 'object') {
+        return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  let state = {
+    config: null,
+    compiledCss: '',
+    vault: [],
+    studioUrl: 'http://127.0.0.1:19420',
+    mediaBlobUrl: '',
+    drawerOpen: false,
+    drawerTab: 'theme',
+    wpMenuOpen: false,
+    wallpaperStatus: 'off',
+    wallpaperRevealed: false,
+    activeMediaKey: '',
+    objectUrls: [],
+    mediaBlobs: new Map(),
+    pendingBlobs: new Map(),
+    httpMediaFailed: new Set(),
+    transcriptTokens: null,
+    transcriptBreakdown: null,
+    transcriptMeta: null,
+    transcriptSpeed: null,
+    transcriptConvId: '',
+    lastTranscriptFetchAt: 0,
+    liveTokPerSec: null,
+    isStreamingNow: false,
+    streamLastLen: 0,
+    streamLastTs: 0,
+    contextPopoverOpen: false,
+    ctxExpandSession: false,
+    syncedQuota: loadSyncedQuota(),
+  };
+
+  const DIRTY_HOST = 1 << 0;
+  const DIRTY_HOLE = 1 << 1;
+  const DIRTY_MENU = 1 << 2;
+  const DIRTY_COMPOSER = 1 << 3;
+  const DIRTY_TELEMETRY = 1 << 4;
+  const DIRTY_FRAMING = 1 << 5;
+  const DIRTY_FRAME_MASK = DIRTY_HOST | DIRTY_HOLE | DIRTY_FRAMING | DIRTY_MENU;
+  const OWN_ANCESTOR_SEL = `#${PANEL_HOST_ID},#${TELEMETRY_WRAP_ID},#${BELOW_COMPOSER_BAR_ID},#${CONTEXT_POPOVER_ID},#${MODEL_QUOTA_BAR_ID},.ag-atelier-inline-drawer,#${WALLPAPER_ID}`;
+  const MENU_CONTAINER_SEL = '[data-testid="model-selector-panel"],[role="menu"],[role="listbox"],[data-radix-popper-content-wrapper],.agy-fastpick,.atelier-model-menu';
+  const HOLE_OBS_SEL = '[data-main-content-body],[data-side-panel-body],[data-browser-hole],[data-testid="aux-pane-split"]';
+
+  let isDestroyed = false;
+  let baseObserversAttached = false;
+  let bodyObserversAttached = false;
+  let hydrationScheduled = false;
+  const bootStartedAt = Date.now();
+  let lastAppliedCss = '';
+  let lastBootCacheSig = '';
+  let lastFramingSig = '';
+  let lastFramingMediaNode = null;
+  let wpRevealFallbackTimer = null;
+  let bodyReadyObserver = null;
+  let bodyReadyDclAttached = false;
+  const bodyReadyQueue = new Set();
+  let styleObserver = null;
+  let domObserver = null;
+  let triggerObserver = null;
+  const observedModelTriggers = new WeakSet();
+  let isMutatingModelLogos = false;
+  let holeResizeObserver = null;
+  const observedHoleTargets = new Set();
+  let lastHasHole = false;
+  let holeTrackUntil = 0;
+  let lastClipPath = '';
+  let lastCtxMeterSig = '';
+  let wpSwapSeq = 0;
+  const spriteControllers = new WeakMap();
+  const activeSpriteControllers = new Set();
+  const managedTimers = new Set();
+  let streamIdleTimer = null;
+  let pendingDirtyFlags = 0;
+  let deferredWhileHidden = 0;
+  let composerFlushDue = false;
+  let syncRafId = 0;
+  let syncDebounceTimer = null;
+  let telemetryTimer = null;
+  let lastTelemetryRunAt = 0;
+  let pointerMoveAttached = false;
+  let quotaSyncInFlight = false;
+  let lastQuotaAttemptAt = 0;
+  let selectionInFlight = false;
+  let quotaBucketTab = '';
+  let expandedDrawerKey = '';
+  let drawerTouchedThisOpen = false;
+  let lastModelMenuOpen = false;
+  const discoveredEffortLevels = new Map();
+  let discoveredOrchModels = null;
+  let orchSelectedModel = '';
+  let orchSelectedEffort = '';
+  const boundRowClicks = new WeakSet();
+  let mediaQueryList = null;
+  let eventSource = null;
+  let currentEventUrl = '';
+  let panelHost = null;
+  let panelShadow = null;
+  let launcherBtn = null;
+  let drawerEl = null;
+
+  function rafSchedule(fn) {
+    return typeof G.requestAnimationFrame === 'function' ? G.requestAnimationFrame(fn) : setTimeout(fn, 16);
+  }
+
+  function rafCancel(id) {
+    if (!id) return;
+    if (typeof G.cancelAnimationFrame === 'function') G.cancelAnimationFrame(id);
+    else clearTimeout(id);
+  }
+
+  function setManagedTimeout(fn, ms) {
+    if (isDestroyed) return null;
+    const id = setTimeout(() => {
+      managedTimers.delete(id);
+      if (!isDestroyed) fn();
+    }, ms);
+    managedTimers.add(id);
+    return id;
+  }
+
+  function clearManagedTimer(id) {
+    if (!id) return;
+    clearTimeout(id);
+    managedTimers.delete(id);
+  }
+
+  function flushBodyReady() {
+    if (isDestroyed || !G.document.body) return;
+    if (bodyReadyObserver) {
+      bodyReadyObserver.disconnect();
+      bodyReadyObserver = null;
+    }
+    if (bodyReadyDclAttached) {
+      G.document.removeEventListener('DOMContentLoaded', flushBodyReady);
+      bodyReadyDclAttached = false;
+    }
+    const callbacks = Array.from(bodyReadyQueue);
+    bodyReadyQueue.clear();
+    for (const fn of callbacks) {
+      if (isDestroyed) break;
+      try {
+        fn(G.document.body);
+      } catch {
+        // Isolate early-boot callback failures
+      }
+    }
+  }
+
+  function whenBodyReady(fn) {
+    if (isDestroyed || typeof fn !== 'function') return;
+    if (G.document.body) {
+      fn(G.document.body);
+      return;
+    }
+    bodyReadyQueue.add(fn);
+    if (!bodyReadyDclAttached) {
+      bodyReadyDclAttached = true;
+      G.document.addEventListener('DOMContentLoaded', flushBodyReady, { once: true });
+    }
+    if (!bodyReadyObserver && typeof G.MutationObserver === 'function' && G.document.documentElement) {
+      bodyReadyObserver = new G.MutationObserver(() => {
+        if (G.document.body) flushBodyReady();
+      });
+      bodyReadyObserver.observe(G.document.documentElement, { childList: true });
+    }
+  }
+
+  function utf8ByteLength(str) {
+    const s = String(str || '');
+    if (typeof G.TextEncoder === 'function') {
+      try {
+        return new G.TextEncoder().encode(s).length;
+      } catch {
+        // Fallback to manual UTF-8 count
+      }
+    }
+    let bytes = 0;
+    for (let i = 0; i < s.length; i++) {
+      const code = s.charCodeAt(i);
+      if (code < 0x80) bytes += 1;
+      else if (code < 0x800) bytes += 2;
+      else if (code >= 0xd800 && code <= 0xdbff) {
+        bytes += 4;
+        i++;
+      } else {
+        bytes += 3;
+      }
+    }
+    return bytes;
+  }
+
+  function sanitizeBootBgColor(val) {
+    const s = String(val || '').trim();
+    if (!s || s.length > 64) return '';
+    return /^(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?)\([^;{}<>]+\))$/i.test(s) ? s : '';
+  }
+
+  function resolveWallpaperBgColor(cssText, hostTheme) {
+    const fallback = hostTheme === 'light' ? '#F3F6FB' : '#090D16';
+    try {
+      const css = String(cssText || '');
+      if (css) {
+        const blockRe =
+          hostTheme === 'light'
+            ? /\[data-ag-atelier-host-theme="light"\][^{]*\{([^}]*)\}/i
+            : /\[data-ag-atelier-host-theme="dark"\][^{]*\{([^}]*)\}/i;
+        const blockMatch = blockRe.exec(css);
+        const scope = blockMatch ? blockMatch[1] : css;
+        const bgMatch = /--(?:body-background|background)\s*:\s*([^;}\n]+)/i.exec(scope);
+        if (bgMatch) {
+          const clean = sanitizeBootBgColor(bgMatch[1]);
+          if (clean) return clean;
+        }
+      }
+      const html = G.document?.documentElement;
+      if (html && typeof G.getComputedStyle === 'function') {
+        const cs = G.getComputedStyle(html);
+        const computed = sanitizeBootBgColor(
+          cs.getPropertyValue('--body-background') || cs.getPropertyValue('--background')
+        );
+        if (computed) return computed;
+      }
+    } catch {
+      // Ignore computed style failures during document_start
+    }
+    return fallback;
+  }
+
+  function saveBootCache() {
+    const cfg = state.config;
+    if (!cfg) return;
+    const hostThemeAttr = detectHostTheme();
+    const themeEnabled = Boolean(cfg.theme?.enabled);
+    const wallpaperOn = Boolean(cfg.wallpaper?.enabled && getActiveWallpaper());
+    const compiledCss = typeof state.compiledCss === 'string' ? state.compiledCss : '';
+    const wallpaperBgColor = resolveWallpaperBgColor(compiledCss, hostThemeAttr);
+
+    const html = G.document?.documentElement;
+    if (html && wallpaperBgColor && html.style.getPropertyValue('--atelier-boot-bg') !== wallpaperBgColor) {
+      html.style.setProperty('--atelier-boot-bg', wallpaperBgColor);
+    }
+
+    const sig = `${themeEnabled ? 1 : 0}|${wallpaperOn ? 1 : 0}|${hostThemeAttr}|${wallpaperBgColor}|${compiledCss}`;
+    if (lastBootCacheSig === sig) {
+      try {
+        if (G.localStorage?.getItem(BOOT_CACHE_STORAGE_KEY)) return;
+      } catch {
+        return;
+      }
+    }
+
+    const snapshot = {
+      compiledCss,
+      hostThemeAttr,
+      themeEnabled,
+      wallpaperOn,
+      wallpaperBgColor,
+      savedAt: Date.now(),
+    };
+
+    try {
+      let raw = JSON.stringify(snapshot);
+      if (utf8ByteLength(raw) > BOOT_CACHE_MAX_BYTES) {
+        const customIdx = compiledCss.indexOf('/* User Custom CSS */');
+        if (customIdx > 0) {
+          snapshot.compiledCss = compiledCss.slice(0, customIdx).trimEnd();
+          raw = JSON.stringify(snapshot);
+        }
+      }
+      if (utf8ByteLength(raw) > BOOT_CACHE_MAX_BYTES) {
+        return;
+      }
+      G.localStorage?.setItem(BOOT_CACHE_STORAGE_KEY, raw);
+      lastBootCacheSig = sig;
+    } catch {
+      // Ignore storage quota or opaque-origin errors
+    }
+  }
+
+  function hydrateFromBootCache() {
+    try {
+      const raw = G.localStorage?.getItem(BOOT_CACHE_STORAGE_KEY);
+      if (!raw || utf8ByteLength(raw) > BOOT_CACHE_MAX_BYTES) return false;
+      const snap = JSON.parse(raw);
+      if (!snap || typeof snap !== 'object') return false;
+
+      const html = G.document?.documentElement;
+      const compiledCss = typeof snap.compiledCss === 'string' ? snap.compiledCss : '';
+      const hostThemeAttr =
+        snap.hostThemeAttr === 'light' || snap.hostThemeAttr === 'dark'
+          ? snap.hostThemeAttr
+          : detectHostTheme();
+      const bg = sanitizeBootBgColor(snap.wallpaperBgColor);
+
+      if (compiledCss) {
+        ensureThemeStyle(compiledCss);
+      }
+      if (html) {
+        if (snap.themeEnabled) {
+          if (html.getAttribute('data-ag-atelier') !== 'on') {
+            html.setAttribute('data-ag-atelier', 'on');
+          }
+        }
+        if (html.getAttribute('data-ag-atelier-host-theme') !== hostThemeAttr) {
+          html.setAttribute('data-ag-atelier-host-theme', hostThemeAttr);
+        }
+        if (bg && html.style.getPropertyValue('--atelier-boot-bg') !== bg) {
+          html.style.setProperty('--atelier-boot-bg', bg);
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function syncPointerMoveListener() {
+    let needsPointer = false;
+    for (const ctrl of activeSpriteControllers) {
+      if (typeof ctrl.setMouse === 'function') {
+        needsPointer = true;
+        break;
+      }
+    }
+    if (needsPointer && !pointerMoveAttached && !isDestroyed) {
+      G.addEventListener('pointermove', onGlobalPointerMove, { passive: true });
+      pointerMoveAttached = true;
+    } else if (!needsPointer && pointerMoveAttached) {
+      G.removeEventListener('pointermove', onGlobalPointerMove);
+      pointerMoveAttached = false;
+    }
+  }
+
+  function flushDirtyFlags(mask) {
+    if (isDestroyed) return;
+    const toRun = pendingDirtyFlags & mask;
+    if (!toRun) return;
+    if (G.document.hidden) {
+      deferredWhileHidden |= toRun;
+      pendingDirtyFlags &= ~toRun;
+      if (toRun & DIRTY_COMPOSER) composerFlushDue = false;
+      return;
+    }
+    pendingDirtyFlags &= ~toRun;
+    if (toRun & DIRTY_COMPOSER) composerFlushDue = false;
+
+    if (toRun & DIRTY_HOST) {
+      syncHostAttributes(Boolean(toRun & DIRTY_HOLE));
+    } else if (toRun & DIRTY_HOLE) {
+      syncBrowserHoleCutout(true);
+    }
+    if (toRun & DIRTY_FRAMING) {
+      syncWallpaperFraming();
+    }
+    if (toRun & DIRTY_MENU) {
+      syncModelLogos(true);
+      syncModelMenuQuota();
+      syncAnimatedTurbo();
+    }
+    if (toRun & DIRTY_COMPOSER) {
+      syncAnimatedAppLogo();
+      if (!(toRun & DIRTY_MENU)) {
+        syncAnimatedTurbo();
+        syncModelLogos(false);
+      }
+      syncComposerScrimCleanup();
+    }
+    if (toRun & DIRTY_TELEMETRY) {
+      lastTelemetryRunAt = Date.now();
+      syncLiveSpeed();
+      syncContextMeter();
+    }
+  }
+
+  function requestSyncFrame() {
+    if (syncRafId || isDestroyed) return;
+    syncRafId = rafSchedule(() => {
+      syncRafId = 0;
+      let mask = DIRTY_FRAME_MASK;
+      if (composerFlushDue) {
+        composerFlushDue = false;
+        mask |= DIRTY_COMPOSER;
+      }
+      flushDirtyFlags(mask);
+    });
+  }
+
+  function scheduleSync(flags, options = {}) {
+    if (isDestroyed || !flags) return;
+    if (G.document.hidden) {
+      deferredWhileHidden |= flags | pendingDirtyFlags;
+      pendingDirtyFlags = 0;
+      composerFlushDue = false;
+      if (syncRafId) {
+        rafCancel(syncRafId);
+        syncRafId = 0;
+      }
+      if (syncDebounceTimer) {
+        clearTimeout(syncDebounceTimer);
+        syncDebounceTimer = null;
+      }
+      if (telemetryTimer) {
+        clearTimeout(telemetryTimer);
+        telemetryTimer = null;
+      }
+      return;
+    }
+
+    pendingDirtyFlags |= flags;
+
+    if (options.immediate) {
+      if (flags & DIRTY_COMPOSER) {
+        composerFlushDue = false;
+        if (syncDebounceTimer) {
+          clearTimeout(syncDebounceTimer);
+          syncDebounceTimer = null;
+        }
+      }
+      flushDirtyFlags(flags);
+      return;
+    }
+
+    if (pendingDirtyFlags & DIRTY_FRAME_MASK) {
+      requestSyncFrame();
+    }
+
+    if (flags & DIRTY_COMPOSER) {
+      const hydrating = Date.now() - bootStartedAt < 2500 && !isShellHydrated();
+      const delay = typeof options.delayMs === 'number' ? options.delayMs : hydrating ? 40 : 160;
+      if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = setTimeout(() => {
+        syncDebounceTimer = null;
+        if (isDestroyed || G.document.hidden) return;
+        composerFlushDue = true;
+        requestSyncFrame();
+      }, delay);
+    }
+
+    if (pendingDirtyFlags & DIRTY_TELEMETRY) {
+      if (!telemetryTimer) {
+        const hydrating = Date.now() - bootStartedAt < 2500 && !isShellHydrated();
+        const elapsed = Date.now() - lastTelemetryRunAt;
+        const wait = hydrating ? 50 : elapsed >= 900 ? 180 : Math.max(120, 900 - elapsed);
+        telemetryTimer = setTimeout(() => {
+          telemetryTimer = null;
+          flushDirtyFlags(DIRTY_TELEMETRY);
+        }, wait);
+      }
+    }
+  }
+
+  function hasMediaBlob(key) {
+    return state.mediaBlobs.has(key);
+  }
+
+  function findMediaBlobUrl(wpId, relPath) {
+    const prefix = `${wpId}:${relPath}:`;
+    for (const [k, url] of state.mediaBlobs.entries()) {
+      if (k === wpId || k.startsWith(prefix)) return url;
+    }
+    return '';
+  }
+
+  function beginMediaBlob(key, mimeType) {
+    state.pendingBlobs.set(key, { mimeType: mimeType || 'application/octet-stream', chunks: [] });
+  }
+
+  function appendMediaBlobChunk(key, b64) {
+    const entry = state.pendingBlobs.get(key);
+    if (!entry || !b64) return;
+    const bin = G.atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    entry.chunks.push(bytes);
+  }
+
+  function finishMediaBlob(key) {
+    const entry = state.pendingBlobs.get(key);
+    state.pendingBlobs.delete(key);
+    if (!entry) return '';
+    const prev = state.mediaBlobs.get(key);
+    if (prev) {
+      try {
+        G.URL.revokeObjectURL(prev);
+      } catch {
+        // Ignore
+      }
+    }
+    const blob = new G.Blob(entry.chunks, { type: entry.mimeType });
+    const url = G.URL.createObjectURL(blob);
+    state.mediaBlobs.set(key, url);
+    state.objectUrls.push(url);
+    return url;
+  }
+
+  function detectHostTheme() {
+    const html = G.document.documentElement;
+    const body = G.document.body;
+    const check = (node) => {
+      if (!node) return null;
+      const cls = node.className || '';
+      const dt = node.getAttribute('data-theme') || '';
+      if (/\b(light|light-theme|theme-light)\b/i.test(cls) || /light/i.test(dt)) return 'light';
+      if (/\b(dark|dark-theme|theme-dark)\b/i.test(cls) || /dark/i.test(dt)) return 'dark';
+      return null;
+    };
+    const found = check(body) || check(html);
+    if (found) return found;
+    if (G.matchMedia && G.matchMedia('(prefers-color-scheme: light)').matches) return 'light';
+    return 'dark';
+  }
+
+  function collectBrowserHoleRects() {
+    let nodes = Array.from(G.document.querySelectorAll('[data-browser-hole]:not([data-browser-hole="false"])'));
+    if (nodes.length === 0) {
+      nodes = Array.from(
+        G.document.querySelectorAll('[data-side-panel-body][data-has-browser-hole="true"], [data-main-content-body][data-has-browser-hole="true"]')
+      );
+    }
+
+    const raw = [];
+    for (const node of nodes) {
+      if (!node || typeof node.getBoundingClientRect !== 'function') continue;
+      const r = node.getBoundingClientRect();
+      if (r.width > 4 && r.height > 4) {
+        raw.push({
+          left: Math.round(r.left),
+          top: Math.round(r.top),
+          right: Math.round(r.right),
+          bottom: Math.round(r.bottom),
+        });
+      }
+    }
+
+    // Drop rects completely contained inside another measured hole rect
+    return raw.filter((a, i) => {
+      for (let j = 0; j < raw.length; j++) {
+        if (i === j) continue;
+        const b = raw[j];
+        if (b.left <= a.left && b.top <= a.top && b.right >= a.right && b.bottom >= a.bottom) {
+          if (b.left !== a.left || b.top !== a.top || b.right !== a.right || b.bottom !== a.bottom || j < i) {
+            return false;
+          }
+        }
+      }
+      return true;
+    });
+  }
+
+  function refreshHoleResizeObservations() {
+    if (!holeResizeObserver) return;
+    for (const node of Array.from(observedHoleTargets)) {
+      if (!node || !node.isConnected) {
+        try {
+          holeResizeObserver.unobserve(node);
+        } catch {
+          // Ignore
+        }
+        observedHoleTargets.delete(node);
+      }
+    }
+    const candidates = G.document.querySelectorAll(HOLE_OBS_SEL);
+    for (const node of candidates) {
+      if (node && !observedHoleTargets.has(node)) {
+        observedHoleTargets.add(node);
+        try {
+          holeResizeObserver.observe(node);
+        } catch {
+          // Ignore
+        }
+      }
+    }
+  }
+
+  function syncBrowserHoleCutout(refreshObservations = false) {
+    const html = G.document.documentElement;
+    const body = G.document.body;
+    const wpRoot = G.document.getElementById(WALLPAPER_ID);
+    const hasHole =
+      body &&
+      (body.getAttribute('data-has-browser-hole') === 'true' ||
+        body.getAttribute('data-has-drawer-browser-hole') === 'true');
+
+    if (Boolean(hasHole) !== lastHasHole) {
+      lastHasHole = Boolean(hasHole);
+      holeTrackUntil = Date.now() + 450;
+      refreshObservations = true;
+    }
+
+    if (refreshObservations || hasHole || observedHoleTargets.size <= 1) {
+      refreshHoleResizeObservations();
+    }
+
+    if (!hasHole) {
+      if (wpRoot && lastClipPath !== '') {
+        wpRoot.style.clipPath = '';
+        lastClipPath = '';
+      }
+      if (html) {
+        if (html.hasAttribute('data-ag-atelier-browser-hole')) html.removeAttribute('data-ag-atelier-browser-hole');
+        if (html.hasAttribute('data-ag-atelier-hole-clipped')) html.removeAttribute('data-ag-atelier-hole-clipped');
+      }
+      if (Date.now() < holeTrackUntil) scheduleSync(DIRTY_HOLE);
+      return;
+    }
+
+    const rects = collectBrowserHoleRects();
+    const vw = Math.max(1, G.innerWidth || html?.clientWidth || 1920);
+    const vh = Math.max(1, G.innerHeight || html?.clientHeight || 1080);
+
+    if (wpRoot && rects.length > 0) {
+      const outer = `0px 0px, ${vw}px 0px, ${vw}px ${vh}px, 0px ${vh}px, 0px 0px`;
+      const cutouts = rects
+        .map((r) => {
+          const x1 = Math.max(0, Math.min(vw, r.left));
+          const y1 = Math.max(0, Math.min(vh, r.top));
+          const x2 = Math.max(0, Math.min(vw, r.right));
+          const y2 = Math.max(0, Math.min(vh, r.bottom));
+          return `${x1}px ${y1}px, ${x1}px ${y2}px, ${x2}px ${y2}px, ${x2}px ${y1}px, ${x1}px ${y1}px`;
+        })
+        .join(', ');
+      const nextClip = `polygon(evenodd, ${outer}, ${cutouts})`;
+      if (lastClipPath !== nextClip) {
+        wpRoot.style.clipPath = nextClip;
+        lastClipPath = nextClip;
+      }
+      if (html) {
+        if (html.getAttribute('data-ag-atelier-hole-clipped') !== '1') {
+          html.setAttribute('data-ag-atelier-hole-clipped', '1');
+        }
+        if (html.hasAttribute('data-ag-atelier-browser-hole')) {
+          html.removeAttribute('data-ag-atelier-browser-hole');
+        }
+      }
+      if (Date.now() < holeTrackUntil) scheduleSync(DIRTY_HOLE);
+      return;
+    }
+
+    if (wpRoot && lastClipPath !== '') {
+      wpRoot.style.clipPath = '';
+      lastClipPath = '';
+    }
+    if (html) {
+      if (html.hasAttribute('data-ag-atelier-hole-clipped')) html.removeAttribute('data-ag-atelier-hole-clipped');
+      if (html.getAttribute('data-ag-atelier-browser-hole') !== '1') {
+        html.setAttribute('data-ag-atelier-browser-hole', '1');
+      }
+    }
+    if (Date.now() < holeTrackUntil) scheduleSync(DIRTY_HOLE);
+  }
+
+  function syncWallpaperHtmlAttr() {
+    const html = G.document.documentElement;
+    if (!html) return;
+    const cfg = state.config;
+    const activeWp = getActiveWallpaper();
+    const shouldShow = Boolean(cfg?.wallpaper?.enabled && activeWp && state.wallpaperRevealed);
+    if (shouldShow) {
+      if (html.getAttribute('data-ag-atelier-wallpaper') !== 'on') {
+        html.setAttribute('data-ag-atelier-wallpaper', 'on');
+      }
+    } else if (html.hasAttribute('data-ag-atelier-wallpaper')) {
+      html.removeAttribute('data-ag-atelier-wallpaper');
+    }
+  }
+
+  function syncHostAttributes(refreshHoleObs = false) {
+    const html = G.document.documentElement;
+    const cfg = state.config;
+    if (!cfg || !html) return;
+
+    if (cfg.theme?.enabled) {
+      if (html.getAttribute('data-ag-atelier') !== 'on') html.setAttribute('data-ag-atelier', 'on');
+    } else if (html.hasAttribute('data-ag-atelier')) {
+      html.removeAttribute('data-ag-atelier');
+    }
+
+    const hostTheme = detectHostTheme();
+    if (html.getAttribute('data-ag-atelier-host-theme') !== hostTheme) {
+      html.setAttribute('data-ag-atelier-host-theme', hostTheme);
+    }
+    if (panelHost && panelHost.getAttribute('data-m3-theme') !== hostTheme) {
+      panelHost.setAttribute('data-m3-theme', hostTheme);
+    }
+
+    syncBrowserHoleCutout(refreshHoleObs);
+    syncWallpaperHtmlAttr();
+    syncVideoPlayback();
+  }
+
+  function getActiveWallpaper() {
+    const id = state.config?.wallpaper?.activeId;
+    if (!id || !Array.isArray(state.vault)) return null;
+    return state.vault.find((item) => item.id === id) || null;
+  }
+
+  function ensureThemeStyle(cssText) {
+    const nextCss = typeof cssText === 'string' ? cssText : '';
+    const parent = G.document.head || G.document.documentElement;
+    if (!parent) return false;
+    let styleEl = G.document.getElementById(STYLE_ID);
+    if (!styleEl) {
+      styleEl = G.document.createElement('style');
+      styleEl.id = STYLE_ID;
+      styleEl.setAttribute('data-ag-atelier-owned', '1');
+      styleEl.textContent = nextCss;
+      parent.appendChild(styleEl);
+      lastAppliedCss = nextCss;
+      return true;
+    }
+    if (lastAppliedCss === nextCss && styleEl.isConnected && styleEl.textContent === nextCss) {
+      return false;
+    }
+    if (styleEl.textContent !== nextCss) {
+      styleEl.textContent = nextCss;
+    }
+    lastAppliedCss = nextCss;
+    return true;
+  }
+
+  function shouldPauseWallpaperPlayback() {
+    if (G.document.hidden) return true;
+    return (
+      Boolean(state.config?.wallpaper?.pauseOnBlur) &&
+      typeof G.document.hasFocus === 'function' &&
+      !G.document.hasFocus()
+    );
+  }
+
+  function syncVideoPlayback() {
+    const shouldPause = shouldPauseWallpaperPlayback();
+    const wpRoot = G.document.getElementById(WALLPAPER_ID);
+    if (wpRoot) {
+      const videos = wpRoot.querySelectorAll('video');
+      for (const video of videos) {
+        if (shouldPause) {
+          if (!video.paused) video.pause();
+        } else if (video.paused) {
+          const p = video.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      }
+    }
+    for (const ctrl of activeSpriteControllers) {
+      ctrl.syncPlayState();
+    }
+  }
+
+  function setWallpaperStatus(nextStatus) {
+    if (state.wallpaperStatus === nextStatus) return;
+    state.wallpaperStatus = nextStatus;
+    if (state.drawerOpen && state.drawerTab === 'wallpaper') {
+      renderPanelContent();
+    }
+  }
+
+  function syncWallpaperFraming() {
+    const wpRoot = G.document.getElementById(WALLPAPER_ID);
+    if (!wpRoot) return;
+    const mediaNodes = wpRoot.querySelectorAll('.ag-atelier-wp-media:not([data-wp-outgoing="1"])');
+    const mediaNode = mediaNodes.length > 0 ? mediaNodes[mediaNodes.length - 1] : null;
+    if (!mediaNode || mediaNode.tagName === 'IFRAME') return;
+
+    const isCanvas = mediaNode.tagName === 'CANVAS';
+    const natW = isCanvas
+      ? (mediaNode.width || 0)
+      : (mediaNode.videoWidth || mediaNode.naturalWidth || 0);
+    const natH = isCanvas
+      ? (mediaNode.height || 0)
+      : (mediaNode.videoHeight || mediaNode.naturalHeight || 0);
+    if (natW <= 0 || natH <= 0) return;
+
+    const boxW = Math.max(1, G.innerWidth || G.document.documentElement?.clientWidth || 1);
+    const boxH = Math.max(1, G.innerHeight || G.document.documentElement?.clientHeight || 1);
+    const configuredFit = state.config?.wallpaper?.fit || 'cover';
+    const framingSig = `${configuredFit}|${boxW}x${boxH}|${natW}x${natH}`;
+    if (lastFramingMediaNode === mediaNode && lastFramingSig === framingSig) {
+      return;
+    }
+    lastFramingMediaNode = mediaNode;
+    lastFramingSig = framingSig;
+
+    const natRatio = natW / natH;
+    const boxRatio = boxW / boxH;
+    const ratioDiff = Math.max(natRatio / boxRatio, boxRatio / natRatio);
+
+    const existingAmbient = wpRoot.querySelector('.ag-atelier-wp-ambient:not([data-wp-outgoing="1"])');
+    const isEntering = mediaNode.hasAttribute('data-wp-entering');
+    if (configuredFit === 'cover' && ratioDiff > 1.35) {
+      if (mediaNode.getAttribute('data-wp-fit-mode') !== 'ambient-contain') {
+        mediaNode.setAttribute('data-wp-fit-mode', 'ambient-contain');
+      }
+      if (isCanvas) {
+        const ctrl = spriteControllers.get(mediaNode);
+        if (ctrl && typeof ctrl.setAmbientCanvas === 'function') {
+          let ambientNode = existingAmbient;
+          if (!ambientNode || ambientNode.tagName !== 'CANVAS') {
+            if (ambientNode) ambientNode.remove();
+            ambientNode = el('canvas', {
+              className: 'ag-atelier-wp-ambient',
+              width: String(natW),
+              height: String(natH),
+              'data-wp-entering': isEntering ? '1' : null,
+            });
+            ambientNode.width = natW;
+            ambientNode.height = natH;
+            wpRoot.insertBefore(ambientNode, mediaNode);
+          } else if (ambientNode.width !== natW || ambientNode.height !== natH) {
+            ambientNode.width = natW;
+            ambientNode.height = natH;
+          }
+          ctrl.setAmbientCanvas(ambientNode);
+        } else if (ctrl && ctrl.ambientFallbackSrc) {
+          if (!existingAmbient || existingAmbient.tagName !== 'IMG') {
+            if (existingAmbient) existingAmbient.remove();
+            const ambientNode = el('img', {
+              className: 'ag-atelier-wp-ambient',
+              src: ctrl.ambientFallbackSrc,
+              alt: '',
+              'data-wp-entering': isEntering ? '1' : null,
+            });
+            wpRoot.insertBefore(ambientNode, mediaNode);
+          } else if (existingAmbient.src !== ctrl.ambientFallbackSrc) {
+            existingAmbient.src = ctrl.ambientFallbackSrc;
+          }
+        }
+      } else {
+        const mediaSrc = mediaNode.currentSrc || mediaNode.src || '';
+        if (mediaSrc) {
+          if (!existingAmbient || existingAmbient.tagName !== mediaNode.tagName) {
+            if (existingAmbient) existingAmbient.remove();
+            let ambientNode;
+            if (mediaNode.tagName === 'VIDEO') {
+              ambientNode = el('video', {
+                className: 'ag-atelier-wp-ambient',
+                src: mediaSrc,
+                autoplay: 'true',
+                loop: 'true',
+                muted: 'true',
+                playsinline: 'true',
+                'data-wp-entering': isEntering ? '1' : null,
+              });
+              ambientNode.muted = true;
+              ambientNode.loop = true;
+              ambientNode.autoplay = true;
+              ambientNode.playsInline = true;
+            } else {
+              ambientNode = el('img', {
+                className: 'ag-atelier-wp-ambient',
+                src: mediaSrc,
+                alt: '',
+                'data-wp-entering': isEntering ? '1' : null,
+              });
+            }
+            wpRoot.insertBefore(ambientNode, mediaNode);
+          } else if (existingAmbient.src !== mediaSrc) {
+            existingAmbient.src = mediaSrc;
+          }
+        }
+      }
+    } else {
+      if (mediaNode.hasAttribute('data-wp-fit-mode')) {
+        mediaNode.removeAttribute('data-wp-fit-mode');
+      }
+      if (isCanvas) {
+        const ctrl = spriteControllers.get(mediaNode);
+        if (ctrl && typeof ctrl.setAmbientCanvas === 'function') ctrl.setAmbientCanvas(null);
+      }
+      if (existingAmbient) existingAmbient.remove();
+    }
+  }
+
+  function mountPreviewFallbackImg(rootEl, wp, seq, oldWithoutScrim = [], failedNode = null) {
+    if (failedNode && failedNode.parentNode === rootEl) {
+      disposeWallpaperNodes([failedNode]);
+    }
+    if (!wp.previewRel || wp.previewRel === wp.mediaRel) {
+      clearManagedTimer(wpRevealFallbackTimer);
+      wpRevealFallbackTimer = null;
+      setWallpaperStatus('error');
+      if (oldWithoutScrim.length === 0) {
+        state.wallpaperRevealed = false;
+        syncWallpaperHtmlAttr();
+      }
+      return;
+    }
+    const previewBlob = findMediaBlobUrl(wp.id, wp.previewRel);
+    const previewSrc =
+      previewBlob || `${state.studioUrl}/api/media/${encodeURIComponent(wp.id)}/${wp.previewRel}`;
+    state.activeMediaKey = `${wp.id}|preview-fallback|${previewSrc}`;
+    lastFramingSig = '';
+    lastFramingMediaNode = null;
+
+    const imgNode = el('img', {
+      className: 'ag-atelier-wp-media',
+      alt: '',
+      decoding: 'async',
+      'data-wp-entering': '1',
+    });
+    imgNode.decoding = 'async';
+
+    let previewSettled = false;
+    const finishPreview = () => {
+      if (previewSettled || seq !== wpSwapSeq || isDestroyed) return;
+      previewSettled = true;
+      clearManagedTimer(wpRevealFallbackTimer);
+      wpRevealFallbackTimer = null;
+      setWallpaperStatus('preview-fallback');
+      if (!state.wallpaperRevealed) {
+        state.wallpaperRevealed = true;
+        syncWallpaperHtmlAttr();
+      }
+      syncWallpaperFraming();
+      rafSchedule(() => {
+        if (seq !== wpSwapSeq || isDestroyed) return;
+        imgNode.removeAttribute('data-wp-entering');
+        const freshAmbient = rootEl.querySelector('.ag-atelier-wp-ambient:not([data-wp-outgoing="1"])');
+        if (freshAmbient) freshAmbient.removeAttribute('data-wp-entering');
+        if (oldWithoutScrim.length > 0) {
+          setManagedTimeout(() => {
+            if (seq === wpSwapSeq && !isDestroyed) disposeWallpaperNodes(oldWithoutScrim);
+          }, 180);
+        }
+      });
+    };
+
+    const onPreviewLoad = () => {
+      if (seq !== wpSwapSeq || isDestroyed) return;
+      if (typeof imgNode.decode === 'function') {
+        imgNode.decode().catch(() => {}).then(finishPreview);
+      } else {
+        finishPreview();
+      }
+    };
+    imgNode.addEventListener('load', onPreviewLoad, { once: true });
+    imgNode.addEventListener('error', () => {
+      if (seq !== wpSwapSeq || isDestroyed) return;
+      clearManagedTimer(wpRevealFallbackTimer);
+      wpRevealFallbackTimer = null;
+      setWallpaperStatus('error');
+      if (oldWithoutScrim.length === 0) {
+        state.wallpaperRevealed = false;
+        syncWallpaperHtmlAttr();
+      }
+    });
+
+    let scrim = rootEl.querySelector('.ag-atelier-wp-scrim');
+    if (!scrim) {
+      scrim = el('div', { className: 'ag-atelier-wp-scrim' });
+      rootEl.appendChild(imgNode);
+      rootEl.appendChild(scrim);
+    } else {
+      rootEl.insertBefore(imgNode, scrim);
+    }
+    clearManagedTimer(wpRevealFallbackTimer);
+    wpRevealFallbackTimer = setManagedTimeout(finishPreview, 1500);
+    imgNode.src = previewSrc;
+    if (imgNode.complete && imgNode.naturalWidth > 0) {
+      onPreviewLoad();
+    }
+  }
+
+  function disposeWallpaperNodes(nodes) {
+    for (const node of nodes) {
+      if (!node) continue;
+      if (node === lastFramingMediaNode) {
+        lastFramingMediaNode = null;
+        lastFramingSig = '';
+      }
+      const ctrl = spriteControllers.get(node);
+      if (ctrl) {
+        ctrl.dispose();
+        spriteControllers.delete(node);
+      }
+      if (node.tagName === 'VIDEO') {
+        try {
+          node.pause();
+          node.removeAttribute('src');
+          node.load();
+        } catch {
+          // Ignore decoder cleanup failures
+        }
+      }
+      if (node.parentNode) node.remove();
+    }
+    syncPointerMoveListener();
+  }
+
+  function renderWallpaperLayer() {
+    const cfg = state.config;
+    const wp = getActiveWallpaper();
+    let rootEl = G.document.getElementById(WALLPAPER_ID);
+
+    if (!cfg?.wallpaper?.enabled || !wp) {
+      ++wpSwapSeq;
+      clearManagedTimer(wpRevealFallbackTimer);
+      wpRevealFallbackTimer = null;
+      state.wallpaperRevealed = false;
+      syncWallpaperHtmlAttr();
+      if (rootEl) {
+        disposeWallpaperNodes(Array.from(rootEl.children));
+        rootEl.remove();
+      }
+      state.activeMediaKey = '';
+      lastClipPath = '';
+      lastFramingSig = '';
+      lastFramingMediaNode = null;
+      setWallpaperStatus('off');
+      syncComposerScrimCleanup();
+      return;
+    }
+
+    if (!G.document.body) {
+      whenBodyReady(renderWallpaperLayer);
+      return;
+    }
+
+    syncComposerScrimCleanup();
+
+    if (!rootEl) {
+      rootEl = el('div', { id: WALLPAPER_ID, 'aria-hidden': 'true' });
+      G.document.body.insertBefore(rootEl, G.document.body.firstChild);
+    } else if (rootEl.parentNode !== G.document.body) {
+      G.document.body.insertBefore(rootEl, G.document.body.firstChild);
+    }
+
+    syncBrowserHoleCutout();
+
+    const verTag = wp.sizeBytes || wp.extractorVersion || '';
+    const verQ = wp.kind !== 'web' && verTag ? `?v=${encodeURIComponent(verTag)}` : '';
+    const httpSrc = wp.mediaRel
+      ? `${state.studioUrl}/api/media/${encodeURIComponent(wp.id)}/${wp.mediaRel}${verQ}`
+      : `${state.studioUrl}/api/media/${encodeURIComponent(wp.id)}${verQ}`;
+    const blobSrc = state.mediaBlobUrl || (wp.mediaRel ? findMediaBlobUrl(wp.id, wp.mediaRel) : '');
+    const cacheKey = `${wp.id}:${wp.mediaRel || ''}:${wp.sizeBytes || 0}`;
+    const preferHttp = wp.kind === 'web' || !state.httpMediaFailed.has(cacheKey);
+    const mediaSrc = state.mediaBlobUrl || (preferHttp ? httpSrc : blobSrc || httpSrc);
+    const sceneEngine =
+      wp.kind === 'scene-bundle' &&
+      G.__AG_ATELIER_SCENE_ENGINE__ &&
+      typeof G.__AG_ATELIER_SCENE_ENGINE__.mountSceneBundle === 'function'
+        ? G.__AG_ATELIER_SCENE_ENGINE__
+        : null;
+    const isSpritesheet =
+      wp.kind === 'scene-spritesheet' &&
+      Array.isArray(wp.spritesheet?.frames) &&
+      wp.spritesheet.frames.length > 0;
+    const ssSig = isSpritesheet
+      ? `|${wp.spritesheet.frames.length}x${wp.spritesheet.frames[0]?.width || wp.width || 0}x${wp.spritesheet.frames[0]?.height || wp.height || 0}`
+      : sceneEngine
+        ? `|v${wp.extractorVersion || 3}|${wp.sizeBytes || 0}`
+        : '';
+    const mediaKey = `${wp.id}|${wp.kind}|${mediaSrc}${ssSig}`;
+
+    const activeMedia = rootEl.querySelector('.ag-atelier-wp-media:not([data-wp-outgoing="1"])');
+    if (state.activeMediaKey === mediaKey && activeMedia) {
+      syncWallpaperFraming();
+      syncVideoPlayback();
+      return;
+    }
+
+    state.activeMediaKey = mediaKey;
+    lastFramingSig = '';
+    lastFramingMediaNode = null;
+    setWallpaperStatus('loading');
+
+    const seq = ++wpSwapSeq;
+    clearManagedTimer(wpRevealFallbackTimer);
+    wpRevealFallbackTimer = null;
+
+    const oldNodes = Array.from(rootEl.children);
+    let scrim = oldNodes.find((n) => n.classList && n.classList.contains('ag-atelier-wp-scrim'));
+    const oldWithoutScrim = oldNodes.filter((n) => n !== scrim);
+    for (const oldNode of oldWithoutScrim) {
+      if (oldNode && oldNode.setAttribute) {
+        oldNode.setAttribute('data-wp-outgoing', '1');
+      }
+    }
+
+    let mediaNode = null;
+    let checkAlreadyReady = null;
+    let settled = false;
+    const finishSwap = () => {
+      if (settled || seq !== wpSwapSeq || isDestroyed) return;
+      settled = true;
+      clearManagedTimer(wpRevealFallbackTimer);
+      wpRevealFallbackTimer = null;
+
+      if (!state.wallpaperRevealed) {
+        state.wallpaperRevealed = true;
+        syncWallpaperHtmlAttr();
+      }
+      syncWallpaperFraming();
+
+      rafSchedule(() => {
+        if (seq !== wpSwapSeq || isDestroyed) return;
+        if (mediaNode && mediaNode.removeAttribute) {
+          mediaNode.removeAttribute('data-wp-entering');
+        }
+        const freshAmbient = rootEl.querySelector('.ag-atelier-wp-ambient:not([data-wp-outgoing="1"])');
+        if (freshAmbient && freshAmbient.removeAttribute) {
+          freshAmbient.removeAttribute('data-wp-entering');
+        }
+        if (oldWithoutScrim.length > 0) {
+          setManagedTimeout(() => {
+            if (seq === wpSwapSeq && !isDestroyed) {
+              disposeWallpaperNodes(oldWithoutScrim);
+            }
+          }, 180);
+        }
+      });
+    };
+
+    const attachMediaErrorFallback = (targetObj, allowPreviewFallback) => {
+      let retriedBlob = false;
+      let retriedHttp = false;
+      targetObj.addEventListener('error', async () => {
+        if (seq !== wpSwapSeq || isDestroyed) return;
+        const curSrc = String(targetObj.src || '');
+        if (!retriedBlob && !curSrc.startsWith('blob:') && wp.kind !== 'web') {
+          retriedBlob = true;
+          state.httpMediaFailed.add(cacheKey);
+          if (blobSrc) {
+            targetObj.src = blobSrc;
+            return;
+          }
+          const ok = await tryBlobFallback(httpSrc, targetObj, `${wp.id}:${wp.mediaRel}:${wp.sizeBytes || 0}`);
+          if (ok || isDestroyed) return;
+        }
+        if (!retriedHttp && curSrc.startsWith('blob:') && wp.kind !== 'web') {
+          retriedHttp = true;
+          targetObj.src = httpSrc;
+          return;
+        }
+        if (allowPreviewFallback && wp.previewRel && wp.previewRel !== wp.mediaRel) {
+          mountPreviewFallbackImg(rootEl, wp, seq, oldWithoutScrim, mediaNode);
+        } else {
+          clearManagedTimer(wpRevealFallbackTimer);
+          wpRevealFallbackTimer = null;
+          setWallpaperStatus('error');
+          if (oldWithoutScrim.length === 0) {
+            state.wallpaperRevealed = false;
+            syncWallpaperHtmlAttr();
+          }
+        }
+      });
+    };
+
+    const createStaticImgNode = (allowPreviewFallback) => {
+      const imgNode = el('img', {
+        className: 'ag-atelier-wp-media',
+        alt: '',
+        decoding: 'async',
+        'data-wp-entering': '1',
+      });
+      imgNode.decoding = 'async';
+      let imgReadyCalled = false;
+      const onImgReady = () => {
+        if (imgReadyCalled || seq !== wpSwapSeq || isDestroyed) return;
+        imgReadyCalled = true;
+        const done = () => {
+          if (seq !== wpSwapSeq || isDestroyed) return;
+          setWallpaperStatus('playing');
+          finishSwap();
+        };
+        if (typeof imgNode.decode === 'function') {
+          imgNode.decode().catch(() => {}).then(done);
+        } else {
+          done();
+        }
+      };
+      imgNode.addEventListener('load', onImgReady, { once: true });
+      attachMediaErrorFallback(imgNode, allowPreviewFallback);
+      imgNode.src = mediaSrc;
+      checkAlreadyReady = () => {
+        if (imgNode.complete && imgNode.naturalWidth > 0) {
+          onImgReady();
+        }
+      };
+      return imgNode;
+    };
+
+    if (wp.kind === 'video') {
+      mediaNode = el('video', {
+        className: 'ag-atelier-wp-media',
+        autoplay: 'true',
+        loop: 'true',
+        muted: 'true',
+        playsinline: 'true',
+        preload: 'auto',
+        'data-wp-entering': '1',
+      });
+      mediaNode.muted = true;
+      mediaNode.loop = true;
+      mediaNode.autoplay = true;
+      mediaNode.playsInline = true;
+      mediaNode.preload = 'auto';
+      mediaNode.disablePictureInPicture = true;
+      mediaNode.disableRemotePlayback = true;
+      mediaNode.addEventListener('loadedmetadata', () => {
+        if (seq !== wpSwapSeq || isDestroyed) return;
+        syncWallpaperFraming();
+      });
+      const onVideoFrameReady = () => {
+        if (seq !== wpSwapSeq || isDestroyed) return;
+        setWallpaperStatus('playing');
+        syncVideoPlayback();
+        finishSwap();
+      };
+      mediaNode.addEventListener('loadeddata', onVideoFrameReady, { once: true });
+      mediaNode.addEventListener('canplay', () => {
+        if (seq !== wpSwapSeq || isDestroyed) return;
+        syncVideoPlayback();
+        if (mediaNode.readyState >= 2) onVideoFrameReady();
+      });
+      attachMediaErrorFallback(mediaNode, true);
+      mediaNode.src = mediaSrc;
+      checkAlreadyReady = () => {
+        if (mediaNode.readyState >= 2) onVideoFrameReady();
+      };
+    } else if (wp.kind === 'web' && !blobSrc) {
+      mediaNode = el('iframe', {
+        className: 'ag-atelier-wp-media',
+        src: mediaSrc,
+        sandbox: 'allow-scripts allow-same-origin',
+        tabindex: '-1',
+        'data-wp-entering': '1',
+      });
+      mediaNode.addEventListener('load', () => {
+        if (seq !== wpSwapSeq || isDestroyed) return;
+        setWallpaperStatus('playing');
+        finishSwap();
+      }, { once: true });
+      attachMediaErrorFallback(mediaNode, false);
+    } else if (isSpritesheet) {
+      const frames = wp.spritesheet.frames;
+      const firstFrame = frames[0];
+      const frameW = Math.max(1, Math.round(Number(firstFrame?.width || wp.width || 1)));
+      const frameH = Math.max(1, Math.round(Number(firstFrame?.height || wp.height || 1)));
+      const smooth = frameW > 960;
+
+      mediaNode = el('canvas', {
+        className: 'ag-atelier-wp-media',
+        width: String(frameW),
+        height: String(frameH),
+        'data-pixel-art': smooth ? null : '1',
+        'data-wp-entering': '1',
+      });
+      mediaNode.width = frameW;
+      mediaNode.height = frameH;
+
+      const ctx = typeof mediaNode.getContext === 'function' ? mediaNode.getContext('2d') : null;
+      const atlasImg = new G.Image();
+      atlasImg.crossOrigin = 'anonymous';
+      atlasImg.decoding = 'async';
+
+      const raf =
+        typeof G.requestAnimationFrame === 'function'
+          ? G.requestAnimationFrame.bind(G)
+          : (fn) => setTimeout(() => fn(Date.now()), 16);
+      const caf =
+        typeof G.cancelAnimationFrame === 'function'
+          ? G.cancelAnimationFrame.bind(G)
+          : (id) => clearTimeout(id);
+
+      let rafId = 0;
+      let frameIdx = 0;
+      let accMs = 0;
+      let lastTs = 0;
+      let disposed = false;
+      let loaded = false;
+      let ambientCanvas = null;
+
+      const drawFrame = (idx) => {
+        if (!ctx || !loaded || disposed) return;
+        const f = frames[idx];
+        if (!f || !(f.width > 0) || !(f.height > 0)) return;
+        ctx.imageSmoothingEnabled = smooth;
+        ctx.clearRect(0, 0, mediaNode.width, mediaNode.height);
+        ctx.drawImage(atlasImg, f.x, f.y, f.width, f.height, 0, 0, mediaNode.width, mediaNode.height);
+        if (ambientCanvas && ambientCanvas.isConnected && typeof ambientCanvas.getContext === 'function') {
+          const actx = ambientCanvas.getContext('2d');
+          if (actx) {
+            actx.imageSmoothingEnabled = true;
+            actx.clearRect(0, 0, ambientCanvas.width, ambientCanvas.height);
+            actx.drawImage(atlasImg, f.x, f.y, f.width, f.height, 0, 0, ambientCanvas.width, ambientCanvas.height);
+          }
+        }
+      };
+
+      const getFrameDurMs = (idx) => {
+        const d = Number(frames[idx]?.duration);
+        return Number.isFinite(d) && d > 0 ? d * 1000 : 100;
+      };
+
+      const tick = (ts) => {
+        rafId = 0;
+        if (disposed || isDestroyed) return;
+        if (shouldPauseWallpaperPlayback()) {
+          lastTs = 0;
+          return;
+        }
+        if (!lastTs) {
+          lastTs = ts;
+        } else {
+          const dt = Math.min(250, Math.max(0, ts - lastTs));
+          lastTs = ts;
+          accMs += dt;
+          let curDur = getFrameDurMs(frameIdx);
+          let advanced = false;
+          let guard = 0;
+          while (accMs >= curDur && guard < frames.length) {
+            accMs -= curDur;
+            frameIdx = (frameIdx + 1) % frames.length;
+            curDur = getFrameDurMs(frameIdx);
+            advanced = true;
+            guard++;
+          }
+          if (advanced) drawFrame(frameIdx);
+        }
+        rafId = raf(tick);
+      };
+
+      const syncPlayState = () => {
+        if (disposed || isDestroyed || !loaded || frames.length <= 1) return;
+        if (shouldPauseWallpaperPlayback()) {
+          if (rafId) {
+            caf(rafId);
+            rafId = 0;
+          }
+          lastTs = 0;
+        } else if (!rafId) {
+          lastTs = 0;
+          rafId = raf(tick);
+        }
+      };
+
+      const controller = {
+        syncPlayState,
+        setAmbientCanvas(nextCanvas) {
+          ambientCanvas = nextCanvas || null;
+          if (ambientCanvas && loaded && !disposed) {
+            drawFrame(frameIdx);
+          }
+        },
+        dispose() {
+          if (disposed) return;
+          disposed = true;
+          if (rafId) {
+            caf(rafId);
+            rafId = 0;
+          }
+          ambientCanvas = null;
+          try {
+            atlasImg.src = '';
+          } catch {
+            // Ignore
+          }
+          activeSpriteControllers.delete(controller);
+        },
+      };
+
+      spriteControllers.set(mediaNode, controller);
+      activeSpriteControllers.add(controller);
+
+      let atlasReady = false;
+      const onAtlasReady = () => {
+        if (atlasReady || disposed || seq !== wpSwapSeq || isDestroyed) return;
+        atlasReady = true;
+        loaded = true;
+        drawFrame(0);
+        setWallpaperStatus('playing');
+        syncPlayState();
+        finishSwap();
+      };
+
+      const onAtlasLoad = () => {
+        if (disposed || seq !== wpSwapSeq || isDestroyed) return;
+        if (typeof atlasImg.decode === 'function') {
+          atlasImg.decode().catch(() => {}).then(onAtlasReady);
+        } else {
+          onAtlasReady();
+        }
+      };
+      atlasImg.addEventListener('load', onAtlasLoad, { once: true });
+      attachMediaErrorFallback(atlasImg, true);
+      atlasImg.src = mediaSrc;
+      checkAlreadyReady = () => {
+        if (atlasImg.complete && atlasImg.naturalWidth > 0) {
+          onAtlasLoad();
+        }
+      };
+    } else if (sceneEngine) {
+      // Optional experimental WebGL2 path (only active when explicitly bundled via includeExperimentalWebgl)
+      const initW = Math.max(1, Math.round(Number(wp.width) || 1920));
+      const initH = Math.max(1, Math.round(Number(wp.height) || 1080));
+      mediaNode = el('canvas', {
+        className: 'ag-atelier-wp-media',
+        width: String(initW),
+        height: String(initH),
+        'data-scene-bundle': '1',
+        'data-wp-entering': '1',
+      });
+      mediaNode.width = initW;
+      mediaNode.height = initH;
+
+      let disposed = false;
+      let engineCtrl = null;
+      const bundleController = {
+        ambientFallbackSrc: mediaSrc,
+        syncPlayState() {
+          if (disposed || !engineCtrl) return;
+          if (shouldPauseWallpaperPlayback()) engineCtrl.pause();
+          else engineCtrl.resume();
+        },
+        setMouse(nx, ny) {
+          if (!disposed && engineCtrl) engineCtrl.setMouse(nx, ny);
+        },
+        getStats() {
+          return engineCtrl ? engineCtrl.getStats() : null;
+        },
+        dispose() {
+          if (disposed) return;
+          disposed = true;
+          if (engineCtrl) {
+            try {
+              engineCtrl.destroy();
+            } catch {
+              // Ignore
+            }
+            engineCtrl = null;
+          }
+          activeSpriteControllers.delete(bundleController);
+          syncPointerMoveListener();
+        },
+      };
+
+      spriteControllers.set(mediaNode, bundleController);
+      activeSpriteControllers.add(bundleController);
+      syncPointerMoveListener();
+
+      const bundleUrl = `${state.studioUrl}/api/media/${encodeURIComponent(wp.id)}/bundle${verQ}`;
+      const assetBaseUrl = `${state.studioUrl}/api/media/${encodeURIComponent(wp.id)}/asset`;
+      G.fetch(bundleUrl)
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        })
+        .then((bundle) => {
+          if (disposed || seq !== wpSwapSeq || isDestroyed) return null;
+          engineCtrl = sceneEngine.mountSceneBundle(mediaNode, bundle, assetBaseUrl, {
+            versionTag: String(verTag || ''),
+            startPaused: shouldPauseWallpaperPlayback(),
+          });
+          if (!engineCtrl) throw new Error('WebGL2 mount failed');
+          return engineCtrl.ready;
+        })
+        .then((ctrl) => {
+          if (!ctrl) return;
+          if (disposed || seq !== wpSwapSeq || isDestroyed) {
+            try {
+              ctrl.destroy();
+            } catch {
+              // Ignore
+            }
+            return;
+          }
+          setWallpaperStatus('playing');
+          bundleController.syncPlayState();
+          finishSwap();
+        })
+        .catch(() => {
+          if (disposed || seq !== wpSwapSeq || isDestroyed) return;
+          bundleController.dispose();
+          spriteControllers.delete(mediaNode);
+          if (mediaNode.parentNode) mediaNode.remove();
+          mediaNode = createStaticImgNode(true);
+          if (scrim && scrim.parentNode === rootEl) rootEl.insertBefore(mediaNode, scrim);
+          else rootEl.appendChild(mediaNode);
+          if (checkAlreadyReady) checkAlreadyReady();
+        });
+    } else {
+      // Static scene-image / graceful fallback for scene-bundle (scene-bg.png)
+      mediaNode = createStaticImgNode(wp.kind === 'scene-bundle');
+    }
+
+    if (!scrim) {
+      scrim = el('div', { className: 'ag-atelier-wp-scrim' });
+      rootEl.appendChild(mediaNode);
+      rootEl.appendChild(scrim);
+    } else {
+      rootEl.insertBefore(mediaNode, scrim);
+    }
+
+    if (!settled) {
+      wpRevealFallbackTimer = setManagedTimeout(finishSwap, sceneEngine ? 3000 : 1500);
+    }
+    if (checkAlreadyReady) {
+      checkAlreadyReady();
+    }
+    syncVideoPlayback();
+  }
+
+  async function tryBlobFallback(url, node, cacheKey) {
+    try {
+      const res = await G.fetch(url);
+      if (!res.ok) return false;
+      const blob = await res.blob();
+      const objUrl = G.URL.createObjectURL(blob);
+      state.objectUrls.push(objUrl);
+      if (cacheKey) state.mediaBlobs.set(cacheKey, objUrl);
+      node.src = objUrl;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function cleanElementText(node) {
+    if (!node) return '';
+    const chunks = [];
+    const walk = G.document.createTreeWalker(node, G.NodeFilter.SHOW_TEXT);
+    let cur;
+    while ((cur = walk.nextNode())) {
+      if (cur.parentElement && cur.parentElement.closest(`.${LOGO_CLASS}`)) continue;
+      const piece = String(cur.nodeValue || '').trim();
+      if (piece) chunks.push(piece);
+    }
+    return chunks.join(' ');
+  }
+
+  function removeModelLogos() {
+    isMutatingModelLogos = true;
+    try {
+      const logos = G.document.querySelectorAll(`.${LOGO_CLASS}`);
+      for (const logo of logos) logo.remove();
+      const marked = G.document.querySelectorAll('[data-ag-atelier-brand]');
+      for (const node of marked) {
+        node.removeAttribute('data-ag-atelier-brand');
+        if (node.dataset && node.dataset.agAtelierSplit === '1') {
+          node.normalize();
+          delete node.dataset.agAtelierSplit;
+        }
+      }
+    } finally {
+      isMutatingModelLogos = false;
+    }
+  }
+
+  function clearNodeBrandLogo(container) {
+    if (!container) return;
+    const staleLogos = container.querySelectorAll(`.${LOGO_CLASS}`);
+    if (!staleLogos.length && !container.hasAttribute('data-ag-atelier-brand')) return;
+    isMutatingModelLogos = true;
+    try {
+      for (const logo of staleLogos) logo.remove();
+      container.removeAttribute('data-ag-atelier-brand');
+    } finally {
+      isMutatingModelLogos = false;
+    }
+  }
+
+  const MODEL_TRIGGER_MATCH_SEL =
+    '[data-testid="model-selector-trigger"], .agy-model-trigger, .atelier-model-trigger';
+
+  function placeLogoBeforeModelName(container, brand) {
+    const isTriggerBtn = Boolean(
+      container.matches?.(MODEL_TRIGGER_MATCH_SEL) ||
+        (container.tagName === 'BUTTON' && !container.closest?.('[data-testid="model-selector-panel"], [role="menu"]'))
+    );
+    const existingLogos = Array.from(container.querySelectorAll(`.${LOGO_CLASS}`));
+    if (
+      existingLogos.length === 1 &&
+      existingLogos[0].isConnected &&
+      existingLogos[0].getAttribute('data-brand') === brand.id &&
+      Boolean(existingLogos[0].querySelector('svg')) &&
+      container.getAttribute('data-ag-atelier-brand') === brand.id &&
+      (!isTriggerBtn || existingLogos[0].parentElement === container)
+    ) {
+      return;
+    }
+
+    isMutatingModelLogos = true;
+    try {
+      for (const oldLogo of existingLogos) oldLogo.remove();
+
+      const logoSpan = el('span', { className: LOGO_CLASS, 'data-brand': brand.id }, [buildBrandSvg(brand.id)]);
+      container.setAttribute('data-ag-atelier-brand', brand.id);
+
+      // For composer model trigger buttons, insert directly as first child of <button> (which is flex)
+      // so React's `span.textContent = "GPT-OSS 120B (Medium)"` reconciliation can NEVER wipe the logo.
+      if (isTriggerBtn) {
+        container.insertBefore(logoSpan, container.firstChild);
+        return;
+      }
+
+      const walk = G.document.createTreeWalker(container, G.NodeFilter.SHOW_TEXT);
+      let textNode;
+      while ((textNode = walk.nextNode())) {
+        const val = textNode.nodeValue || '';
+        if (!val.trim()) continue;
+        const matchedRule = MODEL_BRAND_RULES.find((r) => r.re.test(val));
+        if (!matchedRule) continue;
+
+        const roleMatch = ROLE_PREFIX_RE.exec(val.trimStart());
+        const leadLen = val.length - val.trimStart().length;
+        const splitAt = roleMatch ? leadLen + roleMatch[0].length : 0;
+
+        if (splitAt > 0 && splitAt < val.length) {
+          const afterNode = textNode.splitText(splitAt);
+          if (container.dataset) container.dataset.agAtelierSplit = '1';
+          textNode.parentNode.insertBefore(logoSpan, afterNode);
+          return;
+        }
+
+        const textParent = textNode.parentNode;
+        if (
+          textParent &&
+          textParent !== container &&
+          textParent.tagName === 'SPAN' &&
+          textParent.children &&
+          textParent.children.length === 0 &&
+          textParent.parentElement &&
+          container.contains(textParent.parentElement)
+        ) {
+          textParent.parentElement.insertBefore(logoSpan, textParent);
+          return;
+        }
+
+        textNode.parentNode.insertBefore(logoSpan, textNode);
+        return;
+      }
+
+      container.insertBefore(logoSpan, container.firstChild);
+    } finally {
+      isMutatingModelLogos = false;
+    }
+  }
+
+  const MODEL_TRIGGER_SELECTORS = [
+    '[data-testid="model-selector-trigger"]',
+    'button[aria-haspopup="listbox"][aria-label*="model" i]',
+    '.agy-model-trigger',
+    '[data-testid="composer-footer"] button[aria-expanded]',
+    '.atelier-model-trigger',
+  ];
+
+  function findModelTriggers() {
+    const seen = new Set();
+    const out = [];
+    for (const sel of MODEL_TRIGGER_SELECTORS) {
+      const nodes = G.document.querySelectorAll(sel);
+      for (const node of nodes) {
+        if (!node || seen.has(node)) continue;
+        if (
+          node.closest &&
+          (node.closest(`#${PANEL_HOST_ID}`) ||
+            node.closest(`#${CONTEXT_POPOVER_ID}`) ||
+            node.closest(`#${MODEL_QUOTA_BAR_ID}`) ||
+            node.closest('.ag-atelier-inline-drawer'))
+        ) {
+          continue;
+        }
+        seen.add(node);
+        out.push(node);
+      }
+    }
+    return out;
+  }
+
+  function findModelTrigger() {
+    return findModelTriggers()[0] || null;
+  }
+
+  function ensureTriggerObservers(triggers) {
+    if (isDestroyed || typeof G.MutationObserver !== 'function' || !triggers.length) return;
+    if (!triggerObserver) {
+      triggerObserver = new G.MutationObserver(() => {
+        if (isDestroyed || isMutatingModelLogos) return;
+        scheduleSync(DIRTY_MENU);
+      });
+    }
+    for (const trig of triggers) {
+      if (!trig || observedModelTriggers.has(trig)) continue;
+      observedModelTriggers.add(trig);
+      try {
+        triggerObserver.observe(trig, { childList: true, subtree: true, characterData: true });
+      } catch {
+        // Ignore detached/mock nodes
+      }
+    }
+  }
+
+  const MODEL_MENU_ITEM_SEL = [
+    '[data-testid="model-selector-panel"] [role="option"]',
+    '[data-testid="model-selector-panel"] [role="menuitem"]',
+    '[data-testid="model-selector-panel"] [role="menuitemradio"]',
+    '[data-testid="model-selector-panel"] button',
+    '[role="menu"] [role="menuitem"]',
+    '[role="menu"] [role="menuitemradio"]',
+    '[role="menu"] [role="option"]',
+    '[role="listbox"] [role="option"]',
+    '[data-radix-popper-content-wrapper] [role="option"]',
+    '[data-radix-popper-content-wrapper] [role="menuitem"]',
+    '[data-radix-popper-content-wrapper] [role="menuitemradio"]',
+    '.agy-fastpick [role="option"]',
+    '.atelier-model-menu [role="option"]',
+  ].join(',');
+
+  function syncModelLogos(scanMenus = true) {
+    const show = state.config?.composer?.showModelLogos !== false;
+    if (!show) {
+      removeModelLogos();
+      return;
+    }
+
+    const triggers = findModelTriggers();
+    ensureTriggerObservers(triggers);
+    for (const trigger of triggers) {
+      const txt = cleanElementText(trigger);
+      const brand = detectBrand(txt);
+      if (brand) {
+        placeLogoBeforeModelName(trigger, brand);
+      } else {
+        clearNodeBrandLogo(trigger);
+      }
+    }
+
+    if (!scanMenus || !G.document.querySelector(MENU_CONTAINER_SEL)) return;
+
+    const items = G.document.querySelectorAll(MODEL_MENU_ITEM_SEL);
+    for (const item of items) {
+      if (
+        item.closest(`#${PANEL_HOST_ID}`) ||
+        item.closest(`#${CONTEXT_POPOVER_ID}`) ||
+        item.closest(`#${MODEL_QUOTA_BAR_ID}`) ||
+        item.closest('.ag-atelier-inline-drawer') ||
+        item.classList?.contains('ag-atelier-effort-label-btn')
+      ) {
+        continue;
+      }
+      const txt = cleanElementText(item);
+      const brand = detectBrand(txt);
+      if (brand) {
+        placeLogoBeforeModelName(item, brand);
+      } else {
+        clearNodeBrandLogo(item);
+      }
+    }
+  }
+
+  const DEFAULT_ORCH_MODELS = ['Gemini 4 Neon', 'Gemini 4 Carbon', 'Gemini 4 Argon', 'Claude Opus 5.5'];
+  const EFFORT_LEVEL_RE = /^(low|medium|high|extra\s*high)$/i;
+
+  function cssEscapeSafe(str) {
+    if (G.CSS && typeof G.CSS.escape === 'function') return G.CSS.escape(String(str || ''));
+    return String(str || '').replace(/([!"#$%&'()*+,./:;<=>?@[\\\]^`{|}~])/g, '\\$1');
+  }
+
+  function normalizeEffortName(raw) {
+    const s = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (s === 'low') return 'Low';
+    if (s === 'medium' || s === 'med') return 'Medium';
+    if (s === 'high') return 'High';
+    if (s === 'extra high' || s === 'xhigh' || s === 'extra-high') return 'Extra High';
+    return '';
+  }
+
+  function defaultLevelsForModel(modelBase) {
+    const discovered = discoveredEffortLevels.get(modelBase);
+    if (Array.isArray(discovered) && discovered.length >= 2) return discovered;
+    if (/\b(?:neon|hydrogen)\b/i.test(String(modelBase || ''))) {
+      return ['Low', 'Medium', 'High', 'Extra High'];
+    }
+    return ['Low', 'Medium', 'High'];
+  }
+
+  function readEffortMemory() {
+    try {
+      const raw = G.localStorage?.getItem('ag.prism.effortMemory.v1');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function sleepMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function openBaseUiSubmenu(triggerEl, timeoutMs = 450) {
+    if (!triggerEl || !triggerEl.isConnected) return null;
+    const beforeSet = new Set(G.document.querySelectorAll('[role="menu"][data-nested]'));
+    const trigId = triggerEl.id || '';
+
+    const findMatch = () => {
+      if (trigId) {
+        const direct = G.document.querySelector(
+          `[role="menu"][data-nested][aria-labelledby="${cssEscapeSafe(trigId)}"]`
+        );
+        if (direct && direct.isConnected) return direct;
+      }
+      const all = G.document.querySelectorAll('[role="menu"][data-nested]');
+      for (const m of all) {
+        if (!beforeSet.has(m)) return m;
+      }
+      return null;
+    };
+
+    try {
+      triggerEl.dispatchEvent(new G.PointerEvent('pointerover', { bubbles: true }));
+      triggerEl.dispatchEvent(new G.MouseEvent('mouseover', { bubbles: true }));
+      triggerEl.dispatchEvent(new G.PointerEvent('pointermove', { bubbles: true }));
+      if (typeof triggerEl.focus === 'function') triggerEl.focus({ preventScroll: true });
+      triggerEl.dispatchEvent(
+        new G.KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true })
+      );
+    } catch {
+      return null;
+    }
+
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const found = findMatch();
+      if (found) return found;
+      await sleepMs(25);
+    }
+    return findMatch();
+  }
+
+  function closeBaseUiSubmenu(subMenuEl) {
+    if (!subMenuEl || !subMenuEl.isConnected) return;
+    try {
+      subMenuEl.dispatchEvent(
+        new G.KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', bubbles: true, cancelable: true })
+      );
+    } catch {
+      // Ignore
+    }
+  }
+
+  function parseUsageGroupsFromContainer(container) {
+    if (!container) return null;
+    const groups = container.querySelectorAll('[role="group"]');
+    if (!groups || groups.length === 0) return null;
+
+    const buckets = {};
+    let foundAny = false;
+
+    for (const g of groups) {
+      const fullText = (g.textContent || '').trim();
+      if (!fullText) continue;
+      let key = '';
+      if (/gemini/i.test(fullText)) key = 'gemini';
+      else if (/claude|gpt/i.test(fullText)) key = 'claudeGpt';
+      if (!key) continue;
+
+      const lines = Array.from(g.querySelectorAll('*'))
+        .filter((x) => x.children.length === 0 && (x.textContent || '').trim())
+        .map((x) => x.textContent.trim());
+
+      let section = '';
+      const entry = { h5: null, weekly: null };
+      for (const line of lines) {
+        if (/^weekly\s+limit$/i.test(line)) {
+          section = 'weekly';
+          if (!entry.weekly) entry.weekly = { pctLeft: null, resetText: '' };
+          continue;
+        }
+        if (/^5h\s+limit$/i.test(line)) {
+          section = 'h5';
+          if (!entry.h5) entry.h5 = { pctLeft: null, resetText: '' };
+          continue;
+        }
+        if (!section) continue;
+        const pctM = /(\d{1,3})\s*%\s*left/i.exec(line);
+        if (pctM && entry[section]) {
+          entry[section].pctLeft = Math.min(100, Math.max(0, Number(pctM[1])));
+          foundAny = true;
+          continue;
+        }
+        if (/^resets?\s+in\s+/i.test(line) && entry[section]) {
+          entry[section].resetText = line;
+        }
+      }
+
+      // Fallback from SVG progress circles if text percentage missing
+      const circles = g.querySelectorAll('circle[data-testid="quota-progress-circle"]');
+      if (circles.length >= 2) {
+        const parseCirclePct = (c) => {
+          const da = parseFloat(c.getAttribute('stroke-dasharray') || '0');
+          const off = parseFloat(c.getAttribute('stroke-dashoffset') || '0');
+          if (da > 0 && Number.isFinite(off)) {
+            return Math.min(100, Math.max(0, Math.round((1 - off / da) * 100)));
+          }
+          return null;
+        };
+        if (entry.weekly && !Number.isFinite(entry.weekly.pctLeft)) {
+          const p = parseCirclePct(circles[0]);
+          if (p !== null) {
+            entry.weekly.pctLeft = p;
+            foundAny = true;
+          }
+        }
+        if (entry.h5 && !Number.isFinite(entry.h5.pctLeft)) {
+          const p = parseCirclePct(circles[1]);
+          if (p !== null) {
+            entry.h5.pctLeft = p;
+            foundAny = true;
+          }
+        }
+      }
+
+      if ((entry.h5 && Number.isFinite(entry.h5.pctLeft)) || (entry.weekly && Number.isFinite(entry.weekly.pctLeft))) {
+        buckets[key] = entry;
+      }
+    }
+
+    return foundAny ? buckets : null;
+  }
+
+  function saveSyncedQuota(buckets) {
+    if (!buckets || typeof buckets !== 'object') return;
+    const prev = state.syncedQuota?.buckets || {};
+    const merged = {
+      gemini: buckets.gemini || prev.gemini || null,
+      claudeGpt: buckets.claudeGpt || prev.claudeGpt || null,
+    };
+    const next = {
+      version: 2,
+      syncedAt: Date.now(),
+      buckets: merged,
+    };
+    state.syncedQuota = next;
+    try {
+      G.localStorage?.setItem(SYNCED_QUOTA_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+
+  function scrapeOfficialUsageFromDom() {
+    const menus = G.document.querySelectorAll('[role="menu"], [role="dialog"]');
+    for (const node of menus) {
+      if (node.id === MODEL_QUOTA_BAR_ID || node.closest(`#${PANEL_HOST_ID}`) || node.closest(`#${CONTEXT_POPOVER_ID}`)) {
+        continue;
+      }
+      if (!node.querySelector('[role="group"]')) continue;
+      const parsed = parseUsageGroupsFromContainer(node);
+      if (parsed) {
+        saveSyncedQuota(parsed);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function stealthSyncRealQuota(panel) {
+    if (!panel || !panel.isConnected) return;
+    if (quotaSyncInFlight || selectionInFlight) return;
+    const now = Date.now();
+    if (state.syncedQuota?.buckets && now - (state.syncedQuota.syncedAt || 0) < 45000) return;
+    if (now - lastQuotaAttemptAt < 10000) return;
+
+    const viewUsage = Array.from(panel.querySelectorAll('[role="menuitem"][aria-haspopup="menu"]')).find((n) =>
+      /\bview\s+usage\b/i.test(n.textContent || '')
+    );
+    if (!viewUsage) return;
+
+    quotaSyncInFlight = true;
+    lastQuotaAttemptAt = now;
+    let subMenu = null;
+    try {
+      panel.setAttribute('data-ag-atelier-stealth-usage', '1');
+      subMenu = await openBaseUiSubmenu(viewUsage, 500);
+      if (subMenu) {
+        subMenu.setAttribute('data-ag-atelier-stealth-submenu', '1');
+        const deadline = Date.now() + 1500;
+        let parsed = null;
+        while (Date.now() < deadline && subMenu.isConnected) {
+          parsed = parseUsageGroupsFromContainer(subMenu);
+          const refreshing = Boolean(subMenu.querySelector('[data-testid="model-quota-refreshing"]'));
+          if (parsed && !refreshing) break;
+          if (parsed && Date.now() > deadline - 300) break;
+          await sleepMs(80);
+        }
+        if (parsed) {
+          saveSyncedQuota(parsed);
+        }
+        closeBaseUiSubmenu(subMenu);
+        await sleepMs(50);
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      if (subMenu && subMenu.isConnected) {
+        subMenu.removeAttribute('data-ag-atelier-stealth-submenu');
+      }
+      if (panel && panel.isConnected) {
+        panel.removeAttribute('data-ag-atelier-stealth-usage');
+      }
+      quotaSyncInFlight = false;
+      if (!isDestroyed) {
+        syncModelMenuQuota();
+        if (state.contextPopoverOpen) renderContextPopover();
+      }
+    }
+  }
+
+  function getActiveQuotaBucketKey() {
+    if (quotaBucketTab === 'gemini' || quotaBucketTab === 'claudeGpt') return quotaBucketTab;
+    const trig = findModelTrigger();
+    const modelText = trig ? cleanElementText(trig) : '';
+    if (/\b(?:claude|opus|sonnet|haiku|gpt|openai|o1|o3|o4)\b/i.test(modelText)) return 'claudeGpt';
+    return 'gemini';
+  }
+
+  function buildQuotaBarNode(synced, lang) {
+    const buckets = synced?.version === 2 && synced.buckets ? synced.buckets : null;
+    const activeKey = getActiveQuotaBucketKey();
+    const bucket = buckets ? (buckets[activeKey] || buckets.gemini || buckets.claudeGpt) : null;
+
+    const makeTabLogo = (brandId) =>
+      el('span', { className: 'ag-atelier-quota-tab-logo', 'data-brand': brandId }, [buildBrandSvg(brandId)]);
+
+    const makeTabBtn = (key, children) =>
+      el(
+        'button',
+        {
+          type: 'button',
+          className: `ag-atelier-quota-tab${activeKey === key ? ' active' : ''}`,
+          'data-quota-tab': key,
+          onPointerdown: (ev) => ev.stopPropagation(),
+          onClick: (ev) => {
+            ev.stopPropagation();
+            ev.preventDefault();
+            quotaBucketTab = key;
+            syncModelMenuQuota();
+            syncModelLogos(true);
+          },
+        },
+        children
+      );
+
+    const head = el('div', { className: 'ag-atelier-quota-head' }, [
+      el('span', { textContent: lang === 'en' ? 'Account quota' : 'Quota tài khoản' }),
+      el('div', { className: 'ag-atelier-quota-tabs' }, [
+        makeTabBtn('gemini', [makeTabLogo('gemini'), el('span', { textContent: 'Gemini' })]),
+        makeTabBtn('claudeGpt', [
+          makeTabLogo('claude'),
+          el('span', { textContent: 'Claude' }),
+          el('span', { className: 'ag-atelier-quota-tab-sep', textContent: '·' }),
+          makeTabLogo('openai'),
+          el('span', { textContent: 'GPT' }),
+        ]),
+      ]),
+    ]);
+
+    if (!bucket) {
+      const syncKey = `${lang}|syncing|${activeKey}`;
+      return el('div', { id: MODEL_QUOTA_BAR_ID, role: 'presentation', 'data-quota-key': syncKey }, [
+        head,
+        el('div', {
+          className: 'ag-atelier-quota-syncing',
+          textContent: lang === 'en' ? 'Syncing quota…' : 'Đang đồng bộ quota…',
+        }),
+      ]);
+    }
+
+    const makeRow = (label, slot) => {
+      const pctLeft = Number.isFinite(slot?.pctLeft) ? Math.min(100, Math.max(0, slot.pctLeft)) : null;
+      const level = pctLeft === null ? 'ok' : pctLeft >= 50 ? 'ok' : pctLeft >= 20 ? 'warn' : 'low';
+      const leftText = pctLeft !== null
+        ? (lang === 'en' ? `${pctLeft}% left` : `còn ${pctLeft}%`)
+        : '—';
+      const resetSuffix = slot?.resetText ? ` · ${slot.resetText}` : '';
+      return el('div', { className: 'ag-atelier-quota-row' }, [
+        el('div', { className: 'ag-atelier-quota-meta' }, [
+          el('span', { className: 'ag-atelier-quota-label', textContent: label }),
+          el('span', { className: 'ag-atelier-quota-vals' }, [
+            el('strong', { textContent: leftText }),
+            resetSuffix ? el('span', { textContent: resetSuffix }) : null,
+          ]),
+        ]),
+        el('div', { className: 'ag-atelier-quota-track' }, [
+          el('div', {
+            className: 'ag-atelier-quota-fill',
+            'data-level': level,
+            style: { width: `${pctLeft !== null ? Math.max(2, pctLeft) : 0}%` },
+          }),
+        ]),
+      ]);
+    };
+
+    const h5 = bucket.h5 || {};
+    const wk = bucket.weekly || {};
+    const quotaKey = `${lang}|${activeKey}|${h5.pctLeft ?? 'n'}|${h5.resetText || ''}|${wk.pctLeft ?? 'n'}|${wk.resetText || ''}`;
+
+    return el('div', { id: MODEL_QUOTA_BAR_ID, role: 'presentation', 'data-quota-key': quotaKey }, [
+      head,
+      makeRow(lang === 'en' ? '5h limit' : 'Giới hạn 5 giờ', h5),
+      makeRow(lang === 'en' ? 'Weekly limit' : 'Giới hạn tuần', wk),
+    ]);
+  }
+
+  function createEffortSlider({ levels, activeLevel, onSelect }) {
+    const safeLevels = Array.isArray(levels) && levels.length >= 2 ? levels : ['Low', 'Medium', 'High'];
+    const normActive = normalizeEffortName(activeLevel);
+    let currentIdx = safeLevels.findIndex((l) => normalizeEffortName(l) === normActive);
+    if (currentIdx < 0) currentIdx = Math.min(safeLevels.length - 1, 1);
+
+    const track = el('div', { className: 'ag-atelier-effort-track', role: 'slider', 'aria-valuemin': '0', 'aria-valuemax': String(safeLevels.length - 1), 'aria-valuenow': String(currentIdx) });
+    const fill = el('div', { className: 'ag-atelier-effort-fill' });
+    const thumb = el('div', { className: 'ag-atelier-effort-thumb' });
+    track.appendChild(fill);
+
+    const stopNodes = safeLevels.map((lvl, idx) => {
+      const pct = safeLevels.length > 1 ? (idx / (safeLevels.length - 1)) * 100 : 100;
+      const dot = el('span', { className: 'ag-atelier-effort-stop', style: { left: `${pct}%` } });
+      track.appendChild(dot);
+      return dot;
+    });
+    track.appendChild(thumb);
+
+    const labelBtns = safeLevels.map((lvl, idx) =>
+      el('button', {
+        type: 'button',
+        className: 'ag-atelier-effort-label-btn',
+        'data-effort-level': lvl,
+        textContent: lvl,
+        onPointerdown: (ev) => ev.stopPropagation(),
+        onMousedown: (ev) => ev.stopPropagation(),
+        onClick: (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          applyVisualIdx(idx);
+          if (typeof onSelect === 'function') onSelect(safeLevels[idx]);
+        },
+      })
+    );
+    const labelsRow = el('div', { className: 'ag-atelier-effort-labels' }, labelBtns);
+
+    function applyVisualRatio(ratio, snapIdx) {
+      const pct = Math.max(0, Math.min(100, ratio * 100));
+      fill.style.width = `${pct}%`;
+      thumb.style.left = `${pct}%`;
+      track.setAttribute('aria-valuenow', String(snapIdx));
+      track.setAttribute('aria-valuetext', safeLevels[snapIdx] || '');
+      for (let i = 0; i < stopNodes.length; i++) {
+        stopNodes[i].classList.toggle('reached', i <= snapIdx);
+      }
+      for (let i = 0; i < labelBtns.length; i++) {
+        labelBtns[i].classList.toggle('active', i === snapIdx);
+      }
+    }
+
+    function applyVisualIdx(idx) {
+      currentIdx = Math.max(0, Math.min(safeLevels.length - 1, idx));
+      const ratio = safeLevels.length > 1 ? currentIdx / (safeLevels.length - 1) : 1;
+      applyVisualRatio(ratio, currentIdx);
+    }
+
+    applyVisualIdx(currentIdx);
+
+    let dragging = false;
+    let dragSnapIdx = currentIdx;
+
+    const ratioFromClientX = (clientX) => {
+      const rect = track.getBoundingClientRect();
+      if (!(rect.width > 0)) return currentIdx / Math.max(1, safeLevels.length - 1);
+      return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    };
+
+    track.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      dragging = true;
+      track.classList.add('dragging');
+      try {
+        track.setPointerCapture(ev.pointerId);
+      } catch {
+        // Ignore
+      }
+      const r = ratioFromClientX(ev.clientX);
+      dragSnapIdx = Math.round(r * (safeLevels.length - 1));
+      applyVisualRatio(r, dragSnapIdx);
+    });
+
+    track.addEventListener('pointermove', (ev) => {
+      if (!dragging) return;
+      ev.stopPropagation();
+      const r = ratioFromClientX(ev.clientX);
+      dragSnapIdx = Math.round(r * (safeLevels.length - 1));
+      applyVisualRatio(r, dragSnapIdx);
+    });
+
+    const finishDrag = (ev) => {
+      if (!dragging) return;
+      ev.stopPropagation();
+      dragging = false;
+      track.classList.remove('dragging');
+      try {
+        track.releasePointerCapture(ev.pointerId);
+      } catch {
+        // Ignore
+      }
+      applyVisualIdx(dragSnapIdx);
+      if (typeof onSelect === 'function') onSelect(safeLevels[dragSnapIdx]);
+    };
+
+    track.addEventListener('pointerup', finishDrag);
+    track.addEventListener('pointercancel', finishDrag);
+    track.addEventListener('click', (ev) => ev.stopPropagation());
+
+    const wrap = el('div', { className: 'ag-atelier-effort-wrap' }, [track, labelsRow]);
+    wrap.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    wrap.addEventListener('mousedown', (ev) => ev.stopPropagation());
+    wrap.addEventListener('click', (ev) => ev.stopPropagation());
+    return wrap;
+  }
+
+  async function probeEffortLevelsForRow(rowEl, modelBase) {
+    if (!rowEl || !rowEl.isConnected || selectionInFlight || quotaSyncInFlight) return;
+    if (discoveredEffortLevels.has(modelBase)) return;
+    let subMenu = null;
+    try {
+      subMenu = await openBaseUiSubmenu(rowEl, 350);
+      if (!subMenu) return;
+      const radios = Array.from(subMenu.querySelectorAll('[role="menuitemradio"]'));
+      const levels = radios.map((r) => normalizeEffortName(cleanElementText(r))).filter(Boolean);
+      if (levels.length >= 2) {
+        discoveredEffortLevels.set(modelBase, levels);
+      }
+      closeBaseUiSubmenu(subMenu);
+      await sleepMs(30);
+      syncModelMenuQuota();
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function probeOrchModels(orchRowEl) {
+    if (!orchRowEl || !orchRowEl.isConnected || selectionInFlight || quotaSyncInFlight) return;
+    if (Array.isArray(discoveredOrchModels) && discoveredOrchModels.length > 0) return;
+    let subMenu = null;
+    try {
+      subMenu = await openBaseUiSubmenu(orchRowEl, 400);
+      if (!subMenu) return;
+      const rows = Array.from(subMenu.querySelectorAll('[data-testid="orchestrator-picker-row"]'));
+      const bases = rows
+        .map((r) => (r.getAttribute('data-model-base') || cleanElementText(r)).trim())
+        .filter(Boolean);
+      if (bases.length > 0) {
+        discoveredOrchModels = bases;
+      }
+      closeBaseUiSubmenu(subMenu);
+      await sleepMs(30);
+      syncModelMenuQuota();
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function selectModelEffort(rowEl, modelBase, targetLevel) {
+    if (!rowEl || !rowEl.isConnected || selectionInFlight) return;
+    selectionInFlight = true;
+    let subMenu = null;
+    try {
+      subMenu = await openBaseUiSubmenu(rowEl, 550);
+      if (!subMenu) return;
+      const targetNorm = normalizeEffortName(targetLevel);
+      const radios = Array.from(subMenu.querySelectorAll('[role="menuitemradio"]'));
+      const levels = radios.map((r) => normalizeEffortName(cleanElementText(r))).filter(Boolean);
+      if (levels.length >= 2) discoveredEffortLevels.set(modelBase, levels);
+
+      const match =
+        radios.find((r) => normalizeEffortName(cleanElementText(r)) === targetNorm) ||
+        radios[radios.length - 1];
+      if (match) {
+        match.click();
+        await sleepMs(60);
+      }
+      if (subMenu.isConnected) {
+        closeBaseUiSubmenu(subMenu);
+      }
+    } finally {
+      selectionInFlight = false;
+      setManagedTimeout(() => scheduleSync(DIRTY_COMPOSER | DIRTY_MENU | DIRTY_TELEMETRY, { immediate: true }), 80);
+    }
+  }
+
+  async function selectOrchestratorModelEffort(orchRowEl, subModelBase, targetLevel) {
+    if (!orchRowEl || !orchRowEl.isConnected || selectionInFlight) return;
+    selectionInFlight = true;
+    let sub1 = null;
+    let sub2 = null;
+    try {
+      sub1 = await openBaseUiSubmenu(orchRowEl, 550);
+      if (!sub1) return;
+      const pickerRows = Array.from(sub1.querySelectorAll('[data-testid="orchestrator-picker-row"]'));
+      const bases = pickerRows.map((r) => (r.getAttribute('data-model-base') || cleanElementText(r)).trim()).filter(Boolean);
+      if (bases.length > 0) discoveredOrchModels = bases;
+
+      const targetRow =
+        pickerRows.find((r) => (r.getAttribute('data-model-base') || '').trim().toLowerCase() === subModelBase.toLowerCase()) ||
+        pickerRows.find((r) => cleanElementText(r).toLowerCase().includes(subModelBase.toLowerCase()));
+      if (!targetRow) {
+        closeBaseUiSubmenu(sub1);
+        return;
+      }
+
+      sub2 = await openBaseUiSubmenu(targetRow, 550);
+      if (!sub2) {
+        closeBaseUiSubmenu(sub1);
+        return;
+      }
+
+      const targetNorm = normalizeEffortName(targetLevel);
+      const radios = Array.from(sub2.querySelectorAll('[role="menuitemradio"]'));
+      const levels = radios.map((r) => normalizeEffortName(cleanElementText(r))).filter(Boolean);
+      if (levels.length >= 2) discoveredEffortLevels.set(subModelBase, levels);
+
+      const match =
+        radios.find((r) => normalizeEffortName(cleanElementText(r)) === targetNorm) ||
+        radios.find((r) => normalizeEffortName(cleanElementText(r)) === 'High') ||
+        radios[radios.length - 1];
+      if (match) {
+        match.click();
+        await sleepMs(60);
+      }
+      if (sub2 && sub2.isConnected) closeBaseUiSubmenu(sub2);
+      if (sub1 && sub1.isConnected) closeBaseUiSubmenu(sub1);
+    } finally {
+      selectionInFlight = false;
+      setManagedTimeout(() => scheduleSync(DIRTY_COMPOSER | DIRTY_MENU | DIRTY_TELEMETRY, { immediate: true }), 80);
+    }
+  }
+
+  function parseOrchCurrentLabel(orchRow) {
+    const subNode = orchRow?.querySelector('[data-testid="model-selector-orchestrator-model"]');
+    const raw = (subNode ? subNode.textContent : '').trim();
+    const m = /^(.*?)\s+(Extra High|High|Medium|Low)$/i.exec(raw);
+    if (m) {
+      return { model: m[1].trim(), effort: normalizeEffortName(m[2]) };
+    }
+    const mem = readEffortMemory();
+    const memOrch = mem?.orch && typeof mem.orch === 'object' ? mem.orch : null;
+    if (memOrch) {
+      const firstKey = Object.keys(memOrch)[0];
+      if (firstKey) return { model: firstKey, effort: normalizeEffortName(memOrch[firstKey]) || 'High' };
+    }
+    return { model: DEFAULT_ORCH_MODELS[0], effort: 'High' };
+  }
+
+  function syncDrawerOpenStates(panel) {
+    const drawers = panel.querySelectorAll('.ag-atelier-inline-drawer');
+    for (const d of drawers) {
+      const key = d.getAttribute('data-ag-atelier-drawer-key') || '';
+      d.classList.toggle('open', Boolean(key && key === expandedDrawerKey));
+    }
+    const orchRow = panel.querySelector('[data-testid="model-selector-orchestrator"]');
+    if (orchRow) {
+      orchRow.setAttribute('data-ag-atelier-drawer-open', expandedDrawerKey === 'orch' ? '1' : '0');
+    }
+  }
+
+  function syncModelMenuInlineDrawers(panel) {
+    const effortGroups = Array.from(panel.querySelectorAll('[data-testid="model-selector-effort-group"]'));
+    const orchRow = panel.querySelector('[data-testid="model-selector-orchestrator"]');
+
+    // Determine initial expanded drawer when menu freshly opens
+    if (!drawerTouchedThisOpen) {
+      let activeModelKey = '';
+      for (const eg of effortGroups) {
+        const row = eg.closest('[role="menuitem"]');
+        if (row && row.querySelector('span.ml-auto')) {
+          activeModelKey = `model:${eg.getAttribute('data-model-base') || ''}`;
+          break;
+        }
+      }
+      if (!activeModelKey && orchRow && orchRow.querySelector('span.ml-auto')) {
+        activeModelKey = 'orch';
+      }
+      if (activeModelKey) expandedDrawerKey = activeModelKey;
+    }
+
+    // 1. Model effort rows
+    for (const eg of effortGroups) {
+      const row = eg.closest('[role="menuitem"]');
+      if (!row || !row.parentElement) continue;
+      const modelBase = (eg.getAttribute('data-model-base') || cleanElementText(eg)).trim();
+      if (!modelBase) continue;
+
+      row.setAttribute('data-ag-atelier-effort-row', '1');
+      row.setAttribute('data-ag-atelier-model-base', modelBase);
+
+      let currentEffort = '';
+      const spans = row.querySelectorAll('span');
+      for (const sp of spans) {
+        const txt = (sp.textContent || '').trim();
+        if (EFFORT_LEVEL_RE.test(txt)) {
+          currentEffort = normalizeEffortName(txt);
+          break;
+        }
+      }
+      const levels = defaultLevelsForModel(modelBase);
+      if (!currentEffort) currentEffort = levels[Math.min(levels.length - 1, 1)];
+
+      const drawerKey = `model:${modelBase}`;
+      if (!boundRowClicks.has(row)) {
+        boundRowClicks.add(row);
+        row.addEventListener(
+          'click',
+          (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            drawerTouchedThisOpen = true;
+            expandedDrawerKey = expandedDrawerKey === drawerKey ? '' : drawerKey;
+            syncDrawerOpenStates(panel);
+            if (expandedDrawerKey === drawerKey) {
+              probeEffortLevelsForRow(row, modelBase);
+            }
+          },
+          true
+        );
+      }
+
+      const sliderKey = `${modelBase}|${levels.join(',')}|${currentEffort}`;
+      let drawer = row.parentElement.querySelector(
+        `:scope > .ag-atelier-inline-drawer[data-ag-atelier-drawer-key="${cssEscapeSafe(drawerKey)}"]`
+      );
+      if (!drawer) {
+        drawer = el('div', {
+          className: `ag-atelier-inline-drawer${expandedDrawerKey === drawerKey ? ' open' : ''}`,
+          'data-ag-atelier-drawer-key': drawerKey,
+          'data-ag-atelier-effort-drawer': modelBase,
+        });
+        row.parentElement.insertBefore(drawer, row.nextSibling);
+      } else if (row.nextSibling !== drawer) {
+        row.parentElement.insertBefore(drawer, row.nextSibling);
+      }
+
+      if (drawer.getAttribute('data-slider-key') !== sliderKey) {
+        drawer.setAttribute('data-slider-key', sliderKey);
+        while (drawer.firstChild) drawer.removeChild(drawer.firstChild);
+        drawer.appendChild(
+          el('div', { className: 'ag-atelier-inline-drawer-inner' }, [
+            createEffortSlider({
+              levels,
+              activeLevel: currentEffort,
+              onSelect: (lvl) => selectModelEffort(row, modelBase, lvl),
+            }),
+          ])
+        );
+      }
+    }
+
+    // 2. Orchestrator row + inline downward drawer
+    if (orchRow && orchRow.parentElement) {
+      if (!orchRow.querySelector('.ag-atelier-orch-chev')) {
+        orchRow.appendChild(
+          svgEl('svg', { className: 'ag-atelier-orch-chev', width: '14', height: '14', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+            svgEl('path', { d: 'M6 9l6 6 6-6', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+          ])
+        );
+      }
+
+      const parsedOrch = parseOrchCurrentLabel(orchRow);
+      if (!orchSelectedModel) orchSelectedModel = parsedOrch.model;
+      if (!orchSelectedEffort) orchSelectedEffort = parsedOrch.effort;
+
+      const orchModels = Array.isArray(discoveredOrchModels) && discoveredOrchModels.length > 0
+        ? discoveredOrchModels
+        : DEFAULT_ORCH_MODELS;
+      if (!orchModels.includes(orchSelectedModel)) {
+        orchSelectedModel = orchModels.includes(parsedOrch.model) ? parsedOrch.model : orchModels[0];
+      }
+
+      const orchLevels = defaultLevelsForModel(orchSelectedModel);
+      if (!orchLevels.some((l) => normalizeEffortName(l) === normalizeEffortName(orchSelectedEffort))) {
+        orchSelectedEffort = orchLevels[orchLevels.length - 1];
+      }
+
+      if (!boundRowClicks.has(orchRow)) {
+        boundRowClicks.add(orchRow);
+        orchRow.addEventListener(
+          'click',
+          (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            drawerTouchedThisOpen = true;
+            const latest = parseOrchCurrentLabel(orchRow);
+            if (latest.model) orchSelectedModel = latest.model;
+            if (latest.effort) orchSelectedEffort = latest.effort;
+            expandedDrawerKey = expandedDrawerKey === 'orch' ? '' : 'orch';
+            syncModelMenuQuota();
+            if (expandedDrawerKey === 'orch') {
+              probeOrchModels(orchRow);
+            }
+          },
+          true
+        );
+      }
+
+      const orchDrawerKey = `orch|${orchModels.join(',')}|${orchSelectedModel}|${orchLevels.join(',')}|${orchSelectedEffort}`;
+      let orchDrawer = orchRow.parentElement.querySelector(
+        ':scope > .ag-atelier-inline-drawer[data-ag-atelier-orch-drawer="1"]'
+      );
+      if (!orchDrawer) {
+        orchDrawer = el('div', {
+          className: `ag-atelier-inline-drawer${expandedDrawerKey === 'orch' ? ' open' : ''}`,
+          'data-ag-atelier-drawer-key': 'orch',
+          'data-ag-atelier-orch-drawer': '1',
+        });
+        orchRow.parentElement.insertBefore(orchDrawer, orchRow.nextSibling);
+      } else if (orchRow.nextSibling !== orchDrawer) {
+        orchRow.parentElement.insertBefore(orchDrawer, orchRow.nextSibling);
+      }
+
+      if (orchDrawer.getAttribute('data-orch-key') !== orchDrawerKey) {
+        orchDrawer.setAttribute('data-orch-key', orchDrawerKey);
+        while (orchDrawer.firstChild) orchDrawer.removeChild(orchDrawer.firstChild);
+
+        const modelButtons = orchModels.map((mName) => {
+          const brand = detectBrand(mName);
+          const isSel = mName === orchSelectedModel;
+          return el(
+            'button',
+            {
+              type: 'button',
+              className: `ag-atelier-orch-item${isSel ? ' active' : ''}`,
+              'data-orch-submodel': mName,
+              onPointerdown: (ev) => ev.stopPropagation(),
+              onMousedown: (ev) => ev.stopPropagation(),
+              onClick: (ev) => {
+                ev.stopPropagation();
+                ev.preventDefault();
+                orchSelectedModel = mName;
+                const mem = readEffortMemory();
+                const remembered = normalizeEffortName(mem?.orch?.[mName] || '');
+                const lvls = defaultLevelsForModel(mName);
+                const nextEff =
+                  (remembered && lvls.includes(remembered) ? remembered : '') ||
+                  (lvls.includes(orchSelectedEffort) ? orchSelectedEffort : lvls[lvls.length - 1]);
+                orchSelectedEffort = nextEff;
+                syncModelMenuQuota();
+                selectOrchestratorModelEffort(orchRow, mName, nextEff);
+              },
+            },
+            [
+              brand ? el('span', { className: LOGO_CLASS, 'data-brand': brand.id }, [buildBrandSvg(brand.id)]) : null,
+              el('span', { textContent: mName }),
+              isSel ? el('span', { className: 'ag-atelier-orch-check', textContent: '✓' }) : null,
+            ]
+          );
+        });
+
+        const orchBody = el('div', { className: 'ag-atelier-orch-drawer-body' }, [
+          el('div', { className: 'ag-atelier-orch-list' }, modelButtons),
+          createEffortSlider({
+            levels: orchLevels,
+            activeLevel: orchSelectedEffort,
+            onSelect: (lvl) => {
+              orchSelectedEffort = lvl;
+              selectOrchestratorModelEffort(orchRow, orchSelectedModel, lvl);
+            },
+          }),
+        ]);
+        orchBody.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        orchBody.addEventListener('mousedown', (ev) => ev.stopPropagation());
+        orchBody.addEventListener('click', (ev) => ev.stopPropagation());
+
+        orchDrawer.appendChild(el('div', { className: 'ag-atelier-inline-drawer-inner' }, [orchBody]));
+      }
+    }
+
+    syncDrawerOpenStates(panel);
+  }
+
+  function syncModelMenuQuota() {
+    scrapeOfficialUsageFromDom();
+    const panel = G.document.querySelector('[data-testid="model-selector-panel"]');
+
+    if (!panel || panel.closest(`#${PANEL_HOST_ID}`) || panel.closest(`#${CONTEXT_POPOVER_ID}`)) {
+      if (lastModelMenuOpen) {
+        lastModelMenuOpen = false;
+        drawerTouchedThisOpen = false;
+        expandedDrawerKey = '';
+        syncModelLogos(false);
+        setManagedTimeout(() => {
+          if (!isDestroyed) syncModelLogos(false);
+        }, 120);
+      }
+      const stale = G.document.getElementById(MODEL_QUOTA_BAR_ID);
+      if (stale) stale.remove();
+      return;
+    }
+
+    const outerMenu = panel.closest('[role="menu"]');
+    if (outerMenu) {
+      outerMenu.setAttribute('data-ag-atelier-model-menu', '1');
+      panel.removeAttribute('data-ag-atelier-model-menu');
+    }
+
+    const justOpened = !lastModelMenuOpen;
+    if (justOpened) {
+      lastModelMenuOpen = true;
+      drawerTouchedThisOpen = false;
+      expandedDrawerKey = '';
+      orchSelectedModel = '';
+      orchSelectedEffort = '';
+      setManagedTimeout(() => {
+        if (panel.isConnected) stealthSyncRealQuota(panel);
+      }, 120);
+    }
+
+    syncModelMenuInlineDrawers(panel);
+
+    const lang = state.config?.ui?.language === 'en' ? 'en' : 'vi';
+    const nextNode = buildQuotaBarNode(state.syncedQuota, lang);
+    const existing = panel.querySelector(`#${MODEL_QUOTA_BAR_ID}`);
+    if (existing) {
+      if (existing.getAttribute('data-quota-key') === nextNode.getAttribute('data-quota-key')) {
+        return;
+      }
+      existing.replaceWith(nextNode);
+      return;
+    }
+
+    let anchor = null;
+    const items = panel.querySelectorAll('[role="menuitem"], [role="menuitemradio"], button, a');
+    for (const it of items) {
+      if (/\bview\s+usage\b/i.test(it.textContent || '')) {
+        anchor = it;
+        break;
+      }
+    }
+    if (anchor && anchor.parentElement) {
+      const prevSep = anchor.previousElementSibling;
+      if (prevSep && (prevSep.getAttribute('role') === 'separator' || prevSep.tagName === 'HR')) {
+        anchor.parentElement.insertBefore(nextNode, prevSep);
+      } else {
+        anchor.parentElement.insertBefore(nextNode, anchor);
+      }
+    } else {
+      panel.appendChild(nextNode);
+    }
+  }
+
+  function findComposerFooter() {
+    const selectors = [
+      '[data-testid="composer-footer"]',
+      '[data-testid="agent-input-footer"]',
+      '.agy-composer-footer',
+      '[data-testid="agent-input-box"] footer',
+      '[data-testid="agent-input-box"] > div:last-child',
+      '.atelier-composer-footer',
+    ];
+    for (const sel of selectors) {
+      const node = G.document.querySelector(sel);
+      if (node && !node.closest(`#${PANEL_HOST_ID}`)) return node;
+    }
+    return null;
+  }
+
+  function detectConversationId() {
+    const cascadeNode = G.document.querySelector('[data-cascade-id], [data-conversation-id]');
+    if (cascadeNode) {
+      const val = cascadeNode.getAttribute('data-cascade-id') || cascadeNode.getAttribute('data-conversation-id');
+      if (val && /^[0-9a-f-]{8,64}$/i.test(val.trim())) return val.trim();
+    }
+    const hrefMatch = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(G.location?.href || '');
+    return hrefMatch ? hrefMatch[0] : '';
+  }
+
+  async function maybeRefreshTranscriptTokens() {
+    if (isDestroyed || G.document.hidden) return;
+    const convId = detectConversationId();
+    if (!convId || !state.studioUrl) return;
+    const now = Date.now();
+    if (convId === state.transcriptConvId && now - state.lastTranscriptFetchAt < 3000) return;
+
+    state.transcriptConvId = convId;
+    state.lastTranscriptFetchAt = now;
+    try {
+      const res = await G.fetch(`${state.studioUrl}/api/context?conversationId=${encodeURIComponent(convId)}`);
+      if (!res.ok || isDestroyed) return;
+      const data = await res.json();
+      if (!isDestroyed && data && data.source === 'transcript' && Number.isFinite(data.tokens)) {
+        state.transcriptTokens = data.tokens;
+        state.transcriptBreakdown = data.breakdown || null;
+        state.transcriptMeta = data;
+        if (Number.isFinite(data.speedTokPerSec)) {
+          state.transcriptSpeed = data.speedTokPerSec;
+        }
+        syncContextMeter(true);
+      }
+    } catch {
+      // Fall back silently to live DOM estimation
+    }
+  }
+
+  function syncLiveSpeed() {
+    if (isDestroyed || G.document.hidden) return;
+    const convEl = G.document.querySelector('[data-testid="conversation-view"]');
+    const stopBtn = G.document.querySelector('button[aria-label*="Stop" i], [data-testid*="stop-generation"]');
+    const len = convEl ? (convEl.textContent || '').length : 0;
+    const now = Date.now();
+    const deltaChars = len - state.streamLastLen;
+
+    if (stopBtn && state.streamLastTs > 0 && deltaChars >= 8 && deltaChars <= 600 && now - state.streamLastTs < 4000) {
+      const dtSec = Math.max(0.25, (now - state.streamLastTs) / 1000);
+      const instTokSec = Math.min(450, Math.max(1, (deltaChars / 3.6) / dtSec));
+      state.liveTokPerSec =
+        state.liveTokPerSec !== null ? state.liveTokPerSec * 0.6 + instTokSec * 0.4 : instTokSec;
+      state.isStreamingNow = true;
+      clearManagedTimer(streamIdleTimer);
+      streamIdleTimer = setManagedTimeout(() => {
+        streamIdleTimer = null;
+        state.isStreamingNow = false;
+        if (!G.document.hidden) syncContextMeter(true);
+      }, 1800);
+    } else if (stopBtn) {
+      state.isStreamingNow = true;
+    } else if (!stopBtn && now - state.streamLastTs > 2000) {
+      state.isStreamingNow = false;
+    }
+
+    state.streamLastLen = len;
+    state.streamLastTs = now;
+  }
+
+  function estimateDomTokens() {
+    const convEl = G.document.querySelector('[data-testid="conversation-view"], .agy-conversation, .atelier-chat-column, main');
+    const editorEl = G.document.querySelector('[data-testid="agent-input-box"], [data-testid="composer-editor"], [contenteditable="true"]');
+    let proseChars = 0;
+    let codeChars = 0;
+
+    if (convEl) {
+      const totalChars = (convEl.textContent || '').length;
+      const codeNodes = convEl.querySelectorAll('pre, code');
+      for (const c of codeNodes) codeChars += (c.textContent || '').length;
+      proseChars = Math.max(0, totalChars - codeChars);
+    }
+    if (editorEl) {
+      proseChars += (editorEl.textContent || '').length;
+    }
+
+    return Math.round(proseChars / 3.8 + codeChars / 3.0);
+  }
+
+  function closeContextPopover() {
+    state.contextPopoverOpen = false;
+    const pop = G.document.getElementById(CONTEXT_POPOVER_ID);
+    if (pop) pop.remove();
+    const btn = G.document.getElementById(CONTEXT_METER_ID);
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  function formatContextPct(tokens, total) {
+    const val = Math.max(0, Number(tokens) || 0);
+    if (val <= 0) return '0%';
+    const raw = (val / Math.max(1, total)) * 100;
+    if (raw < 0.1) return '<0.1%';
+    if (raw < 10) return `${raw.toFixed(1)}%`;
+    return `${Math.round(raw)}%`;
+  }
+
+  function makeMiniChevronSvg(direction = 'right') {
+    const d = direction === 'down' ? 'M6 9l6 6 6-6' : 'M9 6l6 6-6 6';
+    return svgEl('svg', { className: 'ag-atelier-ctx-chev', width: '12', height: '12', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+      svgEl('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+    ]);
+  }
+
+  function renderContextPopover() {
+    const existing = G.document.getElementById(CONTEXT_POPOVER_ID);
+    if (!state.contextPopoverOpen) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const meter = G.document.getElementById(CONTEXT_METER_ID);
+    if (!meter) return;
+
+    const trigger = findModelTrigger();
+    const modelText = trigger ? cleanElementText(trigger) : '';
+    const brand = detectBrand(modelText);
+    const meta = state.transcriptMeta && state.transcriptConvId === detectConversationId() ? state.transcriptMeta : null;
+    const bd = meta ? (state.transcriptBreakdown || meta.breakdown || null) : null;
+    const overrideMax = Number(state.config?.composer?.contextMaxTokensOverride || 0);
+    const metaMax = Number(meta?.maxContextTokens || bd?.maxContextTokens || 0);
+    const maxTokens = overrideMax > 0 ? overrideMax : (metaMax > 0 ? metaMax : (brand?.ctx || 200000));
+    const usedTokens =
+      state.transcriptTokens !== null && state.transcriptConvId === detectConversationId()
+        ? state.transcriptTokens
+        : estimateDomTokens();
+    const pct = Math.min(100, Math.round((usedTokens / Math.max(1, maxTokens)) * 100));
+    const remainingTokens = Number.isFinite(meta?.remainingTokens)
+      ? Math.max(0, meta.remainingTokens)
+      : Math.max(0, maxTokens - usedTokens);
+    const lang = state.config?.ui?.language === 'en' ? 'en' : 'vi';
+    const spdRaw = state.isStreamingNow
+      ? (state.liveTokPerSec || state.transcriptSpeed || 0)
+      : (state.transcriptSpeed || state.liveTokPerSec || 0);
+    const spdVal = spdRaw > 0 ? (spdRaw >= 100 ? Math.round(spdRaw) : Number(spdRaw.toFixed(1))) : 0;
+
+    const freshInput = bd ? Math.max(0, Number(bd.inputTokens) || 0) : usedTokens;
+    const cacheRead = bd ? Math.max(0, Number(bd.cacheReadTokens) || 0) : 0;
+    const cacheWrite = Math.max(0, Number(bd?.cacheCreationTokens ?? meta?.cacheCreationTokens ?? 0) || 0);
+    const thinkingTok = Math.max(0, Number(bd?.thinkingTokens ?? bd?.reasoningTokens ?? meta?.thinkingTokens ?? meta?.reasoningTokens ?? 0) || 0);
+    const toolTok = Math.max(0, Number(bd?.toolTokens ?? meta?.toolTokens ?? 0) || 0);
+    const outputTok = bd ? Math.max(0, Number(bd.outputTokens) || 0) : 0;
+
+    const segments = [];
+    if (bd) {
+      segments.push({
+        label: lang === 'en' ? 'Fresh input' : 'Đầu vào mới',
+        tokens: freshInput,
+        color: '#4285F4',
+      });
+      segments.push({
+        label: lang === 'en' ? 'Cache read' : 'Đọc cache',
+        tokens: cacheRead,
+        color: '#34A853',
+      });
+      if (cacheWrite > 0) {
+        segments.push({
+          label: lang === 'en' ? 'Cache write' : 'Ghi cache',
+          tokens: cacheWrite,
+          color: '#FBBC05',
+        });
+      }
+      if (thinkingTok > 0) {
+        segments.push({
+          label: lang === 'en' ? 'Thinking' : 'Suy luận',
+          tokens: thinkingTok,
+          color: cacheWrite > 0 ? '#A142F4' : '#FBBC05',
+        });
+      }
+      if (toolTok > 0) {
+        segments.push({
+          label: lang === 'en' ? 'Tools' : 'Công cụ',
+          tokens: toolTok,
+          color: '#24C1E0',
+        });
+      }
+      segments.push({
+        label: lang === 'en' ? 'Output' : 'Đầu ra',
+        tokens: outputTok,
+        color: '#EA4335',
+      });
+    } else {
+      segments.push({
+        label: lang === 'en' ? 'Estimated context' : 'Context ước lượng',
+        tokens: usedTokens,
+        color: '#4285F4',
+      });
+    }
+
+    const totalPrompt = freshInput + cacheRead;
+    const cacheHitPct = Number.isFinite(meta?.cacheHitRate)
+      ? Math.round(meta.cacheHitRate * (meta.cacheHitRate <= 1 ? 100 : 1))
+      : totalPrompt > 0 && cacheRead > 0
+        ? Math.round((cacheRead / totalPrompt) * 100)
+        : null;
+
+    const pop = existing || el('div', { id: CONTEXT_POPOVER_ID, role: 'dialog', 'aria-label': 'Context window' });
+    while (pop.firstChild) pop.removeChild(pop.firstChild);
+
+    // Header row: Context window | 89.9K / 1M (9%) ▾
+    pop.appendChild(
+      el('div', { className: 'ag-atelier-ctx-pop-head' }, [
+        el('div', { className: 'ag-atelier-ctx-pop-title' }, [
+          el('span', { className: 'ag-atelier-ctx-spark', 'aria-hidden': 'true' }, [buildGoogleSparkMark(14)]),
+          el('span', { textContent: lang === 'en' ? 'Context window' : 'Context window' }),
+        ]),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'ag-atelier-ctx-pop-summary',
+            title: lang === 'en' ? 'Close' : 'Đóng',
+            onClick: (ev) => {
+              ev.stopPropagation();
+              closeContextPopover();
+            },
+          },
+          [
+            el('span', { textContent: `${formatTokens(usedTokens)} / ${formatTokens(maxTokens)} (${pct}%)` }),
+            makeMiniChevronSvg('down'),
+          ]
+        ),
+      ])
+    );
+
+    // Multi-segment horizontal progress bar
+    const barNodes = [];
+    for (const seg of segments) {
+      if (seg.tokens <= 0) continue;
+      const segPct = Math.min(100, (seg.tokens / Math.max(1, maxTokens)) * 100);
+      barNodes.push(
+        el('div', {
+          className: 'ag-atelier-ctx-bar-seg',
+          title: `${seg.label}: ${formatTokens(seg.tokens)} (${formatContextPct(seg.tokens, maxTokens)})`,
+          style: {
+            width: `${segPct.toFixed(3)}%`,
+            background: seg.color,
+          },
+        })
+      );
+    }
+    pop.appendChild(el('div', { className: 'ag-atelier-ctx-pop-bar' }, barNodes));
+
+    // Borderless 3-column breakdown list
+    const listRows = [];
+    for (const seg of segments) {
+      listRows.push(
+        el('div', { className: 'ag-atelier-ctx-row' }, [
+          el('span', { className: 'ag-atelier-ctx-swatch', style: { background: seg.color } }),
+          el('span', { className: 'ag-atelier-ctx-label', textContent: seg.label }),
+          el('span', { className: 'ag-atelier-ctx-tok', textContent: formatTokens(seg.tokens) }),
+          el('span', { className: 'ag-atelier-ctx-pct', textContent: formatContextPct(seg.tokens, maxTokens) }),
+        ])
+      );
+    }
+    listRows.push(
+      el('div', { className: 'ag-atelier-ctx-row ag-atelier-ctx-row-free' }, [
+        el('span', { className: 'ag-atelier-ctx-swatch ag-atelier-ctx-swatch-free' }),
+        el('span', { className: 'ag-atelier-ctx-label', textContent: lang === 'en' ? 'Free space' : 'Còn trống' }),
+        el('span', { className: 'ag-atelier-ctx-tok', textContent: formatTokens(remainingTokens) }),
+        el('span', { className: 'ag-atelier-ctx-pct', textContent: formatContextPct(remainingTokens, maxTokens) }),
+      ])
+    );
+    pop.appendChild(el('div', { className: 'ag-atelier-ctx-list' }, listRows));
+
+    // Subtle hairline divider + collapsible footer row (Session & speed only)
+    const activeModelName = (bd?.model || modelText || '—').trim();
+    const sessionSummaryParts = [];
+    if (spdVal > 0) sessionSummaryParts.push(`${spdVal} tok/s`);
+    if (cacheHitPct !== null) sessionSummaryParts.push(`${cacheHitPct}% cache`);
+    const sessionSummary = sessionSummaryParts.length > 0 ? sessionSummaryParts.join(' · ') : activeModelName;
+
+    const makeCollapsible = (title, summary, expanded, onToggle, bodyChildren) => {
+      const wrap = el('div', { className: `ag-atelier-ctx-acc${expanded ? ' open' : ''}` }, [
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'ag-atelier-ctx-acc-btn',
+            'aria-expanded': expanded ? 'true' : 'false',
+            onClick: (ev) => {
+              ev.stopPropagation();
+              onToggle();
+              renderContextPopover();
+            },
+          },
+          [
+            el('span', { className: 'ag-atelier-ctx-acc-left' }, [
+              makeMiniChevronSvg('right'),
+              el('span', { textContent: title }),
+            ]),
+            el('span', { className: 'ag-atelier-ctx-acc-meta', textContent: summary }),
+          ]
+        ),
+        expanded ? el('div', { className: 'ag-atelier-ctx-acc-body' }, bodyChildren) : null,
+      ]);
+      return wrap;
+    };
+
+    const makeDetailPair = (k, v) =>
+      el('div', { className: 'ag-atelier-ctx-detail-row' }, [
+        el('span', { className: 'ag-atelier-ctx-detail-k', textContent: k }),
+        el('span', { className: 'ag-atelier-ctx-detail-v', textContent: v }),
+      ]);
+
+    const footerSection = el('div', { className: 'ag-atelier-ctx-foot-section' }, [
+      makeCollapsible(
+        lang === 'en' ? 'Session & speed' : 'Phiên & tốc độ',
+        sessionSummary,
+        state.ctxExpandSession,
+        () => {
+          state.ctxExpandSession = !state.ctxExpandSession;
+        },
+        [
+          makeDetailPair(lang === 'en' ? 'Model' : 'Model', activeModelName),
+          makeDetailPair(lang === 'en' ? 'Speed' : 'Tốc độ', spdVal > 0 ? `${spdVal} tok/s` : '—'),
+          makeDetailPair(lang === 'en' ? 'Cache hit' : 'Tỉ lệ cache', cacheHitPct !== null ? `${cacheHitPct}%` : '—'),
+        ]
+      ),
+    ]);
+    pop.appendChild(footerSection);
+
+    if (!pop.parentNode) {
+      if (!G.document.body) return;
+      G.document.body.appendChild(pop);
+    }
+
+    const r = meter.getBoundingClientRect();
+    const popW = pop.offsetWidth || 328;
+    const left = Math.max(12, Math.min((G.innerWidth || 1280) - popW - 12, r.right - popW + 24));
+    const popH = pop.offsetHeight || 240;
+    const top = Math.max(12, r.top - popH - 10);
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+  }
+
+  function removeStaleSpeedNodes() {
+    const belowBar = G.document.getElementById(BELOW_COMPOSER_BAR_ID);
+    if (belowBar) belowBar.remove();
+    const speedBadge = G.document.getElementById(SPEED_BADGE_ID);
+    if (speedBadge) speedBadge.remove();
+  }
+
+  function syncContextMeter(skipFetch = false) {
+    if (isDestroyed) return;
+    const show = state.config?.composer?.showContextMeter !== false;
+    let wrap = G.document.getElementById(TELEMETRY_WRAP_ID);
+    if (!show) {
+      closeContextPopover();
+      if (wrap) wrap.remove();
+      lastCtxMeterSig = '';
+      return;
+    }
+
+    const footer = findComposerFooter();
+    if (!footer) return;
+
+    if (!skipFetch && !G.document.hidden) maybeRefreshTranscriptTokens();
+
+    const trigger = findModelTrigger();
+    const modelText = trigger ? cleanElementText(trigger) : '';
+    const brand = detectBrand(modelText);
+    const overrideMax = Number(state.config?.composer?.contextMaxTokensOverride || 0);
+    const maxTokens = overrideMax > 0 ? overrideMax : (brand?.ctx || 200000);
+    const convId = detectConversationId();
+    const usedTokens =
+      state.transcriptTokens !== null && state.transcriptConvId === convId
+        ? state.transcriptTokens
+        : estimateDomTokens();
+
+    const pct = Math.min(100, Math.round((usedTokens / Math.max(1, maxTokens)) * 100));
+    const level = pct >= 80 ? 'high' : pct >= 55 ? 'warn' : 'ok';
+    const lang = state.config?.ui?.language === 'en' ? 'en' : 'vi';
+    const speed = state.config?.theme?.animatedLogoSpeed || 'normal';
+
+    if (!wrap) {
+      wrap = el('div', { id: TELEMETRY_WRAP_ID });
+    }
+
+    let meter = G.document.getElementById(CONTEXT_METER_ID);
+    if (!meter) {
+      meter = el('button', {
+        id: CONTEXT_METER_ID,
+        type: 'button',
+        onClick: (ev) => {
+          ev.stopPropagation();
+          state.contextPopoverOpen = !state.contextPopoverOpen;
+          meter.setAttribute('aria-expanded', state.contextPopoverOpen ? 'true' : 'false');
+          renderContextPopover();
+        },
+      });
+    }
+    if (meter.parentElement !== wrap) {
+      wrap.appendChild(meter);
+    }
+
+    const r = 6.2;
+    const circumference = 2 * Math.PI * r;
+    const offsetStr = (circumference * (1 - Math.max(0.06, pct / 100))).toFixed(2);
+    const sig = `${pct}|${usedTokens}|${maxTokens}|${level}|${lang}|${speed}|${state.contextPopoverOpen ? 1 : 0}`;
+    const existingSvg = meter.querySelector('svg.ag-atelier-ctx-ring');
+    const existingArc = existingSvg ? existingSvg.querySelector('.ag-atelier-ctx-arc') : null;
+
+    if (lastCtxMeterSig !== sig || !existingSvg || meter.getAttribute('data-ring-speed') !== speed) {
+      lastCtxMeterSig = sig;
+      if (meter.getAttribute('data-level') !== level) meter.setAttribute('data-level', level);
+      const expStr = state.contextPopoverOpen ? 'true' : 'false';
+      if (meter.getAttribute('aria-expanded') !== expStr) meter.setAttribute('aria-expanded', expStr);
+      const ariaLbl = `Context ${pct}%`;
+      if (meter.getAttribute('aria-label') !== ariaLbl) meter.setAttribute('aria-label', ariaLbl);
+      const nextTitle =
+        lang === 'en'
+          ? `Context: ${formatTokens(usedTokens)} / ${formatTokens(maxTokens)} (${pct}%) · Click for details`
+          : `Context: ${formatTokens(usedTokens)} / ${formatTokens(maxTokens)} (${pct}%) · Nhấn để xem chi tiết`;
+      if (meter.title !== nextTitle) meter.title = nextTitle;
+
+      if (existingSvg && existingArc && meter.getAttribute('data-ring-speed') === speed) {
+        if (existingArc.getAttribute('stroke-dashoffset') !== offsetStr) {
+          existingArc.setAttribute('stroke-dashoffset', offsetStr);
+        }
+      } else {
+        const dur = speed === 'fast' ? '3s' : speed === 'slow' ? '9s' : '5.5s';
+        const ringGradId = `ag-ctx-grad-${++gemGradSeq}`;
+        meter.setAttribute('data-ring-speed', speed);
+        while (meter.firstChild) meter.removeChild(meter.firstChild);
+        meter.appendChild(
+          svgEl('svg', { className: 'ag-atelier-ctx-ring', viewBox: '0 0 18 18', 'aria-hidden': 'true' }, [
+            svgEl('defs', null, [
+              svgEl('linearGradient', { id: ringGradId, x1: '0%', y1: '0%', x2: '100%', y2: '100%', gradientUnits: 'objectBoundingBox' }, [
+                svgEl('stop', { offset: '0%', 'stop-color': '#4285F4' }),
+                svgEl('stop', { offset: '25%', 'stop-color': '#EA4335' }),
+                svgEl('stop', { offset: '50%', 'stop-color': '#FBBC04' }),
+                svgEl('stop', { offset: '75%', 'stop-color': '#34A853' }),
+                svgEl('stop', { offset: '100%', 'stop-color': '#4285F4' }),
+                svgEl('animateTransform', {
+                  attributeName: 'gradientTransform',
+                  type: 'rotate',
+                  from: '0 0.5 0.5',
+                  to: '360 0.5 0.5',
+                  dur,
+                  repeatCount: 'indefinite',
+                }),
+              ]),
+            ]),
+            svgEl('circle', { className: 'ag-atelier-ctx-track', cx: '9', cy: '9', r: String(r) }),
+            svgEl('circle', {
+              className: 'ag-atelier-ctx-arc',
+              cx: '9',
+              cy: '9',
+              r: String(r),
+              stroke: `url(#${ringGradId})`,
+              'stroke-dasharray': circumference.toFixed(2),
+              'stroke-dashoffset': offsetStr,
+            }),
+          ])
+        );
+      }
+    }
+
+    const permTrigger = footer.querySelector('[data-testid="permissions-selector-trigger"]');
+    let rightGroup = permTrigger;
+    while (rightGroup && rightGroup.parentElement !== footer) {
+      rightGroup = rightGroup.parentElement;
+    }
+
+    if (rightGroup && rightGroup.parentElement === footer) {
+      if (wrap.parentElement !== footer || wrap.nextSibling !== rightGroup) {
+        footer.insertBefore(wrap, rightGroup);
+      }
+    } else if (wrap.parentElement !== footer) {
+      let leftGroup = trigger;
+      while (leftGroup && leftGroup.parentElement !== footer) {
+        leftGroup = leftGroup.parentElement;
+      }
+      if (leftGroup && leftGroup.parentElement === footer && leftGroup.nextSibling) {
+        footer.insertBefore(wrap, leftGroup.nextSibling);
+      } else {
+        footer.appendChild(wrap);
+      }
+    }
+
+    if (state.contextPopoverOpen) renderContextPopover();
+  }
+
+  const APP_LOGO_SELECTORS = [
+    '[data-testid="app-icon-new-conversation-button"]',
+    '[data-testid="home-greeting"] .home-greeting-mark',
+    '[data-testid="antigravity-logo"]',
+    '.atelier-brand-a-logo',
+  ];
+
+  function restoreAnimatedAppLogo() {
+    const marked = G.document.querySelectorAll('.ag-atelier-animated-logo, [data-ag-atelier-logo-speed]');
+    for (const host of marked) {
+      host.classList.remove('ag-atelier-animated-logo');
+      host.removeAttribute('data-ag-atelier-logo-speed');
+      const defsList = host.querySelectorAll('defs[data-ag-atelier-logo-defs="1"]');
+      for (const d of defsList) d.remove();
+
+      const shapes = host.querySelectorAll('[data-ag-atelier-orig-fill]');
+      for (const sh of shapes) {
+        const orig = sh.getAttribute('data-ag-atelier-orig-fill');
+        if (orig === '__unset__') sh.removeAttribute('fill');
+        else if (orig !== null) sh.setAttribute('fill', orig);
+        sh.removeAttribute('data-ag-atelier-orig-fill');
+      }
+    }
+  }
+
+  function syncAnimatedAppLogo() {
+    if (state.config?.theme?.animatedAppLogo === false) {
+      restoreAnimatedAppLogo();
+      return;
+    }
+
+    const speed = state.config?.theme?.animatedLogoSpeed || 'normal';
+    const dur = speed === 'fast' ? '3s' : speed === 'slow' ? '9s' : '5.5s';
+    const hosts = G.document.querySelectorAll(APP_LOGO_SELECTORS.join(','));
+
+    for (const host of hosts) {
+      if (host.closest(`#${PANEL_HOST_ID}`)) continue;
+      const svg = host.tagName && host.tagName.toLowerCase() === 'svg' ? host : host.querySelector('svg');
+      const hasDefs = svg ? Boolean(svg.querySelector('defs[data-ag-atelier-logo-defs="1"]')) : true;
+      if (
+        host.getAttribute('data-ag-atelier-logo-speed') === speed &&
+        host.classList.contains('ag-atelier-animated-logo') &&
+        hasDefs
+      ) {
+        continue;
+      }
+
+      if (!host.classList.contains('ag-atelier-animated-logo')) host.classList.add('ag-atelier-animated-logo');
+      if (host.getAttribute('data-ag-atelier-logo-speed') !== speed) {
+        host.setAttribute('data-ag-atelier-logo-speed', speed);
+      }
+      if (!svg) continue;
+
+      const oldDefs = svg.querySelectorAll('defs[data-ag-atelier-logo-defs="1"]');
+      for (const d of oldDefs) d.remove();
+
+      const gradId = `ag-atelier-a-grad-${++gemGradSeq}`;
+      const grad = svgEl('linearGradient', {
+        id: gradId,
+        x1: '0%',
+        y1: '0%',
+        x2: '100%',
+        y2: '100%',
+        gradientUnits: 'objectBoundingBox',
+      }, [
+        svgEl('stop', { offset: '0%', 'stop-color': '#4285F4' }),
+        svgEl('stop', { offset: '25%', 'stop-color': '#EA4335' }),
+        svgEl('stop', { offset: '50%', 'stop-color': '#FBBC04' }),
+        svgEl('stop', { offset: '75%', 'stop-color': '#34A853' }),
+        svgEl('stop', { offset: '100%', 'stop-color': '#4285F4' }),
+        svgEl('animateTransform', {
+          attributeName: 'gradientTransform',
+          type: 'rotate',
+          from: '0 0.5 0.5',
+          to: '360 0.5 0.5',
+          dur,
+          repeatCount: 'indefinite',
+        }),
+      ]);
+
+      const defs = svgEl('defs', { 'data-ag-atelier-logo-defs': '1' }, [grad]);
+      svg.insertBefore(defs, svg.firstChild);
+
+      const shapes = svg.querySelectorAll('path, polygon, circle, rect');
+      for (const sh of shapes) {
+        if (sh.closest('defs')) continue;
+        const curFill = sh.getAttribute('fill');
+        if (curFill === 'none') continue;
+        if (!sh.hasAttribute('data-ag-atelier-orig-fill')) {
+          sh.setAttribute('data-ag-atelier-orig-fill', curFill === null ? '__unset__' : curFill);
+        }
+        sh.setAttribute('fill', `url(#${gradId})`);
+      }
+    }
+  }
+
+  function restoreAnimatedTurboForNode(btn) {
+    if (!btn) return;
+    btn.removeAttribute('data-ag-atelier-turbo');
+    btn.removeAttribute('data-ag-atelier-turbo-speed');
+    const labeled = btn.querySelectorAll('[data-ag-atelier-turbo-label]');
+    for (const node of labeled) {
+      node.removeAttribute('data-ag-atelier-turbo-label');
+    }
+    const wrapped = btn.querySelectorAll('span[data-ag-atelier-turbo-wrap="1"]');
+    for (const wrap of wrapped) {
+      const parent = wrap.parentNode;
+      if (parent) {
+        while (wrap.firstChild) parent.insertBefore(wrap.firstChild, wrap);
+        wrap.remove();
+        parent.normalize();
+      }
+    }
+    const defsList = btn.querySelectorAll('defs[data-ag-atelier-turbo-defs="1"]');
+    for (const d of defsList) d.remove();
+    const shapes = btn.querySelectorAll('[data-ag-atelier-orig-fill]');
+    for (const sh of shapes) {
+      const orig = sh.getAttribute('data-ag-atelier-orig-fill');
+      if (orig === '__unset__') sh.removeAttribute('fill');
+      else if (orig !== null) sh.setAttribute('fill', orig);
+      sh.removeAttribute('data-ag-atelier-orig-fill');
+    }
+  }
+
+  function restoreAnimatedTurbo() {
+    const nodes = G.document.querySelectorAll(
+      '[data-ag-atelier-turbo], [data-ag-atelier-turbo-speed], [data-testid="permissions-selector-trigger"]'
+    );
+    for (const btn of nodes) {
+      restoreAnimatedTurboForNode(btn);
+    }
+  }
+
+  function syncAnimatedTurbo() {
+    if (state.config?.theme?.animatedAppLogo === false) {
+      restoreAnimatedTurbo();
+      return;
+    }
+
+    const speed = state.config?.theme?.animatedLogoSpeed || 'normal';
+    const dur = speed === 'fast' ? '3s' : speed === 'slow' ? '9s' : '5.5s';
+    const triggers = G.document.querySelectorAll('[data-testid="permissions-selector-trigger"]');
+
+    for (const btn of triggers) {
+      if (btn.closest(`#${PANEL_HOST_ID}`)) continue;
+      const text = cleanElementText(btn);
+      if (!/\bturbo\b/i.test(text)) {
+        if (btn.hasAttribute('data-ag-atelier-turbo') || btn.hasAttribute('data-ag-atelier-turbo-speed')) {
+          restoreAnimatedTurboForNode(btn);
+        }
+        continue;
+      }
+
+      let labelSpan = btn.querySelector('[data-ag-atelier-turbo-label="1"]');
+      if (!labelSpan) {
+        const spans = btn.querySelectorAll('span');
+        for (const sp of spans) {
+          if (/\bturbo\b/i.test(sp.textContent || '')) {
+            sp.setAttribute('data-ag-atelier-turbo-label', '1');
+            labelSpan = sp;
+            break;
+          }
+        }
+      }
+      if (!labelSpan) {
+        const walk = G.document.createTreeWalker(btn, G.NodeFilter.SHOW_TEXT);
+        let tn;
+        while ((tn = walk.nextNode())) {
+          if (/\bturbo\b/i.test(tn.nodeValue || '') && tn.parentNode) {
+            const wrapper = el('span', {
+              'data-ag-atelier-turbo-label': '1',
+              'data-ag-atelier-turbo-wrap': '1',
+            });
+            tn.parentNode.insertBefore(wrapper, tn);
+            wrapper.appendChild(tn);
+            labelSpan = wrapper;
+            break;
+          }
+        }
+      }
+
+      const shieldSvg = btn.querySelector('svg');
+      const hasDefs = shieldSvg ? Boolean(shieldSvg.querySelector('defs[data-ag-atelier-turbo-defs="1"]')) : true;
+      if (
+        btn.getAttribute('data-ag-atelier-turbo') === '1' &&
+        btn.getAttribute('data-ag-atelier-turbo-speed') === speed &&
+        hasDefs
+      ) {
+        continue;
+      }
+
+      btn.setAttribute('data-ag-atelier-turbo', '1');
+      btn.setAttribute('data-ag-atelier-turbo-speed', speed);
+
+      if (shieldSvg) {
+        const oldDefs = shieldSvg.querySelectorAll('defs[data-ag-atelier-turbo-defs="1"]');
+        for (const d of oldDefs) d.remove();
+
+        const gradId = `ag-atelier-turbo-grad-${++gemGradSeq}`;
+        const grad = svgEl('linearGradient', {
+          id: gradId,
+          x1: '0%',
+          y1: '0%',
+          x2: '100%',
+          y2: '100%',
+          gradientUnits: 'objectBoundingBox',
+        }, [
+          svgEl('stop', { offset: '0%', 'stop-color': '#4285F4' }),
+          svgEl('stop', { offset: '25%', 'stop-color': '#EA4335' }),
+          svgEl('stop', { offset: '50%', 'stop-color': '#FBBC04' }),
+          svgEl('stop', { offset: '75%', 'stop-color': '#34A853' }),
+          svgEl('stop', { offset: '100%', 'stop-color': '#4285F4' }),
+          svgEl('animateTransform', {
+            attributeName: 'gradientTransform',
+            type: 'rotate',
+            from: '0 0.5 0.5',
+            to: '360 0.5 0.5',
+            dur,
+            repeatCount: 'indefinite',
+          }),
+        ]);
+
+        const defs = svgEl('defs', { 'data-ag-atelier-turbo-defs': '1' }, [grad]);
+        shieldSvg.insertBefore(defs, shieldSvg.firstChild);
+
+        const shapes = shieldSvg.querySelectorAll('path, polygon, circle, rect');
+        for (const sh of shapes) {
+          if (sh.closest('defs')) continue;
+          const curFill = sh.getAttribute('fill');
+          if (curFill === 'none') continue;
+          if (!sh.hasAttribute('data-ag-atelier-orig-fill')) {
+            sh.setAttribute('data-ag-atelier-orig-fill', curFill === null ? '__unset__' : curFill);
+          }
+          sh.setAttribute('fill', `url(#${gradId})`);
+        }
+      }
+    }
+  }
+
+  const ENV_DOCK_ATTRS = [
+    'data-ag-atelier-env-bar',
+    'data-ag-atelier-env-dock-parent',
+    'data-ag-atelier-env-bar-wrap',
+    'data-ag-atelier-env-docked',
+    'data-ag-atelier-env-full',
+  ];
+
+  function clearEnvironmentDockAttrs() {
+    for (const attr of ENV_DOCK_ATTRS) {
+      for (const node of G.document.querySelectorAll(`[${attr}]`)) {
+        node.removeAttribute(attr);
+      }
+    }
+  }
+
+  function restoreComposerScrimCleanup() {
+    for (const node of G.document.querySelectorAll('[data-ag-atelier-hidden-scrim]')) {
+      node.removeAttribute('data-ag-atelier-hidden-scrim');
+    }
+    for (const node of G.document.querySelectorAll('[data-ag-atelier-composer-dock]')) {
+      node.removeAttribute('data-ag-atelier-composer-dock');
+    }
+    for (const node of G.document.querySelectorAll('[data-ag-atelier-glass-card]')) {
+      node.removeAttribute('data-ag-atelier-glass-card');
+    }
+    clearEnvironmentDockAttrs();
+  }
+
+  const ENV_TRIGGER_SEL =
+    '[data-testid="location-selector-trigger"], [data-testid="project-selector-trigger"], button[aria-label="Select Environment"]';
+
+  function syncEnvironmentSelectorBars() {
+    const envBars = new Set();
+    const dockParents = new Set();
+    const barWraps = new Set();
+    const dockedCards = new Set();
+    const fullWidthCards = new Set();
+
+    const envTriggers = G.document.querySelectorAll(ENV_TRIGGER_SEL);
+    for (const trig of envTriggers) {
+      if (!trig || (trig.closest && (trig.closest(`#${PANEL_HOST_ID}`) || trig.closest(`#${CONTEXT_POPOVER_ID}`)))) {
+        continue;
+      }
+      const bar = trig.closest?.('.no-focus-agent-input') || trig.parentElement;
+      if (bar && bar !== G.document.body) {
+        envBars.add(bar);
+        if (bar.getAttribute('data-ag-atelier-env-bar') !== '1') {
+          bar.setAttribute('data-ag-atelier-env-bar', '1');
+        }
+        if (bar.hasAttribute('data-ag-atelier-composer-dock')) {
+          bar.removeAttribute('data-ag-atelier-composer-dock');
+        }
+
+        const dockParent =
+          bar.closest?.('.surface-composer') ||
+          bar.closest?.('[data-testid="agent-input-box"]');
+        if (dockParent && dockParent !== G.document.body) {
+          const composerCard =
+            dockParent.querySelector?.('.surface-composer-card, .agy-composer') ||
+            (dockParent.getAttribute?.('data-testid') === 'agent-input-box' ? dockParent : null);
+          if (composerCard && composerCard !== bar) {
+            dockParents.add(dockParent);
+            if (dockParent.getAttribute('data-ag-atelier-env-dock-parent') !== '1') {
+              dockParent.setAttribute('data-ag-atelier-env-dock-parent', '1');
+            }
+            dockedCards.add(composerCard);
+            if (composerCard.getAttribute('data-ag-atelier-env-docked') !== '1') {
+              composerCard.setAttribute('data-ag-atelier-env-docked', '1');
+            }
+
+            let wrap = bar;
+            while (wrap && wrap.parentElement && wrap.parentElement !== dockParent) {
+              wrap = wrap.parentElement;
+            }
+            if (wrap && wrap.parentElement === dockParent && wrap !== bar && wrap !== composerCard) {
+              barWraps.add(wrap);
+              if (wrap.getAttribute('data-ag-atelier-env-bar-wrap') !== '1') {
+                wrap.setAttribute('data-ag-atelier-env-bar-wrap', '1');
+              }
+            }
+
+            try {
+              const barRect = bar.getBoundingClientRect?.();
+              const cardRect = composerCard.getBoundingClientRect?.();
+              if (barRect && cardRect && cardRect.width > 0 && barRect.width >= cardRect.width - 2) {
+                fullWidthCards.add(composerCard);
+                if (composerCard.getAttribute('data-ag-atelier-env-full') !== '1') {
+                  composerCard.setAttribute('data-ag-atelier-env-full', '1');
+                }
+              }
+            } catch {
+              // Ignore layout read failures in mock/headless environments
+            }
+          }
+        }
+      }
+    }
+
+    const activeByAttr = [
+      ['data-ag-atelier-env-bar', envBars],
+      ['data-ag-atelier-env-dock-parent', dockParents],
+      ['data-ag-atelier-env-bar-wrap', barWraps],
+      ['data-ag-atelier-env-docked', dockedCards],
+      ['data-ag-atelier-env-full', fullWidthCards],
+    ];
+    for (const [attr, activeSet] of activeByAttr) {
+      for (const stale of G.document.querySelectorAll(`[${attr}="1"]`)) {
+        if (!activeSet.has(stale)) {
+          stale.removeAttribute(attr);
+        }
+      }
+    }
+    return envBars;
+  }
+
+  function syncComposerScrimCleanup() {
+    let envBars;
+    if (state.config?.theme?.enabled) {
+      envBars = syncEnvironmentSelectorBars();
+    } else {
+      envBars = new Set();
+      clearEnvironmentDockAttrs();
+    }
+
+    if (!state.config?.wallpaper?.enabled || !getActiveWallpaper()) {
+      for (const node of G.document.querySelectorAll('[data-ag-atelier-hidden-scrim]')) {
+        node.removeAttribute('data-ag-atelier-hidden-scrim');
+      }
+      for (const node of G.document.querySelectorAll('[data-ag-atelier-composer-dock]')) {
+        node.removeAttribute('data-ag-atelier-composer-dock');
+      }
+      for (const node of G.document.querySelectorAll('[data-ag-atelier-glass-card]')) {
+        node.removeAttribute('data-ag-atelier-glass-card');
+      }
+      return;
+    }
+
+    const inputBoxes = Array.from(
+      G.document.querySelectorAll('[data-testid="agent-input-box"], [data-testid="composer-editor"]')
+    );
+    const containers = Array.from(
+      G.document.querySelectorAll('[data-testid="conversation-view"], [data-side-panel-body="true"]')
+    );
+    const containerSet = new Set(containers);
+    const candidates = new Set();
+
+    for (const inputBox of inputBoxes) {
+      const glassTarget =
+        inputBox.querySelector?.('.surface-composer-card, .agy-composer') ||
+        inputBox.closest?.('.surface-composer-card, .agy-composer') ||
+        inputBox;
+      if (glassTarget && glassTarget.getAttribute('data-ag-atelier-glass-card') !== '1') {
+        glassTarget.setAttribute('data-ag-atelier-glass-card', '1');
+      }
+      if (glassTarget !== inputBox && inputBox.hasAttribute('data-ag-atelier-glass-card')) {
+        inputBox.removeAttribute('data-ag-atelier-glass-card');
+      }
+      let cur = inputBox.parentElement;
+      for (let depth = 0; cur && depth < 5; depth++) {
+        if (containerSet.has(cur) || cur === G.document.body || cur.tagName === 'MAIN') break;
+        const isEnvBar = envBars.has(cur) || cur.getAttribute('data-ag-atelier-env-bar') === '1';
+        if (cur !== glassTarget && !isEnvBar && cur.getAttribute('data-ag-atelier-composer-dock') !== '1') {
+          cur.setAttribute('data-ag-atelier-composer-dock', '1');
+        }
+        for (const child of cur.children) candidates.add(child);
+        cur = cur.parentElement;
+      }
+    }
+
+    for (const container of containers) {
+      for (const child of container.children) candidates.add(child);
+      for (const node of container.querySelectorAll('.pointer-events-none, [style*="gradient"]')) {
+        candidates.add(node);
+      }
+    }
+
+    for (const node of candidates) {
+      if (!node) continue;
+      if (envBars.has(node) || (node.closest && node.closest('[data-ag-atelier-env-bar="1"]'))) continue;
+      if (inputBoxes.some((box) => node === box || (node.contains && node.contains(box)) || (box.contains && box.contains(node)))) {
+        continue;
+      }
+      if (node.getAttribute?.('data-ag-atelier-hidden-scrim') === '1') continue;
+      if (
+        node.id === BELOW_COMPOSER_BAR_ID ||
+        (node.closest &&
+          (node.closest(`#${PANEL_HOST_ID}`) ||
+            node.closest(`#${BELOW_COMPOSER_BAR_ID}`) ||
+            node.closest('.monaco-editor, .xterm')))
+      ) {
+        continue;
+      }
+      if (node.textContent && node.textContent.trim().length > 0) continue;
+
+      const rect = node.getBoundingClientRect();
+      if (rect.height > 140 || rect.height === 0) continue;
+
+      const cs = G.getComputedStyle(node);
+      const bgImg = cs.backgroundImage || '';
+      const bgCol = cs.backgroundColor || '';
+      const hasGradient = bgImg.includes('gradient');
+      const isOpaqueScrim = cs.pointerEvents === 'none' && bgCol !== 'rgba(0, 0, 0, 0)' && bgCol !== 'transparent';
+      if (hasGradient || isOpaqueScrim) {
+        if (!hasGradient && (node.getAttribute?.('data-testid') === 'overlay-scrollbar-thumb' || rect.width < 40)) {
+          continue;
+        }
+        node.setAttribute('data-ag-atelier-hidden-scrim', '1');
+      }
+    }
+  }
+
+  function syncComposerEnhancements() {
+    syncAnimatedAppLogo();
+    syncAnimatedTurbo();
+    syncModelLogos(true);
+    syncModelMenuQuota();
+    syncLiveSpeed();
+    syncContextMeter();
+    syncComposerScrimCleanup();
+  }
+
+  async function pushConfigPatch(patch) {
+    try {
+      const res = await G.fetch(`${state.studioUrl}/api/config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.config) {
+          applyUpdate({
+            config: data.config,
+            compiledCss: data.compiledCss,
+            vault: data.vault || state.vault,
+            studioUrl: state.studioUrl,
+          });
+        }
+      }
+    } catch {
+      // Local studio may be unreachable under strict CSP
+    }
+  }
+
+  function ensureQuickPanel() {
+    if (!G.document.body) {
+      whenBodyReady(ensureQuickPanel);
+      return;
+    }
+    panelHost = G.document.getElementById(PANEL_HOST_ID);
+    if (!panelHost) {
+      panelHost = el('div', { id: PANEL_HOST_ID, 'data-m3-theme': detectHostTheme() });
+      G.document.body.appendChild(panelHost);
+      panelShadow = panelHost.attachShadow({ mode: 'open' });
+
+      const shadowStyle = el('style', {
+        textContent: `
+          :host {
+            all: initial;
+            font-family: 'Google Sans Flex', 'Google Sans Text', 'Google Sans', 'Inter', system-ui, -apple-system, sans-serif;
+            --m3-surface: rgba(30, 31, 32, 0.72);
+            --m3-surface-2: rgba(40, 42, 44, 0.68);
+            --m3-surface-hover: rgba(51, 53, 55, 0.78);
+            --m3-border: rgba(255, 255, 255, 0.14);
+            --m3-text: #E3E3E3;
+            --m3-muted: #C4C7C5;
+            --m3-primary: #A8C7FA;
+            --m3-on-primary: #062E6F;
+            --m3-primary-tonal: rgba(168, 199, 250, 0.16);
+            --m3-track: #444746;
+            --m3-thumb: #C4C7C5;
+            --m3-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+          }
+          :host([data-m3-theme="light"]) {
+            --m3-surface: rgba(255, 255, 255, 0.78);
+            --m3-surface-2: rgba(240, 244, 249, 0.74);
+            --m3-surface-hover: rgba(233, 238, 246, 0.85);
+            --m3-border: rgba(31, 31, 31, 0.12);
+            --m3-text: #1F1F1F;
+            --m3-muted: #444746;
+            --m3-primary: #0B57D0;
+            --m3-on-primary: #FFFFFF;
+            --m3-primary-tonal: #D3E3FD;
+            --m3-track: #C4C7C5;
+            --m3-thumb: #747775;
+            --m3-shadow: 0 10px 28px rgba(31, 31, 31, 0.14), 0 1px 3px rgba(31, 31, 31, 0.08);
+          }
+          * { box-sizing: border-box; }
+          @keyframes m3-fab-breathe {
+            0%, 100% { filter: drop-shadow(0 0 4px rgba(66, 133, 244, 0.45)); }
+            50% { filter: drop-shadow(0 0 7px rgba(234, 67, 53, 0.52)); }
+          }
+          .launcher {
+            position: fixed; right: 16px; bottom: 16px; z-index: 2147483000;
+            width: 36px; height: 36px; padding: 0; border-radius: 50%;
+            display: inline-flex; align-items: center; justify-content: center;
+            border: 1px solid var(--m3-border);
+            background: var(--m3-surface); color: var(--m3-text);
+            backdrop-filter: blur(22px) saturate(165%);
+            -webkit-backdrop-filter: blur(22px) saturate(165%);
+            cursor: pointer; box-shadow: var(--m3-shadow);
+            transition: background-color 150ms ease, transform 180ms ease;
+          }
+          .launcher .fab-spark {
+            animation: m3-fab-breathe 5s ease-in-out infinite;
+            transition: transform 220ms ease;
+          }
+          .launcher:hover { background: var(--m3-surface-hover); transform: translateY(-1px) scale(1.06); }
+          .launcher:hover .fab-spark { transform: rotate(22deg); }
+          .drawer {
+            position: fixed; right: 16px; bottom: 60px; z-index: 2147483001;
+            width: 300px; height: 372px; padding: 14px; border-radius: 20px;
+            border: 1px solid var(--m3-border);
+            background: var(--m3-surface); color: var(--m3-text);
+            backdrop-filter: blur(22px) saturate(165%);
+            -webkit-backdrop-filter: blur(22px) saturate(165%);
+            box-shadow: var(--m3-shadow);
+            display: none; flex-direction: column; gap: 10px;
+          }
+          .drawer.open { display: flex; }
+          .drawer-body {
+            flex: 1 1 auto; min-height: 0; overflow-y: auto;
+            display: flex; flex-direction: column; gap: 9px;
+            padding-right: 0;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+          }
+          .drawer-body::-webkit-scrollbar,
+          .m3-dd-menu::-webkit-scrollbar {
+            display: none;
+            width: 0;
+            height: 0;
+          }
+          .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
+          .head-brand { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--m3-text); }
+          .head-actions { display: flex; align-items: center; gap: 6px; }
+          .icon-pill {
+            height: 26px; padding: 0 9px; border-radius: 999px;
+            border: 1px solid var(--m3-border); background: var(--m3-surface-2);
+            color: var(--m3-muted); font-family: inherit; font-size: 11px; font-weight: 600;
+            cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+          }
+          .icon-pill:hover { background: var(--m3-surface-hover); color: var(--m3-text); }
+          .icon-circle { width: 26px; padding: 0; font-size: 14px; }
+          .seg-bar {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
+            padding: 3px; border-radius: 999px; background: var(--m3-surface-2); flex-shrink: 0;
+          }
+          .seg-btn {
+            height: 28px; border: 0; border-radius: 999px; background: transparent;
+            color: var(--m3-muted); font-family: inherit; font-size: 12px; font-weight: 500;
+            cursor: pointer; transition: background-color 140ms ease, color 140ms ease;
+          }
+          .seg-btn:hover { color: var(--m3-text); }
+          .seg-btn.active { background: var(--m3-primary-tonal); color: var(--m3-primary); font-weight: 600; }
+          .section { display: flex; flex-direction: column; gap: 8px; }
+          .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--m3-text); }
+          .sub-label { font-size: 11.5px; font-weight: 500; color: var(--m3-muted); }
+          .m3-switch {
+            position: relative; width: 38px; height: 22px; flex-shrink: 0;
+            border-radius: 999px; border: 1.5px solid var(--m3-track);
+            background: var(--m3-surface-2); cursor: pointer; padding: 0;
+            transition: background-color 150ms ease, border-color 150ms ease;
+          }
+          .m3-switch-thumb {
+            position: absolute; top: 50%; left: 3px; width: 14px; height: 14px;
+            border-radius: 50%; background: var(--m3-thumb);
+            transform: translateY(-50%);
+            transition: left 150ms ease, background-color 150ms ease;
+          }
+          .m3-switch[aria-checked="true"] {
+            background: var(--m3-primary); border-color: var(--m3-primary);
+          }
+          .m3-switch[aria-checked="true"] .m3-switch-thumb {
+            left: 19px; background: var(--m3-on-primary);
+          }
+          .preset-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+          .preset-chip {
+            display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px;
+            border-radius: 999px; border: 1px solid var(--m3-border);
+            background: var(--m3-surface-2); color: var(--m3-text);
+            font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer; text-align: left;
+          }
+          .preset-chip:hover { background: var(--m3-surface-hover); }
+          .preset-chip.active {
+            background: var(--m3-primary-tonal); border-color: var(--m3-primary); color: var(--m3-primary); font-weight: 600;
+          }
+          .swatch { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; border: 1.5px solid rgba(255,255,255,0.25); }
+          .m3-range {
+            -webkit-appearance: none; appearance: none; width: 100%; height: 4px;
+            border-radius: 999px; background: var(--m3-surface-2); outline: none; cursor: pointer;
+          }
+          .m3-range::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none; width: 14px; height: 14px;
+            border-radius: 50%; background: var(--m3-primary); border: 0; cursor: pointer;
+          }
+          .m3-dd { position: relative; width: 100%; }
+          .m3-dd-trigger {
+            width: 100%; height: 34px; padding: 0 11px; border-radius: 12px;
+            border: 1px solid var(--m3-border); background: var(--m3-surface-2);
+            color: var(--m3-text); font-family: inherit; font-size: 12px; font-weight: 500;
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            cursor: pointer; text-align: left;
+          }
+          .m3-dd-trigger:hover { background: var(--m3-surface-hover); }
+          .m3-dd.open .m3-dd-trigger { border-color: var(--m3-primary); }
+          .m3-dd-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .m3-dd-chev { width: 15px; height: 15px; flex-shrink: 0; color: var(--m3-muted); transition: transform 150ms ease; }
+          .m3-dd.open .m3-dd-chev { transform: rotate(180deg); }
+          .m3-dd-menu {
+            position: absolute; left: 0; right: 0; top: calc(100% + 5px); z-index: 40;
+            padding: 5px; border-radius: 14px; border: 1px solid var(--m3-border);
+            background: rgba(24, 26, 30, 0.92);
+            backdrop-filter: blur(24px) saturate(165%);
+            -webkit-backdrop-filter: blur(24px) saturate(165%);
+            box-shadow: var(--m3-shadow);
+            display: none; flex-direction: column; gap: 2px; max-height: 150px; overflow-y: auto;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+          }
+          :host([data-m3-theme="light"]) .m3-dd-menu {
+            background: rgba(255, 255, 255, 0.94);
+          }
+          .m3-dd.open .m3-dd-menu { display: flex; }
+          .m3-dd-item {
+            width: 100%; min-height: 30px; padding: 5px 9px; border: 0; border-radius: 9px;
+            background: transparent; color: var(--m3-text); font-family: inherit; font-size: 12px;
+            display: flex; align-items: center; justify-content: space-between; gap: 6px;
+            cursor: pointer; text-align: left;
+          }
+          .m3-dd-item:hover { background: var(--m3-surface-hover); }
+          .m3-dd-item.active { background: var(--m3-primary-tonal); color: var(--m3-primary); font-weight: 600; }
+          .status-chip {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+            background: var(--m3-surface-2); color: var(--m3-muted); border: 1px solid var(--m3-border);
+          }
+          .status-chip[data-tone="ok"] { color: #81C995; border-color: rgba(129, 201, 149, 0.35); }
+          .status-chip[data-tone="warn"] { color: #FDD663; border-color: rgba(253, 214, 99, 0.35); }
+          .status-chip[data-tone="error"] { color: #F28B82; border-color: rgba(242, 139, 130, 0.4); }
+          .studio-btn {
+            flex-shrink: 0; margin-top: auto; width: 100%; height: 36px; border-radius: 999px; border: 0;
+            background: var(--m3-primary); color: var(--m3-on-primary);
+            font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+          }
+          .studio-btn:hover { filter: brightness(1.06); }
+        `,
+      });
+
+      launcherBtn = el('button', {
+        className: 'launcher',
+        type: 'button',
+        'aria-label': 'Antigravity Atelier',
+        onClick: () => {
+          state.drawerOpen = !state.drawerOpen;
+          state.wpMenuOpen = false;
+          renderPanelContent();
+        },
+      }, [buildGoogleSparkMark(18, true)]);
+
+      drawerEl = el('div', {
+        className: 'drawer',
+        onClick: (ev) => {
+          if (state.wpMenuOpen && !ev.target?.closest?.('.m3-dd')) {
+            state.wpMenuOpen = false;
+            renderPanelContent();
+          }
+        },
+      });
+      panelShadow.appendChild(shadowStyle);
+      panelShadow.appendChild(launcherBtn);
+      panelShadow.appendChild(drawerEl);
+    }
+
+    renderPanelContent();
+  }
+
+  function renderPanelContent() {
+    if (!panelShadow || !launcherBtn || !drawerEl || !state.config) return;
+    const cfg = state.config;
+    const lang = cfg.ui?.language === 'en' ? 'en' : 'vi';
+    const t = I18N[lang];
+
+    const hostTheme = detectHostTheme();
+    if (panelHost && panelHost.getAttribute('data-m3-theme') !== hostTheme) {
+      panelHost.setAttribute('data-m3-theme', hostTheme);
+    }
+    const nextLauncherDisplay = cfg.ui?.showQuickLauncher ? 'inline-flex' : 'none';
+    if (launcherBtn.style.display !== nextLauncherDisplay) {
+      launcherBtn.style.display = nextLauncherDisplay;
+    }
+    if (launcherBtn.title !== t.toggleTip) {
+      launcherBtn.title = t.toggleTip;
+    }
+    const nextDrawerCls = state.drawerOpen ? 'drawer open' : 'drawer';
+    if (drawerEl.className !== nextDrawerCls) {
+      drawerEl.className = nextDrawerCls;
+    }
+
+    if (!state.drawerOpen) return;
+    while (drawerEl.firstChild) drawerEl.removeChild(drawerEl.firstChild);
+
+    const makeSwitch = (label, checked, onChange) => {
+      const btn = el('button', {
+        type: 'button',
+        role: 'switch',
+        className: 'm3-switch',
+        'aria-checked': checked ? 'true' : 'false',
+        onClick: () => onChange(!checked),
+      }, [el('span', { className: 'm3-switch-thumb' })]);
+      return el('div', { className: 'row' }, [el('span', { textContent: label }), btn]);
+    };
+
+    const makeSlider = (label, value, min, max, step, onCommit) => {
+      const valSpan = el('span', { className: 'sub-label', textContent: String(value) });
+      const range = el('input', {
+        className: 'm3-range',
+        type: 'range',
+        min: String(min),
+        max: String(max),
+        step: String(step),
+      });
+      range.value = String(value);
+      range.addEventListener('input', () => {
+        valSpan.textContent = range.value;
+      });
+      range.addEventListener('change', () => onCommit(Number(range.value)));
+      return el('div', { className: 'section', style: { gap: '6px' } }, [
+        el('div', { className: 'row' }, [el('span', { textContent: label }), valSpan]),
+        range,
+      ]);
+    };
+
+    drawerEl.appendChild(
+      el('div', { className: 'head' }, [
+        el('div', { className: 'head-brand' }, [buildGoogleSparkMark(16), el('span', { textContent: t.title })]),
+        el('div', { className: 'head-actions' }, [
+          el('button', {
+            className: 'icon-pill',
+            type: 'button',
+            textContent: lang === 'en' ? 'VI' : 'EN',
+            onClick: () => pushConfigPatch({ ui: { language: lang === 'en' ? 'vi' : 'en' } }),
+          }),
+          el('button', {
+            className: 'icon-pill icon-circle',
+            type: 'button',
+            title: t.close,
+            textContent: '×',
+            onClick: () => {
+              state.drawerOpen = false;
+              renderPanelContent();
+            },
+          }),
+        ]),
+      ])
+    );
+
+    const tabs = ['theme', 'wallpaper', 'bar'];
+    drawerEl.appendChild(
+      el(
+        'div',
+        { className: 'seg-bar', role: 'tablist' },
+        tabs.map((tabId) =>
+          el('button', {
+            type: 'button',
+            role: 'tab',
+            className: `seg-btn${state.drawerTab === tabId ? ' active' : ''}`,
+            textContent: t.tabs[tabId],
+            onClick: () => {
+              state.drawerTab = tabId;
+              state.wpMenuOpen = false;
+              renderPanelContent();
+            },
+          })
+        )
+      )
+    );
+
+    const body = el('div', { className: 'drawer-body' });
+
+    if (state.drawerTab === 'theme') {
+      body.appendChild(makeSwitch(t.themeOn, cfg.theme.enabled, (v) => pushConfigPatch({ theme: { enabled: v } })));
+      body.appendChild(el('span', { className: 'sub-label', textContent: t.presets }));
+      body.appendChild(
+        el(
+          'div',
+          { className: 'preset-grid' },
+          PRESET_SWATCHES.map((p) =>
+            el(
+              'button',
+              {
+                type: 'button',
+                className: `preset-chip${cfg.theme.preset === p.id ? ' active' : ''}`,
+                onClick: () =>
+                  pushConfigPatch({
+                    theme: {
+                      preset: p.id,
+                      ...(p.id === 'frosted-daylight' || p.id === 'warm-paper' || p.id === 'nord-snow'
+                        ? { lightPreset: p.id }
+                        : { darkPreset: p.id }),
+                    },
+                  }),
+              },
+              [
+                el('span', { className: 'swatch', style: { background: p.bg, borderColor: p.accent } }),
+                el('span', { textContent: p.label }),
+              ]
+            )
+          )
+        )
+      );
+      body.appendChild(makeSlider(t.glassBlur, cfg.theme.glassBlur, 0, 32, 1, (v) => pushConfigPatch({ theme: { glassBlur: v } })));
+      body.appendChild(makeSwitch(t.customCss, cfg.theme.customCssEnabled, (v) => pushConfigPatch({ theme: { customCssEnabled: v } })));
+    } else if (state.drawerTab === 'wallpaper') {
+      const tone =
+        state.wallpaperStatus === 'playing'
+          ? 'ok'
+          : state.wallpaperStatus === 'error'
+            ? 'error'
+            : state.wallpaperStatus === 'preview-fallback' || state.wallpaperStatus === 'loading'
+              ? 'warn'
+              : 'neutral';
+      body.appendChild(makeSwitch(t.wallpaperOn, cfg.wallpaper.enabled, (v) => pushConfigPatch({ wallpaper: { enabled: v } })));
+      body.appendChild(
+        el('div', { className: 'row' }, [
+          el('span', { className: 'sub-label', textContent: t.wpVault }),
+          el('span', { className: 'status-chip', 'data-tone': tone, textContent: t.wpStatus[state.wallpaperStatus] || state.wallpaperStatus }),
+        ])
+      );
+
+      const wpOpts = [
+        { value: '', label: t.noVault },
+        ...(state.vault || []).map((item) => ({
+          value: item.id,
+          label: `${item.title} (${item.capturedFromWe ? 'WE captured' : item.kind === 'scene-bundle' ? 'live scene' : item.kind})`,
+        })),
+      ];
+      const activeWpOpt = wpOpts.find((o) => o.value === cfg.wallpaper.activeId) || wpOpts[0];
+      const chevSvg = svgEl('svg', { className: 'm3-dd-chev', width: '16', height: '16', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+        svgEl('path', { d: 'M6 9l6 6 6-6', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+      ]);
+      const ddWrap = el('div', { className: `m3-dd${state.wpMenuOpen ? ' open' : ''}` }, [
+        el('button', {
+          type: 'button',
+          className: 'm3-dd-trigger',
+          'aria-haspopup': 'listbox',
+          'aria-expanded': state.wpMenuOpen ? 'true' : 'false',
+          onClick: (ev) => {
+            ev.stopPropagation();
+            state.wpMenuOpen = !state.wpMenuOpen;
+            renderPanelContent();
+          },
+        }, [el('span', { className: 'm3-dd-label', textContent: activeWpOpt.label }), chevSvg]),
+        el(
+          'div',
+          { className: 'm3-dd-menu', role: 'listbox' },
+          wpOpts.map((opt) => {
+            const selected = opt.value === cfg.wallpaper.activeId;
+            return el(
+              'button',
+              {
+                type: 'button',
+                role: 'option',
+                className: `m3-dd-item${selected ? ' active' : ''}`,
+                'aria-selected': selected ? 'true' : 'false',
+                onClick: (ev) => {
+                  ev.stopPropagation();
+                  state.wpMenuOpen = false;
+                  pushConfigPatch({ wallpaper: { activeId: opt.value, enabled: Boolean(opt.value) } });
+                },
+              },
+              [
+                el('span', { className: 'm3-dd-label', textContent: opt.label }),
+                selected ? el('span', { textContent: '✓' }) : null,
+              ]
+            );
+          })
+        ),
+      ]);
+      body.appendChild(ddWrap);
+
+      body.appendChild(makeSlider(t.wpOpacity, cfg.wallpaper.opacity, 0.05, 1, 0.05, (v) => pushConfigPatch({ wallpaper: { opacity: v } })));
+      body.appendChild(makeSlider(t.wpBlur, cfg.wallpaper.blur, 0, 24, 1, (v) => pushConfigPatch({ wallpaper: { blur: v } })));
+      body.appendChild(makeSlider(t.wpDim, cfg.wallpaper.dim, 0, 0.85, 0.05, (v) => pushConfigPatch({ wallpaper: { dim: v } })));
+    } else {
+      body.appendChild(makeSwitch(t.contextMeter, cfg.composer?.showContextMeter !== false, (v) => pushConfigPatch({ composer: { showContextMeter: v } })));
+      body.appendChild(makeSwitch(t.modelLogos, cfg.composer?.showModelLogos !== false, (v) => pushConfigPatch({ composer: { showModelLogos: v } })));
+      body.appendChild(makeSwitch(t.animatedLogo, cfg.theme?.animatedAppLogo !== false, (v) => pushConfigPatch({ theme: { animatedAppLogo: v } })));
+    }
+
+    drawerEl.appendChild(body);
+    drawerEl.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'studio-btn',
+        textContent: `${t.openStudio} ↗`,
+        onClick: () => G.open(state.studioUrl, '_blank', 'noopener'),
+      })
+    );
+  }
+
+  function ensureEventStream(studioUrl) {
+    if (!G.EventSource || !studioUrl || currentEventUrl === studioUrl) return;
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+    currentEventUrl = studioUrl;
+    try {
+      eventSource = new G.EventSource(`${studioUrl}/api/events`);
+      const handleEvent = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          if (data && (data.config || data.vault)) {
+            applyUpdate({
+              config: data.config || state.config,
+              compiledCss: typeof data.compiledCss === 'string' ? data.compiledCss : state.compiledCss,
+              vault: Array.isArray(data.vault) ? data.vault : state.vault,
+              studioUrl,
+            });
+          }
+        } catch {
+          // Ignore malformed event
+        }
+      };
+      eventSource.addEventListener('config-updated', handleEvent);
+      eventSource.addEventListener('vault-updated', handleEvent);
+      eventSource.onerror = () => {};
+    } catch {
+      // Blocked by CSP; CDP pushes updates directly
+    }
+  }
+
+  function onKeyDown(ev) {
+    if (ev.key === 'Escape' && state.contextPopoverOpen) {
+      closeContextPopover();
+      return;
+    }
+    if (ev.key === 'Escape' && state.wpMenuOpen) {
+      state.wpMenuOpen = false;
+      renderPanelContent();
+      return;
+    }
+    if (ev.ctrlKey && ev.shiftKey && ev.altKey && (ev.key === 'T' || ev.key === 't')) {
+      ev.preventDefault();
+      state.drawerOpen = !state.drawerOpen;
+      renderPanelContent();
+    }
+  }
+
+  function onGlobalPointerDown(ev) {
+    if (!state.contextPopoverOpen) return;
+    const t = ev.target;
+    if (t && t.closest && (t.closest(`#${CONTEXT_POPOVER_ID}`) || t.closest(`#${CONTEXT_METER_ID}`))) {
+      return;
+    }
+    closeContextPopover();
+  }
+
+  function onWindowResize() {
+    const flags = G.document.querySelector('[data-ag-atelier-env-bar="1"]')
+      ? DIRTY_HOLE | DIRTY_FRAMING | DIRTY_COMPOSER
+      : DIRTY_HOLE | DIRTY_FRAMING;
+    scheduleSync(flags);
+  }
+
+  function onColorSchemeChange() {
+    scheduleSync(DIRTY_HOST);
+  }
+
+  function onVisibilityChange() {
+    syncVideoPlayback();
+    if (G.document.hidden) {
+      deferredWhileHidden |= pendingDirtyFlags;
+      pendingDirtyFlags = 0;
+      composerFlushDue = false;
+      if (syncRafId) {
+        rafCancel(syncRafId);
+        syncRafId = 0;
+      }
+      if (syncDebounceTimer) {
+        clearTimeout(syncDebounceTimer);
+        syncDebounceTimer = null;
+      }
+      if (telemetryTimer) {
+        clearTimeout(telemetryTimer);
+        telemetryTimer = null;
+      }
+      return;
+    }
+    const resumeFlags = deferredWhileHidden | (state.config?.composer?.showContextMeter !== false ? DIRTY_TELEMETRY : 0);
+    deferredWhileHidden = 0;
+    if (resumeFlags) {
+      scheduleSync(resumeFlags, { immediate: true });
+    }
+  }
+
+  function isOwnMutationNode(n) {
+    if (!n || n.nodeType !== 1) return false;
+    const id = n.id;
+    if (
+      id === MODEL_QUOTA_BAR_ID ||
+      id === TELEMETRY_WRAP_ID ||
+      id === BELOW_COMPOSER_BAR_ID ||
+      id === SPEED_BADGE_ID ||
+      id === CONTEXT_POPOVER_ID ||
+      id === PANEL_HOST_ID ||
+      id === WALLPAPER_ID
+    ) {
+      return true;
+    }
+    if (n.getAttribute?.('data-ag-atelier-turbo-defs') === '1' || n.getAttribute?.('data-ag-atelier-turbo-wrap') === '1') {
+      return true;
+    }
+    const cl = n.classList;
+    return Boolean(
+      cl &&
+        (cl.contains(LOGO_CLASS) ||
+          cl.contains('ag-atelier-inline-drawer') ||
+          cl.contains('ag-atelier-orch-chev'))
+    );
+  }
+
+  function isOwnChildListMutation(m) {
+    const added = m.addedNodes;
+    const removed = m.removedNodes;
+    if (added.length === 0 && removed.length === 0) return true;
+    for (let i = 0; i < added.length; i++) {
+      if (!isOwnMutationNode(added[i])) return false;
+    }
+    for (let i = 0; i < removed.length; i++) {
+      if (!isOwnMutationNode(removed[i])) return false;
+    }
+    return true;
+  }
+
+  function classifyAddedOrRemovedNode(n, deep) {
+    if (!n || n.nodeType !== 1) return 0;
+    let flags = 0;
+    const role = n.getAttribute?.('role');
+    const testId = n.getAttribute?.('data-testid');
+
+    if (
+      role === 'menu' ||
+      role === 'listbox' ||
+      role === 'dialog' ||
+      testId === 'model-selector-panel' ||
+      n.hasAttribute?.('data-radix-popper-content-wrapper')
+    ) {
+      flags |= DIRTY_MENU;
+    }
+    if (
+      n.hasAttribute?.('data-browser-hole') ||
+      n.hasAttribute?.('data-has-browser-hole') ||
+      n.hasAttribute?.('data-has-drawer-browser-hole') ||
+      n.hasAttribute?.('data-side-panel-body') ||
+      n.hasAttribute?.('data-main-content-body') ||
+      testId === 'aux-pane-split'
+    ) {
+      flags |= DIRTY_HOLE;
+      if (n.hasAttribute?.('data-side-panel-body')) {
+        flags |= DIRTY_COMPOSER;
+      }
+    }
+    if (
+      testId === 'conversation-view' ||
+      testId === 'agent-input-box' ||
+      testId === 'composer-footer' ||
+      testId === 'agent-input-footer' ||
+      testId === 'sidebar-split' ||
+      testId === 'permissions-selector-trigger' ||
+      testId === 'model-selector-trigger' ||
+      testId === 'app-icon-new-conversation-button' ||
+      testId === 'home-greeting' ||
+      testId === 'input-box-bottom-toolbar' ||
+      testId === 'location-selector-trigger' ||
+      testId === 'project-selector-trigger' ||
+      n.classList?.contains('agy-composer-footer') ||
+      n.classList?.contains('agy-shell')
+    ) {
+      flags |= DIRTY_COMPOSER | DIRTY_TELEMETRY;
+    }
+
+    if (deep && n.querySelector) {
+      if (!(flags & DIRTY_MENU) && n.querySelector('[data-testid="model-selector-panel"],[role="menu"]')) {
+        flags |= DIRTY_MENU;
+      }
+      if (!(flags & DIRTY_HOLE) && n.querySelector('[data-browser-hole],[data-has-browser-hole="true"]')) {
+        flags |= DIRTY_HOLE;
+      }
+      if (
+        !(flags & DIRTY_TELEMETRY) &&
+        n.querySelector(
+          '.agy-composer-footer,[data-testid="composer-footer"],[data-testid="agent-input-footer"],[data-testid="conversation-view"],[data-testid="agent-input-box"],[data-testid="permissions-selector-trigger"],[data-testid="model-selector-trigger"]'
+        )
+      ) {
+        flags |= DIRTY_COMPOSER | DIRTY_TELEMETRY;
+      }
+      if (
+        !(flags & DIRTY_COMPOSER) &&
+        n.querySelector(
+          '[data-testid="sidebar-split"],[data-testid="app-icon-new-conversation-button"],[data-testid="home-greeting"],[data-testid="input-box-bottom-toolbar"],[data-testid="location-selector-trigger"],[data-testid="project-selector-trigger"]'
+        )
+      ) {
+        flags |= DIRTY_COMPOSER;
+      }
+    }
+    return flags;
+  }
+
+  function ensureBodyObservers() {
+    if (bodyObserversAttached || isDestroyed) return;
+    const body = G.document.body;
+    if (!body) {
+      whenBodyReady(ensureBodyObservers);
+      return;
+    }
+    bodyObserversAttached = true;
+
+    if (styleObserver) {
+      styleObserver.observe(body, {
+        attributes: true,
+        attributeFilter: ['class', 'data-theme', 'data-has-browser-hole', 'data-has-drawer-browser-hole'],
+      });
+    }
+
+    domObserver = new G.MutationObserver((mutations) => {
+      if (isDestroyed) return;
+      let dirty = 0;
+      const bodyHasHole =
+        body.getAttribute('data-has-browser-hole') === 'true' ||
+        body.getAttribute('data-has-drawer-browser-hole') === 'true';
+
+      for (let i = 0; i < mutations.length; i++) {
+        const m = mutations[i];
+        if (m.type === 'characterData') continue;
+        if (m.type === 'attributes') {
+          dirty |= DIRTY_HOLE;
+          continue;
+        }
+
+        const target = m.target;
+        const targetEl = target && target.nodeType === 1 ? target : target?.parentElement;
+        if (!targetEl) continue;
+        if (targetEl.closest && targetEl.closest(OWN_ANCESTOR_SEL)) continue;
+        if (isOwnChildListMutation(m)) {
+          if (
+            !isMutatingModelLogos &&
+            m.removedNodes.length > 0 &&
+            targetEl.closest &&
+            targetEl.closest('[data-testid="model-selector-trigger"],.agy-model-trigger,.atelier-model-trigger,[data-testid="model-selector-panel"],[role="menu"]')
+          ) {
+            dirty |= DIRTY_MENU;
+          }
+          continue;
+        }
+
+        // Streaming hot-path filter: mutations inside conversation prose must NOT trigger full DOM scans!
+        const convView = targetEl.closest ? targetEl.closest('[data-testid="conversation-view"]') : null;
+        if (convView) {
+          if (targetEl.closest('[role="menu"],[data-testid="model-selector-panel"]')) {
+            dirty |= DIRTY_MENU;
+            continue;
+          }
+          if (targetEl.closest('[data-has-browser-hole="true"],[data-browser-hole]')) {
+            dirty |= DIRTY_HOLE;
+            continue;
+          }
+          if (targetEl.closest('[data-testid="agent-input-box"],[data-testid="composer-footer"],[data-testid="agent-input-footer"],.agy-composer-footer')) {
+            if (targetEl.closest('[contenteditable="true"]')) {
+              dirty |= DIRTY_TELEMETRY;
+            } else {
+              dirty |= DIRTY_COMPOSER | DIRTY_TELEMETRY;
+            }
+            continue;
+          }
+          if (targetEl === convView) {
+            // Direct structural child of conversation-view (e.g. composer dock, scrim, or viewport swap)
+            dirty |= DIRTY_COMPOSER | DIRTY_TELEMETRY;
+            for (let j = 0; j < m.addedNodes.length; j++) {
+              dirty |= classifyAddedOrRemovedNode(m.addedNodes[j], true);
+            }
+            continue;
+          }
+          // Inside message prose / autoscroll-viewport: inspect only direct added element tags (zero querySelector!)
+          dirty |= DIRTY_TELEMETRY;
+          for (let j = 0; j < m.addedNodes.length; j++) {
+            dirty |= classifyAddedOrRemovedNode(m.addedNodes[j], false);
+          }
+          continue;
+        }
+
+        // Outside conversation-view: classify structural UI, menus, sidebar, and browser holes
+        if (targetEl.closest && targetEl.closest('[role="menu"],[role="listbox"],[data-testid="model-selector-panel"]')) {
+          dirty |= DIRTY_MENU;
+          continue;
+        }
+
+        let nodeFlags = 0;
+        for (let j = 0; j < m.addedNodes.length; j++) {
+          nodeFlags |= classifyAddedOrRemovedNode(m.addedNodes[j], true);
+        }
+        for (let j = 0; j < m.removedNodes.length; j++) {
+          nodeFlags |= classifyAddedOrRemovedNode(m.removedNodes[j], false);
+        }
+
+        if (nodeFlags) {
+          dirty |= nodeFlags;
+        } else {
+          dirty |= DIRTY_COMPOSER;
+          if (bodyHasHole || (targetEl.closest && targetEl.closest('[data-testid="sidebar-split"],[data-testid="aux-pane-split"]'))) {
+            dirty |= DIRTY_HOLE;
+          }
+        }
+      }
+
+      if (dirty) scheduleSync(dirty);
+    });
+    domObserver.observe(body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-has-browser-hole', 'data-has-drawer-browser-hole', 'data-browser-hole'],
+    });
+    refreshHoleResizeObservations();
+  }
+
+  function ensureObservers() {
+    if (baseObserversAttached || isDestroyed) {
+      ensureBodyObservers();
+      return;
+    }
+    baseObserversAttached = true;
+    const html = G.document.documentElement;
+
+    if (typeof G.MutationObserver === 'function') {
+      styleObserver = new G.MutationObserver(() => scheduleSync(DIRTY_HOST | DIRTY_HOLE));
+      if (html) {
+        styleObserver.observe(html, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+      }
+    }
+
+    if (typeof G.ResizeObserver === 'function') {
+      holeResizeObserver = new G.ResizeObserver(onWindowResize);
+      if (html) {
+        observedHoleTargets.add(html);
+        holeResizeObserver.observe(html);
+      }
+    }
+
+    if (G.matchMedia) {
+      mediaQueryList = G.matchMedia('(prefers-color-scheme: light)');
+      if (mediaQueryList.addEventListener) {
+        mediaQueryList.addEventListener('change', onColorSchemeChange);
+      }
+    }
+
+    G.addEventListener('resize', onWindowResize);
+    G.addEventListener('keydown', onKeyDown);
+    G.addEventListener('pointerdown', onGlobalPointerDown);
+    G.addEventListener('focus', syncVideoPlayback);
+    G.addEventListener('blur', syncVideoPlayback);
+    G.document.addEventListener('visibilitychange', onVisibilityChange);
+    syncPointerMoveListener();
+    ensureBodyObservers();
+  }
+
+  function isShellHydrated() {
+    if (!G.document.body) return false;
+    const hasFooter = Boolean(findComposerFooter());
+    const hasConvOrHome = Boolean(
+      G.document.querySelector('[data-testid="conversation-view"], [data-testid="home-greeting"]')
+    );
+    const hasSidebar = Boolean(G.document.querySelector('[data-testid="sidebar-split"], aside'));
+    const meterOk =
+      state.config?.composer?.showContextMeter === false ||
+      Boolean(G.document.getElementById(CONTEXT_METER_ID));
+    const panelOk = Boolean(G.document.getElementById(PANEL_HOST_ID));
+    return hasFooter && hasConvOrHome && hasSidebar && meterOk && panelOk;
+  }
+
+  function scheduleHydrationStabilization() {
+    if (hydrationScheduled || isDestroyed) return;
+    hydrationScheduled = true;
+    if (isShellHydrated()) return;
+    const checkpoints = [150, 450, 950, 1650, 2500];
+    for (const delayMs of checkpoints) {
+      setManagedTimeout(() => {
+        if (isDestroyed || G.document.hidden || !state.config || !G.document.body) return;
+        if (state.config?.wallpaper?.enabled && getActiveWallpaper() && !G.document.getElementById(WALLPAPER_ID)) {
+          renderWallpaperLayer();
+        }
+        if (!G.document.getElementById(PANEL_HOST_ID)) {
+          ensureQuickPanel();
+        }
+        if (isShellHydrated()) return;
+        scheduleSync(DIRTY_HOST | DIRTY_HOLE | DIRTY_COMPOSER | DIRTY_TELEMETRY, { immediate: true });
+      }, delayMs);
+    }
+  }
+
+  function onGlobalPointerMove(ev) {
+    if (activeSpriteControllers.size === 0) return;
+    const vw = Math.max(1, G.innerWidth || G.document.documentElement?.clientWidth || 1);
+    const vh = Math.max(1, G.innerHeight || G.document.documentElement?.clientHeight || 1);
+    const nx = Math.max(0, Math.min(1, (ev.clientX || 0) / vw));
+    const ny = Math.max(0, Math.min(1, (ev.clientY || 0) / vh));
+    for (const ctrl of activeSpriteControllers) {
+      if (typeof ctrl.setMouse === 'function') ctrl.setMouse(nx, ny);
+    }
+  }
+
+  function mountBodySystems() {
+    if (isDestroyed || !G.document.body) return;
+    ensureThemeStyle(state.compiledCss || '');
+    removeStaleSpeedNodes();
+    syncHostAttributes(true);
+    renderWallpaperLayer();
+    syncComposerEnhancements();
+    ensureQuickPanel();
+    ensureBodyObservers();
+    scheduleHydrationStabilization();
+  }
+
+  function applyUpdate(payload) {
+    if (isDestroyed || !payload || typeof payload !== 'object') return;
+    if (payload.config) state.config = payload.config;
+    if (typeof payload.compiledCss === 'string') state.compiledCss = payload.compiledCss;
+    if (Array.isArray(payload.vault)) state.vault = payload.vault;
+    if (payload.studioUrl) state.studioUrl = payload.studioUrl;
+    if (typeof payload.mediaBlobUrl === 'string') state.mediaBlobUrl = payload.mediaBlobUrl;
+
+    ensureThemeStyle(state.compiledCss || '');
+    saveBootCache();
+    syncHostAttributes(true);
+    ensureObservers();
+    ensureEventStream(state.studioUrl);
+    whenBodyReady(mountBodySystems);
+  }
+
+  function destroy() {
+    isDestroyed = true;
+    baseObserversAttached = false;
+    bodyObserversAttached = false;
+    hydrationScheduled = false;
+    lastAppliedCss = '';
+    lastBootCacheSig = '';
+    lastFramingSig = '';
+    lastFramingMediaNode = null;
+    state.wallpaperRevealed = false;
+    if (bodyReadyObserver) {
+      bodyReadyObserver.disconnect();
+      bodyReadyObserver = null;
+    }
+    if (bodyReadyDclAttached) {
+      G.document.removeEventListener('DOMContentLoaded', flushBodyReady);
+      bodyReadyDclAttached = false;
+    }
+    bodyReadyQueue.clear();
+    if (styleObserver) {
+      styleObserver.disconnect();
+      styleObserver = null;
+    }
+    if (domObserver) {
+      domObserver.disconnect();
+      domObserver = null;
+    }
+    if (triggerObserver) {
+      triggerObserver.disconnect();
+      triggerObserver = null;
+    }
+    if (holeResizeObserver) {
+      holeResizeObserver.disconnect();
+      holeResizeObserver = null;
+    }
+    observedHoleTargets.clear();
+    lastHasHole = false;
+    holeTrackUntil = 0;
+    lastClipPath = '';
+    lastCtxMeterSig = '';
+    pendingDirtyFlags = 0;
+    deferredWhileHidden = 0;
+    composerFlushDue = false;
+    if (syncRafId) {
+      rafCancel(syncRafId);
+      syncRafId = 0;
+    }
+    if (syncDebounceTimer) {
+      clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = null;
+    }
+    if (telemetryTimer) {
+      clearTimeout(telemetryTimer);
+      telemetryTimer = null;
+    }
+    clearManagedTimer(wpRevealFallbackTimer);
+    wpRevealFallbackTimer = null;
+    clearManagedTimer(streamIdleTimer);
+    streamIdleTimer = null;
+    for (const id of Array.from(managedTimers)) {
+      clearTimeout(id);
+    }
+    managedTimers.clear();
+    if (mediaQueryList && mediaQueryList.removeEventListener) {
+      mediaQueryList.removeEventListener('change', onColorSchemeChange);
+      mediaQueryList = null;
+    }
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+    currentEventUrl = '';
+    G.removeEventListener('resize', onWindowResize);
+    G.removeEventListener('keydown', onKeyDown);
+    G.removeEventListener('pointerdown', onGlobalPointerDown);
+    if (pointerMoveAttached) {
+      G.removeEventListener('pointermove', onGlobalPointerMove);
+      pointerMoveAttached = false;
+    }
+    G.removeEventListener('focus', syncVideoPlayback);
+    G.removeEventListener('blur', syncVideoPlayback);
+    G.document.removeEventListener('visibilitychange', onVisibilityChange);
+
+    for (const url of state.objectUrls) {
+      try {
+        G.URL.revokeObjectURL(url);
+      } catch {
+        // Ignore
+      }
+    }
+    state.objectUrls = [];
+    state.mediaBlobs.clear();
+    state.pendingBlobs.clear();
+    state.httpMediaFailed.clear();
+    discoveredEffortLevels.clear();
+    discoveredOrchModels = null;
+
+    for (const ctrl of Array.from(activeSpriteControllers)) {
+      ctrl.dispose();
+    }
+    activeSpriteControllers.clear();
+
+    restoreAnimatedAppLogo();
+    restoreAnimatedTurbo();
+    restoreComposerScrimCleanup();
+    removeModelLogos();
+    for (const node of G.document.querySelectorAll('.ag-atelier-inline-drawer, .ag-atelier-orch-chev')) {
+      node.remove();
+    }
+    for (const node of G.document.querySelectorAll(
+      '[data-ag-atelier-effort-row], [data-ag-atelier-model-base], [data-ag-atelier-drawer-open], [data-ag-atelier-stealth-submenu], [data-ag-atelier-stealth-usage], [data-ag-atelier-model-menu]'
+    )) {
+      node.removeAttribute('data-ag-atelier-effort-row');
+      node.removeAttribute('data-ag-atelier-model-base');
+      node.removeAttribute('data-ag-atelier-drawer-open');
+      node.removeAttribute('data-ag-atelier-stealth-submenu');
+      node.removeAttribute('data-ag-atelier-stealth-usage');
+      node.removeAttribute('data-ag-atelier-model-menu');
+    }
+    const wpNode = G.document.getElementById(WALLPAPER_ID);
+    if (wpNode) disposeWallpaperNodes(Array.from(wpNode.children));
+    for (const id of [
+      STYLE_ID,
+      WALLPAPER_ID,
+      PANEL_HOST_ID,
+      TELEMETRY_WRAP_ID,
+      BELOW_COMPOSER_BAR_ID,
+      SPEED_BADGE_ID,
+      CONTEXT_METER_ID,
+      CONTEXT_POPOVER_ID,
+      MODEL_QUOTA_BAR_ID,
+    ]) {
+      const node = G.document.getElementById(id);
+      if (node) node.remove();
+    }
+
+    const html = G.document.documentElement;
+    if (html) {
+      html.removeAttribute('data-ag-atelier');
+      html.removeAttribute('data-ag-atelier-host-theme');
+      html.removeAttribute('data-ag-atelier-wallpaper');
+      html.removeAttribute('data-ag-atelier-browser-hole');
+      html.removeAttribute('data-ag-atelier-hole-clipped');
+      html.style.removeProperty('--atelier-boot-bg');
+    }
+
+    delete G.__AG_ATELIER__;
+  }
+
+  function getSceneStats() {
+    for (const ctrl of activeSpriteControllers) {
+      if (typeof ctrl.getStats === 'function') {
+        const stats = ctrl.getStats();
+        if (stats) return stats;
+      }
+    }
+    return null;
+  }
+
+  G.__AG_ATELIER__ = {
+    version: '1.0.0',
+    applyUpdate,
+    destroy,
+    hasMediaBlob,
+    beginMediaBlob,
+    appendMediaBlobChunk,
+    finishMediaBlob,
+    getSceneStats,
+  };
+
+  // Synchronous Frame-0 hydration from localStorage boot cache (zero unstyled flash before first applyUpdate)
+  hydrateFromBootCache();
+})(typeof window !== 'undefined' ? window : globalThis);

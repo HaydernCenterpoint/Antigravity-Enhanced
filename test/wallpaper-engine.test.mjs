@@ -1,0 +1,962 @@
+import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { scanWallpaperEngineLibrary } from '../src/wallpaper/discovery.mjs';
+import {
+  decodeDxt1,
+  decodeDxt3,
+  decodeDxt5,
+  decodePngToRgba,
+  decodeR8,
+  decodeRg88,
+  decompressLz4Block,
+  downscaleRgbaBilinear,
+  encodeRgbaToPng,
+  extractSceneBackground,
+  extractSceneBundle,
+  parsePkgEntries,
+  parseTexAndExtractImage,
+  parseTexsBlock,
+} from '../src/wallpaper/scene-pkg-extractor.mjs';
+import { ConfigStore } from '../src/config/store.mjs';
+import { AtelierServer } from '../src/server/http-server.mjs';
+import { SCENE_EXTRACTOR_VERSION, WallpaperVault } from '../src/wallpaper/vault.mjs';
+import {
+  buildWallpaperEngineWindowArgs,
+  checkInteractiveDesktop,
+  detectCaptureTools,
+  encodeBgraProcessToMp4,
+  ensureCaptureHelper,
+} from '../src/wallpaper/we-capture.mjs';
+import { extractSteamLibraryPaths, parseVdf } from '../src/wallpaper/vdf-parser.mjs';
+import { fetchWorkshopMetadata, parseWorkshopInput } from '../src/wallpaper/workshop-lookup.mjs';
+
+test('parseVdf and extractSteamLibraryPaths support multi-drive Windows libraryfolders.vdf', () => {
+  const sampleVdf = `
+  // Steam library folders
+  "libraryfolders"
+  {
+    "0"
+    {
+      "path"    "C:\\\\Program Files (x86)\\\\Steam"
+      "label"   ""
+    }
+    "1"
+    {
+      "path"    "D:\\\\SteamLibrary"
+    }
+  }`;
+  const parsed = parseVdf(sampleVdf);
+  assert.equal(parsed.libraryfolders['1'].path, 'D:\\SteamLibrary');
+
+  const paths = extractSteamLibraryPaths(sampleVdf);
+  assert.deepEqual(paths, ['C:\\Program Files (x86)\\Steam', 'D:\\SteamLibrary']);
+});
+
+test('scanWallpaperEngineLibrary discovers video, web, scene, blocks path traversal, and vault installs cleanly', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-we-'));
+  try {
+    const steamPrimary = path.join(tempDir, 'SteamPrimary');
+    const steamSecondary = path.join(tempDir, 'SteamSecondary');
+    const vaultDir = path.join(tempDir, 'vault');
+
+    // Write libraryfolders.vdf pointing to secondary root
+    fs.mkdirSync(path.join(steamPrimary, 'steamapps'), { recursive: true });
+    fs.writeFileSync(
+      path.join(steamPrimary, 'steamapps', 'libraryfolders.vdf'),
+      `"libraryfolders" { "0" { "path" "${steamPrimary.replace(/\\/g, '\\\\')}" } "1" { "path" "${steamSecondary.replace(/\\/g, '\\\\')}" } }`,
+      'utf8'
+    );
+
+    // 1. Video workshop item (active on desktop via WE config.json)
+    const wsVideoDir = path.join(steamSecondary, 'steamapps', 'workshop', 'content', '431960', '111222333');
+    fs.mkdirSync(wsVideoDir, { recursive: true });
+    fs.writeFileSync(path.join(wsVideoDir, 'project.json'), JSON.stringify({
+      title: 'Neon City Rain',
+      type: 'video',
+      file: 'loop.mp4',
+      preview: 'preview.jpg',
+      tags: ['Cyberpunk', 'Rain'],
+    }));
+    fs.writeFileSync(path.join(wsVideoDir, 'loop.mp4'), Buffer.from('FAKE_MP4_DATA_STREAM'));
+    fs.writeFileSync(path.join(wsVideoDir, 'preview.jpg'), Buffer.from('JPG'));
+
+    // Wallpaper Engine config.json marking 111222333 as active
+    const weDir = path.join(steamPrimary, 'steamapps', 'common', 'wallpaper_engine');
+    fs.mkdirSync(weDir, { recursive: true });
+    fs.writeFileSync(path.join(weDir, 'config.json'), JSON.stringify({
+      general: {
+        user: {
+          selectedwallpapers: {
+            Monitor0: { file: `${wsVideoDir}/project.json` },
+          },
+        },
+      },
+    }));
+
+    // 2. Web default project
+    const webDir = path.join(weDir, 'projects', 'defaultprojects', 'clock_web');
+    fs.mkdirSync(webDir, { recursive: true });
+    fs.writeFileSync(path.join(webDir, 'project.json'), JSON.stringify({
+      title: 'Clock Shader',
+      type: 'web',
+      file: 'index.html',
+      preview: 'preview.png',
+    }));
+    fs.writeFileSync(path.join(webDir, 'index.html'), '<html><body>Clock</body></html>');
+    fs.writeFileSync(path.join(webDir, 'preview.png'), Buffer.from('PNG'));
+
+    // 3. Scene project with malicious path traversal in file field (must be blocked!)
+    const sceneDir = path.join(steamSecondary, 'steamapps', 'workshop', 'content', '431960', '999888777');
+    fs.mkdirSync(sceneDir, { recursive: true });
+    fs.writeFileSync(path.join(sceneDir, 'project.json'), JSON.stringify({
+      title: 'Mountain Fog Scene',
+      type: 'scene',
+      file: '../../secret.txt',
+      preview: 'preview.gif',
+    }));
+    fs.writeFileSync(path.join(sceneDir, 'preview.gif'), Buffer.from('GIF89a'));
+
+    const scan = scanWallpaperEngineLibrary({
+      autoDiscover: true,
+      defaultRoots: [steamPrimary],
+    });
+
+    assert.equal(scan.items.length, 3);
+    const videoItem = scan.items.find((i) => i.workshopId === '111222333');
+    const webItem = scan.items.find((i) => i.type === 'web');
+    const sceneItem = scan.items.find((i) => i.workshopId === '999888777');
+
+    assert.equal(videoItem.activeOnDesktop, true);
+    assert.equal(webItem.title, 'Clock Shader');
+    assert.equal(sceneItem.filePath, ''); // Blocked traversal
+
+    // Vault install/attach/remove flow
+    const vault = new WallpaperVault(vaultDir);
+    vault.load();
+
+    const installedVideo = vault.installFromWallpaperEngine(videoItem);
+    assert.equal(installedVideo.kind, 'video');
+
+    const installedWeb = vault.installFromWallpaperEngine(webItem);
+    assert.equal(installedWeb.kind, 'web');
+
+    const installedScene = vault.installFromWallpaperEngine(sceneItem);
+    assert.equal(installedScene.kind, 'scene-preview');
+
+    const upgradedScene = vault.attachCustomVideo(installedScene.id, {
+      filename: 'ambient.webm',
+      buffer: Buffer.from('WEBM_DATA'),
+    });
+    assert.equal(upgradedScene.kind, 'video');
+    assert.equal(vault.resolveMediaFile(installedScene.id, '../../outside'), null);
+    assert.notEqual(vault.resolveMediaFile(installedScene.id, upgradedScene.mediaRel), null);
+
+    assert.equal(vault.remove(installedVideo.id), true);
+    assert.equal(vault.get(installedVideo.id), null);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('parseWorkshopInput and fetchWorkshopMetadata handle URLs, URIs, and mocked API', async () => {
+  assert.equal(parseWorkshopInput('https://steamcommunity.com/sharedfiles/filedetails/?id=2841366957&searchtext=rain'), '2841366957');
+  assert.equal(parseWorkshopInput('steam://url/CommunityFilePage/123456789'), '123456789');
+  assert.equal(parseWorkshopInput('987654321'), '987654321');
+  assert.equal(parseWorkshopInput('https://evil.example.com/?id=abc'), null);
+
+  const meta = await fetchWorkshopMetadata('2841366957', {
+    fetchImpl: async (url) => {
+      assert.equal(url, 'https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/');
+      return new Response(JSON.stringify({
+        response: {
+          publishedfiledetails: [{
+            result: 1,
+            consumer_app_id: 431960,
+            title: 'Rainy Neon Alley',
+            description: '4K loop',
+            preview_url: 'https://steamuserimages-a.akamaihd.net/ugc/test.jpg',
+            file_size: '1234567',
+            tags: [{ tag: 'Cyberpunk' }],
+          }],
+        },
+      }), { status: 200 });
+    },
+  });
+
+  assert.equal(meta.title, 'Rainy Neon Alley');
+  assert.equal(meta.isWallpaperEngine, true);
+  assert.deepEqual(meta.tags, ['Cyberpunk']);
+});
+
+function buildSyntheticPkg(entries) {
+  const magic = Buffer.from('PKGV0019', 'utf8');
+  const headerParts = [Buffer.alloc(4), magic, Buffer.alloc(4)];
+  headerParts[0].writeInt32LE(magic.length, 0);
+  headerParts[2].writeInt32LE(entries.length, 0);
+
+  let offset = 0;
+  for (const e of entries) {
+    const nameBuf = Buffer.from(e.name, 'utf8');
+    const row = Buffer.alloc(4 + nameBuf.length + 8);
+    row.writeInt32LE(nameBuf.length, 0);
+    nameBuf.copy(row, 4);
+    row.writeInt32LE(offset, 4 + nameBuf.length);
+    row.writeInt32LE(e.data.length, 8 + nameBuf.length);
+    headerParts.push(row);
+    offset += e.data.length;
+  }
+  return Buffer.concat([...headerParts, ...entries.map((e) => e.data)]);
+}
+
+function buildTexHeader({ format = 0, flags = 0, texW, texH, imgW, imgH, texbVer }) {
+  const buf = Buffer.alloc(55);
+  Buffer.from('TEXV0005\0', 'latin1').copy(buf, 0);
+  Buffer.from('TEXI0001\0', 'latin1').copy(buf, 9);
+  buf.writeInt32LE(format, 18);
+  buf.writeInt32LE(flags, 22);
+  buf.writeInt32LE(texW, 26);
+  buf.writeInt32LE(texH, 30);
+  buf.writeInt32LE(imgW, 34);
+  buf.writeInt32LE(imgH, 38);
+  Buffer.from(`${texbVer}\0`, 'latin1').copy(buf, 46);
+  return buf;
+}
+
+function buildTexsTail({ version = 'TEXS0003', gifW = 0, gifH = 0, frames }) {
+  const headerSize = version === 'TEXS0003' ? 9 + 12 : 9 + 4;
+  const buf = Buffer.alloc(headerSize + frames.length * 32);
+  Buffer.from(`${version}\0`, 'latin1').copy(buf, 0);
+  let p = 9;
+  buf.writeInt32LE(frames.length, p);
+  p += 4;
+  if (version === 'TEXS0003') {
+    buf.writeInt32LE(gifW, p);
+    buf.writeInt32LE(gifH, p + 4);
+    p += 8;
+  }
+  for (const f of frames) {
+    buf.writeInt32LE(f.imageId ?? 0, p);
+    buf.writeFloatLE(f.duration ?? 0.1, p + 4);
+    buf.writeFloatLE(f.x, p + 8);
+    buf.writeFloatLE(f.y, p + 12);
+    buf.writeFloatLE(f.width, p + 16);
+    buf.writeFloatLE(0, p + 20);
+    buf.writeFloatLE(0, p + 24);
+    buf.writeFloatLE(f.height, p + 28);
+    p += 32;
+  }
+  return buf;
+}
+
+function buildTexbRawPayload({ texbVer = 'TEXB0003', freeImageFmt = -1, mips }) {
+  const parts = [];
+  const metaSize = texbVer === 'TEXB0003' ? 8 : texbVer === 'TEXB0004' ? 12 : 4;
+  const top = Buffer.alloc(metaSize + 4);
+  top.writeInt32LE(1, 0); // imageCount
+  if (texbVer === 'TEXB0003' || texbVer === 'TEXB0004') {
+    top.writeInt32LE(freeImageFmt, 4);
+  }
+  if (texbVer === 'TEXB0004') {
+    top.writeInt32LE(0, 8); // isVideoMp4
+  }
+  top.writeInt32LE(mips.length, metaSize); // mipCount
+  parts.push(top);
+
+  for (const m of mips) {
+    const hdr = Buffer.alloc(texbVer === 'TEXB0001' ? 12 : 20);
+    hdr.writeInt32LE(m.width, 0);
+    hdr.writeInt32LE(m.height, 4);
+    if (texbVer === 'TEXB0001') {
+      hdr.writeInt32LE(m.data.length, 8);
+    } else {
+      hdr.writeInt32LE(m.isLz4 ? 1 : 0, 8);
+      hdr.writeInt32LE(m.uncompressedSize ?? 0, 12);
+      hdr.writeInt32LE(m.data.length, 16);
+    }
+    parts.push(hdr, m.data);
+  }
+  return Buffer.concat(parts);
+}
+
+test('scene-pkg-extractor parses PKGV tables, decompresses LZ4 RGBA8888, and extracts embedded PNGs', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-pkg-'));
+  try {
+    // 1. Embedded PNG inside TEXB0003
+    const rgbaSmall = Buffer.alloc(4 * 4 * 4, 200);
+    const png1 = encodeRgbaToPng(rgbaSmall, 4, 4, 4);
+    assert.equal(png1.readUInt32BE(16), 4);
+    assert.equal(png1.readUInt32BE(20), 4);
+
+    // 2. LZ4-encoded RGBA8888 (literal-only block) inside TEXB0002 (2x2 image in 4x2 tex)
+    const rawRgba = Buffer.alloc(4 * 2 * 4, 128);
+    const lz4Token = Buffer.from([0xf0, rawRgba.length - 15]);
+    const lz4Payload = Buffer.concat([lz4Token, rawRgba]);
+    const decompressed = decompressLz4Block(lz4Payload, rawRgba.length);
+    assert.equal(Buffer.compare(decompressed, rawRgba), 0);
+
+    const texHeader2 = buildTexHeader({ format: 0, texW: 4, texH: 2, imgW: 2, imgH: 2, texbVer: 'TEXB0002' });
+    const mipMeta2 = Buffer.alloc(28);
+    mipMeta2.writeInt32LE(1, 0); // imageCount
+    mipMeta2.writeInt32LE(1, 4); // mipCount
+    mipMeta2.writeInt32LE(4, 8); // texW
+    mipMeta2.writeInt32LE(2, 12); // texH
+    mipMeta2.writeInt32LE(1, 16); // isLz4
+    mipMeta2.writeInt32LE(rawRgba.length, 20);
+    mipMeta2.writeInt32LE(lz4Payload.length, 24);
+    const tex2 = Buffer.concat([texHeader2, mipMeta2, lz4Payload]);
+
+    const pkgDirA = path.join(tempDir, 'pkg-a');
+    fs.mkdirSync(pkgDirA, { recursive: true });
+    const maskTex = Buffer.concat([buildTexHeader({ format: 0, texW: 4, texH: 4, imgW: 4, imgH: 4, texbVer: 'TEXB0003' }), Buffer.alloc(32), png1]);
+    const bigPng = encodeRgbaToPng(Buffer.alloc(16 * 8 * 4, 90), 16, 16, 8);
+    const mainTex3 = Buffer.concat([buildTexHeader({ format: 0, texW: 16, texH: 8, imgW: 16, imgH: 8, texbVer: 'TEXB0003' }), Buffer.alloc(20), bigPng]);
+    const pkgA = buildSyntheticPkg([
+      { name: 'materials/masks/glow_mask.tex', data: maskTex },
+      { name: 'materials/background_main.tex', data: mainTex3 },
+    ]);
+    const parsedA = parsePkgEntries(pkgA);
+    assert.equal(parsedA.entries.length, 2);
+    fs.writeFileSync(path.join(pkgDirA, 'scene.pkg'), pkgA);
+    const extractedA = extractSceneBackground(pkgDirA);
+    assert.equal(extractedA.ext, '.png');
+    assert.equal(extractedA.width, 16);
+    assert.equal(extractedA.height, 8);
+
+    const pkgDirB = path.join(tempDir, 'pkg-b');
+    fs.mkdirSync(pkgDirB, { recursive: true });
+    fs.writeFileSync(path.join(pkgDirB, 'scene.pkg'), buildSyntheticPkg([{ name: 'materials/hero.tex', data: tex2 }]));
+    const extractedB = extractSceneBackground(pkgDirB);
+    assert.equal(extractedB.ext, '.png');
+    assert.equal(extractedB.width, 2);
+    assert.equal(extractedB.height, 2);
+    assert.equal(extractedB.spritesheet, undefined);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('scene-pkg-extractor parses TEXS0002 and TEXS0003 spritesheets with tight atlas cropping', () => {
+  // 1. TEXS0003: 64x32 atlas with 4 frames of 12x10 in a 2x2 grid (trailing unused padding cropped to 24x20)
+  const rgba = Buffer.alloc(64 * 32 * 4, 255);
+  const framesIn = [
+    { x: 0, y: 0, width: 12, height: 10, duration: 0.08 },
+    { x: 12, y: 0, width: 12, height: 10, duration: 0.08 },
+    { x: 0, y: 10, width: 12, height: 10, duration: 0.12 },
+    { x: 12, y: 10, width: 12, height: 10, duration: 0.12 },
+  ];
+  const tex3 = Buffer.concat([
+    buildTexHeader({ format: 0, flags: 7, texW: 64, texH: 32, imgW: 64, imgH: 32, texbVer: 'TEXB0003' }),
+    buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 64, height: 32, data: rgba }] }),
+    buildTexsTail({ version: 'TEXS0003', gifW: 12, gifH: 10, frames: framesIn }),
+  ]);
+
+  const parsed3 = parseTexAndExtractImage(tex3);
+  assert.ok(parsed3);
+  assert.equal(parsed3.ext, '.png');
+  assert.equal(parsed3.width, 12);
+  assert.equal(parsed3.height, 10);
+  assert.ok(parsed3.spritesheet);
+  assert.equal(parsed3.spritesheet.atlasWidth, 24);
+  assert.equal(parsed3.spritesheet.atlasHeight, 20);
+  assert.equal(parsed3.data.readUInt32BE(16), parsed3.spritesheet.atlasWidth);
+  assert.equal(parsed3.data.readUInt32BE(20), parsed3.spritesheet.atlasHeight);
+  assert.equal(parsed3.spritesheet.frames.length, 4);
+  assert.deepEqual(parsed3.spritesheet.frames[0], { x: 0, y: 0, width: 12, height: 10, duration: 0.08 });
+  assert.deepEqual(parsed3.spritesheet.frames[3], { x: 12, y: 10, width: 12, height: 10, duration: 0.12 });
+
+  // 2. TEXS0002 (no gifW/gifH fields in header)
+  const texs2Tail = buildTexsTail({
+    version: 'TEXS0002',
+    frames: [
+      { x: 0, y: 0, width: 16, height: 8, duration: 0.15 },
+      { x: 16, y: 0, width: 16, height: 8, duration: 0.15 },
+    ],
+  });
+  const parsedTexs2 = parseTexsBlock(texs2Tail, 0);
+  assert.equal(parsedTexs2.version, 'TEXS0002');
+  assert.equal(parsedTexs2.frames.length, 2);
+  assert.equal(parsedTexs2.frames[1].x, 16);
+  assert.equal(parsedTexs2.frames[1].duration, 0.15);
+
+  const tex2 = Buffer.concat([
+    buildTexHeader({ format: 0, flags: 8, texW: 32, texH: 16, imgW: 32, imgH: 16, texbVer: 'TEXB0002' }),
+    buildTexbRawPayload({ texbVer: 'TEXB0002', mips: [{ width: 32, height: 16, data: Buffer.alloc(32 * 16 * 4, 180) }] }),
+    texs2Tail,
+  ]);
+  const extracted2 = parseTexAndExtractImage(tex2);
+  assert.equal(extracted2.width, 16);
+  assert.equal(extracted2.height, 8);
+  assert.equal(extracted2.spritesheet.atlasWidth, 32);
+  assert.equal(extracted2.spritesheet.atlasHeight, 8);
+  assert.equal(extracted2.spritesheet.frames.length, 2);
+});
+
+test('scene-pkg-extractor decodes DXT1 (format 7), DXT3 (format 6), and DXT5 (format 4) blocks cleanly', () => {
+  // Pure red RGB565 = 0xF800, pure blue RGB565 = 0x001F
+  // 1. DXT1 opaque (c0 > c1): pixel 0 = c0 (red), pixel 1 = c1 (blue), pixel 2 = 2/3 red + 1/3 blue, pixel 3 = 1/3 red + 2/3 blue
+  const dxt1Block = Buffer.alloc(8);
+  dxt1Block.writeUInt16LE(0xf800, 0);
+  dxt1Block.writeUInt16LE(0x001f, 2);
+  dxt1Block.writeUInt32LE(0x000000e4, 4); // row 0 codes: 0, 1, 2, 3
+  const rgba1 = decodeDxt1(dxt1Block, 4, 4);
+  assert.deepEqual([...rgba1.subarray(0, 4)], [255, 0, 0, 255]);
+  assert.deepEqual([...rgba1.subarray(4, 8)], [0, 0, 255, 255]);
+  assert.equal(rgba1[8], 170);
+  assert.equal(rgba1[10], 85);
+  assert.equal(rgba1[11], 255);
+
+  // DXT1 1-bit transparent (c0 <= c1): code 3 -> (0,0,0,0)
+  const dxt1Alpha = Buffer.alloc(8);
+  dxt1Alpha.writeUInt16LE(0x001f, 0);
+  dxt1Alpha.writeUInt16LE(0xf800, 2);
+  dxt1Alpha.writeUInt32LE(0x000000c0, 4); // pixel 3 = code 3
+  const rgba1a = decodeDxt1(dxt1Alpha, 4, 4);
+  assert.deepEqual([...rgba1a.subarray(12, 16)], [0, 0, 0, 0]);
+
+  // 2. DXT3 explicit 4-bit alpha: pixel 0 alpha=0xF (255), pixel 1 alpha=0x0 (0)
+  const dxt3Block = Buffer.alloc(16);
+  dxt3Block[0] = 0x0f; // low nibble = 0xF (px0), high nibble = 0x0 (px1)
+  dxt3Block.writeUInt16LE(0x07e0, 8); // pure green
+  dxt3Block.writeUInt16LE(0x07e0, 10);
+  dxt3Block.writeUInt32LE(0, 12);
+  const rgba3 = decodeDxt3(dxt3Block, 4, 4);
+  assert.deepEqual([...rgba3.subarray(0, 4)], [0, 255, 0, 255]);
+  assert.deepEqual([...rgba3.subarray(4, 8)], [0, 255, 0, 0]);
+
+  // 3. DXT5 interpolated alpha (a0 = 0, a1 = 255, all 3-bit indices = 1 -> alpha = 255)
+  const dxt5Block = Buffer.alloc(16);
+  dxt5Block[0] = 0x00;
+  dxt5Block[1] = 0xff;
+  Buffer.from([0x49, 0x92, 0x24, 0x49, 0x92, 0x24]).copy(dxt5Block, 2);
+  dxt5Block.writeUInt16LE(0xf800, 8);
+  dxt5Block.writeUInt16LE(0x001f, 10);
+  dxt5Block.writeUInt32LE(0x00000004, 12); // px0 = c0 (red), px1 = c1 (blue)
+  const rgba5 = decodeDxt5(dxt5Block, 4, 4);
+  assert.deepEqual([...rgba5.subarray(0, 4)], [255, 0, 0, 255]);
+  assert.deepEqual([...rgba5.subarray(4, 8)], [0, 0, 255, 255]);
+
+  // 4. End-to-end parseTexAndExtractImage for DXT1 (format=7), DXT3 (format=6), DXT5 (format=4)
+  for (const [format, block] of [
+    [7, dxt1Block],
+    [6, dxt3Block],
+    [4, dxt5Block],
+  ]) {
+    const tex = Buffer.concat([
+      buildTexHeader({ format, flags: 2, texW: 4, texH: 4, imgW: 4, imgH: 4, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 4, height: 4, data: block }] }),
+    ]);
+    const extracted = parseTexAndExtractImage(tex);
+    assert.ok(extracted, `format ${format} should extract`);
+    assert.equal(extracted.ext, '.png');
+    assert.equal(extracted.width, 4);
+    assert.equal(extracted.height, 4);
+    assert.equal(extracted.spritesheet, undefined);
+    const decodedPng = decodePngToRgba(extracted.data);
+    assert.equal(decodedPng.width, 4);
+    assert.equal(decodedPng.height, 4);
+  }
+});
+
+test('scene-pkg-extractor downscales oversized >2560x1440 static textures cleanly and selects embedded mipmaps', () => {
+  // 1. Direct bilinear downscale check (4x4 uniform RGBA -> 2x2)
+  const src4 = Buffer.alloc(4 * 4 * 4);
+  for (let i = 0; i < 16; i++) {
+    src4[i * 4] = 40;
+    src4[i * 4 + 1] = 120;
+    src4[i * 4 + 2] = 200;
+    src4[i * 4 + 3] = 255;
+  }
+  const dst2 = downscaleRgbaBilinear(src4, 4, 4, 4, 2, 2);
+  assert.equal(dst2.length, 2 * 2 * 4);
+  assert.deepEqual([...dst2.subarray(0, 4)], [40, 120, 200, 255]);
+
+  // 2. Oversized single-mip DXT5 texture (3840x2176, img 3840x2160) -> bilinearly downscaled to 2560x1440
+  const dxt5Large = Buffer.alloc((3840 / 4) * (2176 / 4) * 16);
+  for (let off = 0; off < dxt5Large.length; off += 16) {
+    dxt5Large[off] = 0xff;
+    dxt5Large[off + 1] = 0xff;
+    dxt5Large.writeUInt16LE(0x001f, off + 8);
+    dxt5Large.writeUInt16LE(0x001f, off + 10);
+  }
+  const largeDxtTex = Buffer.concat([
+    buildTexHeader({ format: 4, flags: 2, texW: 3840, texH: 2176, imgW: 3840, imgH: 2160, texbVer: 'TEXB0003' }),
+    buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 3840, height: 2176, data: dxt5Large }] }),
+  ]);
+  const downscaledDxt = parseTexAndExtractImage(largeDxtTex);
+  assert.ok(downscaledDxt);
+  assert.equal(downscaledDxt.width, 2560);
+  assert.equal(downscaledDxt.height, 1440);
+  assert.equal(downscaledDxt.data.readUInt32BE(16), 2560);
+  assert.equal(downscaledDxt.data.readUInt32BE(20), 1440);
+  assert.equal(downscaledDxt.spritesheet, undefined);
+
+  // 3. Multi-mip embedded PNG (mip0 = 3840x2160, mip1 = 1920x1080) -> selects mip1 directly
+  const png4k = encodeRgbaToPng(Buffer.alloc(3840 * 2160 * 4, 64), 3840, 3840, 2160);
+  const png1080 = encodeRgbaToPng(Buffer.alloc(1920 * 1080 * 4, 128), 1920, 1920, 1080);
+  const multiMipTex = Buffer.concat([
+    buildTexHeader({ format: 0, flags: 2, texW: 4096, texH: 4096, imgW: 3840, imgH: 2160, texbVer: 'TEXB0003' }),
+    buildTexbRawPayload({
+      texbVer: 'TEXB0003',
+      freeImageFmt: 13,
+      mips: [
+        { width: 3840, height: 2160, data: png4k },
+        { width: 1920, height: 1080, data: png1080 },
+      ],
+    }),
+  ]);
+  const extractedMip = parseTexAndExtractImage(multiMipTex);
+  assert.equal(extractedMip.width, 1920);
+  assert.equal(extractedMip.height, 1080);
+  assert.equal(extractedMip.data.readUInt32BE(16), 1920);
+  assert.equal(extractedMip.data.readUInt32BE(20), 1080);
+  assert.equal(extractedMip.spritesheet, undefined);
+});
+
+test('WallpaperVault installs scene-spritesheet and upgradeScenePreviews upgrades oversized & spritesheet scenes once', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-vault-upg-'));
+  try {
+    const vaultDir = path.join(tempDir, 'vault');
+    const spriteSceneDir = path.join(tempDir, 'scene-sprite');
+    const hugeSceneDir = path.join(tempDir, 'scene-huge');
+    fs.mkdirSync(spriteSceneDir, { recursive: true });
+    fs.mkdirSync(hugeSceneDir, { recursive: true });
+    fs.writeFileSync(path.join(spriteSceneDir, 'preview.gif'), Buffer.from('GIF89a'));
+    fs.writeFileSync(path.join(hugeSceneDir, 'preview.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+
+    // Build spritesheet scene.pkg (64x32 atlas, 2 frames of 32x16)
+    const spriteTex = Buffer.concat([
+      buildTexHeader({ format: 0, flags: 7, texW: 64, texH: 32, imgW: 64, imgH: 32, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 64, height: 32, data: Buffer.alloc(64 * 32 * 4, 200) }] }),
+      buildTexsTail({
+        version: 'TEXS0003',
+        gifW: 32,
+        gifH: 16,
+        frames: [
+          { x: 0, y: 0, width: 32, height: 16, duration: 0.07 },
+          { x: 32, y: 0, width: 32, height: 16, duration: 0.07 },
+        ],
+      }),
+    ]);
+    fs.writeFileSync(path.join(spriteSceneDir, 'scene.pkg'), buildSyntheticPkg([{ name: 'materials/bonfire.tex', data: spriteTex }]));
+
+    // Build oversized multi-mip scene.pkg (3840x2160 -> 1920x1080)
+    const png4k = encodeRgbaToPng(Buffer.alloc(3840 * 2160 * 4, 32), 3840, 3840, 2160);
+    const png1080 = encodeRgbaToPng(Buffer.alloc(1920 * 1080 * 4, 96), 1920, 1920, 1080);
+    const hugeTex = Buffer.concat([
+      buildTexHeader({ format: 0, flags: 2, texW: 4096, texH: 4096, imgW: 3840, imgH: 2160, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({
+        texbVer: 'TEXB0003',
+        freeImageFmt: 13,
+        mips: [
+          { width: 3840, height: 2160, data: png4k },
+          { width: 1920, height: 1080, data: png1080 },
+        ],
+      }),
+    ]);
+    fs.writeFileSync(path.join(hugeSceneDir, 'scene.pkg'), buildSyntheticPkg([{ name: 'materials/elden.tex', data: hugeTex }]));
+
+    const weSprite = {
+      sourceKey: 'we-ws-100001',
+      workshopId: '100001',
+      title: 'Bonfire Test',
+      type: 'scene',
+      folderDir: spriteSceneDir,
+      previewPath: path.join(spriteSceneDir, 'preview.gif'),
+    };
+    const weHuge = {
+      sourceKey: 'we-ws-100002',
+      workshopId: '100002',
+      title: 'Huge Scene Test',
+      type: 'scene',
+      folderDir: hugeSceneDir,
+      previewPath: path.join(hugeSceneDir, 'preview.jpg'),
+    };
+
+    const vault = new WallpaperVault(vaultDir);
+    vault.load();
+
+    // Direct fresh install produces scene-spritesheet + extractorVersion
+    const freshSprite = vault.installFromWallpaperEngine(weSprite);
+    assert.equal(freshSprite.kind, 'scene-spritesheet');
+    assert.equal(freshSprite.width, 32);
+    assert.equal(freshSprite.height, 16);
+    assert.equal(freshSprite.extractorVersion, SCENE_EXTRACTOR_VERSION);
+    assert.equal(freshSprite.spritesheet.frames.length, 2);
+    assert.equal(freshSprite.spritesheet.atlasWidth, 64);
+    assert.equal(freshSprite.spritesheet.atlasHeight, 16);
+
+    // Simulate legacy v1 vault records (both stored as scene-image without extractorVersion)
+    const legacySpriteDir = path.join(vaultDir, 'we-ws-100001');
+    const legacyHugeDir = path.join(vaultDir, 'we-ws-100002');
+    fs.mkdirSync(legacyHugeDir, { recursive: true });
+    fs.writeFileSync(path.join(legacyHugeDir, 'scene-bg.png'), png4k);
+    vault.items = [
+      {
+        id: 'we-ws-100001',
+        sourceKey: 'we-ws-100001',
+        workshopId: '100001',
+        title: 'Bonfire Test',
+        kind: 'scene-image',
+        originalType: 'scene',
+        mediaRel: 'scene-bg.png',
+        previewRel: 'preview.gif',
+        sizeBytes: 1234,
+        width: 64,
+        height: 32,
+      },
+      {
+        id: 'we-ws-100002',
+        sourceKey: 'we-ws-100002',
+        workshopId: '100002',
+        title: 'Huge Scene Test',
+        kind: 'scene-image',
+        originalType: 'scene',
+        mediaRel: 'scene-bg.png',
+        previewRel: 'preview.jpg',
+        sizeBytes: png4k.length,
+        width: 3840,
+        height: 2160,
+      },
+    ];
+    vault.save();
+
+    const firstPass = vault.upgradeScenePreviews([weSprite, weHuge]);
+    assert.equal(firstPass, 2);
+
+    const upgSprite = vault.get('we-ws-100001');
+    assert.equal(upgSprite.kind, 'scene-spritesheet');
+    assert.equal(upgSprite.width, 32);
+    assert.equal(upgSprite.height, 16);
+    assert.equal(upgSprite.spritesheet.frames.length, 2);
+    assert.equal(upgSprite.extractorVersion, SCENE_EXTRACTOR_VERSION);
+    assert.ok(fs.existsSync(path.join(legacySpriteDir, 'scene-bg.png')));
+
+    const upgHuge = vault.get('we-ws-100002');
+    assert.equal(upgHuge.kind, 'scene-image');
+    assert.equal(upgHuge.width, 1920);
+    assert.equal(upgHuge.height, 1080);
+    assert.equal(upgHuge.spritesheet, undefined);
+    assert.equal(upgHuge.extractorVersion, SCENE_EXTRACTOR_VERSION);
+
+    // Subsequent startup pass must be an instant no-op (0 upgraded)
+    const secondPass = vault.upgradeScenePreviews([weSprite, weHuge]);
+    assert.equal(secondPass, 0);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('scene-pkg-extractor decodes R8 (fmt=9), RG88 (fmt=8), gifscene.pkg, and flags&32 embedded MP4 .tex', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-masks-gif-'));
+  try {
+    // 1. R8 (fmt=9) -> R=G=B=v, A=255
+    const r8Raw = Buffer.from([0, 64, 128, 255]);
+    const r8Rgba = decodeR8(r8Raw, 2, 2);
+    assert.deepEqual([...r8Rgba.subarray(0, 4)], [0, 0, 0, 255]);
+    assert.deepEqual([...r8Rgba.subarray(4, 8)], [64, 64, 64, 255]);
+    assert.deepEqual([...r8Rgba.subarray(12, 16)], [255, 255, 255, 255]);
+
+    const r8Tex = Buffer.concat([
+      buildTexHeader({ format: 9, flags: 2, texW: 2, texH: 2, imgW: 2, imgH: 2, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 2, height: 2, data: r8Raw }] }),
+    ]);
+    assert.equal(parseTexAndExtractImage(r8Tex), null); // Ignored unless allowMasks=true
+    const r8Extracted = parseTexAndExtractImage(r8Tex, { allowMasks: true });
+    assert.ok(r8Extracted);
+    assert.equal(r8Extracted.texFormat, 9);
+    assert.deepEqual([...decodePngToRgba(r8Extracted.data).rgba.subarray(4, 8)], [64, 64, 64, 255]);
+
+    // 2. RG88 (fmt=8) -> R=u, G=v, B=0, A=255
+    const rg88Raw = Buffer.from([127, 200, 10, 250, 0, 0, 255, 127]);
+    const rg88Rgba = decodeRg88(rg88Raw, 2, 2);
+    assert.deepEqual([...rg88Rgba.subarray(0, 4)], [127, 200, 0, 255]);
+    assert.deepEqual([...rg88Rgba.subarray(4, 8)], [10, 250, 0, 255]);
+
+    const rg88Tex = Buffer.concat([
+      buildTexHeader({ format: 8, flags: 2, texW: 2, texH: 2, imgW: 2, imgH: 2, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 2, height: 2, data: rg88Raw }] }),
+    ]);
+    const rg88Extracted = parseTexAndExtractImage(rg88Tex, { allowMasks: true });
+    assert.ok(rg88Extracted);
+    assert.equal(rg88Extracted.texFormat, 8);
+    assert.deepEqual([...decodePngToRgba(rg88Extracted.data).rgba.subarray(0, 4)], [127, 200, 0, 255]);
+
+    // 3. gifscene.pkg -> scene-spritesheet
+    const gifDir = path.join(tempDir, 'gifscene-item');
+    const gifOut = path.join(tempDir, 'gifscene-out');
+    fs.mkdirSync(gifDir, { recursive: true });
+    const gifTex = Buffer.concat([
+      buildTexHeader({ format: 0, flags: 7, texW: 64, texH: 32, imgW: 64, imgH: 32, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 64, height: 32, data: Buffer.alloc(64 * 32 * 4, 150) }] }),
+      buildTexsTail({
+        version: 'TEXS0003',
+        gifW: 32,
+        gifH: 16,
+        frames: [
+          { x: 0, y: 0, width: 32, height: 16, duration: 0.08 },
+          { x: 32, y: 0, width: 32, height: 16, duration: 0.08 },
+        ],
+      }),
+    ]);
+    fs.writeFileSync(path.join(gifDir, 'gifscene.pkg'), buildSyntheticPkg([{ name: 'materials/background.tex', data: gifTex }]));
+    const gifRes = extractSceneBundle(gifDir, gifOut);
+    assert.equal(gifRes.kind, 'scene-spritesheet');
+    assert.equal(gifRes.width, 32);
+    assert.equal(gifRes.height, 16);
+    assert.equal(gifRes.spritesheet.frames.length, 2);
+
+    // 4. Embedded MP4 video .tex (flags & 32) -> kind: 'video'
+    const vidDir = path.join(tempDir, 'vidtex-item');
+    const vidOut = path.join(tempDir, 'vidtex-out');
+    fs.mkdirSync(vidDir, { recursive: true });
+    const fakeMp4 = Buffer.alloc(600 * 1024, 0);
+    Buffer.from([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]).copy(fakeMp4, 0);
+    const vidTex = Buffer.concat([
+      buildTexHeader({ format: 0, flags: 34, texW: 1920, texH: 1080, imgW: 1920, imgH: 1080, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 1920, height: 1080, data: fakeMp4 }] }),
+    ]);
+    fs.writeFileSync(path.join(vidDir, 'scene.pkg'), buildSyntheticPkg([{ name: 'materials/bg_vid.tex', data: vidTex }]));
+    const vidRes = extractSceneBundle(vidDir, vidOut);
+    assert.equal(vidRes.kind, 'video');
+    assert.equal(vidRes.mediaRel, 'media.mp4');
+    assert.equal(vidRes.width, 1920);
+    assert.equal(vidRes.height, 1080);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('v4 exact-only extraction replaces v3 synthetic scene-bundle, preserves capturedFromWe, and serves safe HTTP routes', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-v4-exact-'));
+  let server = null;
+  try {
+    const sceneDir = path.join(tempDir, 'cat-scene');
+    const dataDir = path.join(tempDir, 'data');
+    fs.mkdirSync(sceneDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(sceneDir, 'project.json'),
+      JSON.stringify({
+        title: 'Synthetic Lonely Cat',
+        type: 'scene',
+        file: 'scene.json',
+        preview: 'preview.gif',
+        general: {
+          properties: {
+            language: { type: 'combo', value: '1' },
+            fireflies: { type: 'bool', value: true },
+          },
+        },
+      })
+    );
+    fs.writeFileSync(path.join(sceneDir, 'preview.gif'), Buffer.from('GIF89a'));
+
+    const bgTex = Buffer.concat([
+      buildTexHeader({ format: 0, flags: 2, texW: 16, texH: 8, imgW: 16, imgH: 8, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 16, height: 8, data: Buffer.alloc(16 * 8 * 4, 180) }] }),
+    ]);
+    const rippleMaskTex = Buffer.concat([
+      buildTexHeader({ format: 9, flags: 2, texW: 8, texH: 4, imgW: 8, imgH: 4, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 8, height: 4, data: Buffer.alloc(8 * 4, 240) }] }),
+    ]);
+    const sceneJson = {
+      general: { orthogonalprojection: { width: 1920, height: 1080 } },
+      objects: [
+        {
+          id: 1,
+          name: 'Cat ENG',
+          visible: { user: { name: 'language', condition: '1' }, value: true },
+          image: 'models/cat.json',
+          origin: '960 540 0',
+          size: '1920 1080',
+          effects: [
+            {
+              file: 'effects/waterripple/effect.json',
+              visible: true,
+              passes: [{ constantshadervalues: { animationspeed: 0.08, ripplestrength: 0.14 }, textures: [null, 'masks/ripple_mask'] }],
+            },
+          ],
+        },
+      ],
+    };
+
+    const pkg = buildSyntheticPkg([
+      { name: 'scene.json', data: Buffer.from(JSON.stringify(sceneJson)) },
+      { name: 'models/cat.json', data: Buffer.from(JSON.stringify({ material: 'materials/cat.json' })) },
+      { name: 'materials/cat.json', data: Buffer.from(JSON.stringify({ passes: [{ blending: 'translucent', textures: ['cat'] }] })) },
+      { name: 'materials/cat.tex', data: bgTex },
+      { name: 'materials/masks/ripple_mask.tex', data: rippleMaskTex },
+    ]);
+    fs.writeFileSync(path.join(sceneDir, 'scene.pkg'), pkg);
+
+    const store = new ConfigStore({ dataDir });
+    store.load();
+    const vault = new WallpaperVault(store.paths.wallpapersDir);
+    vault.load();
+
+    const weItem = {
+      sourceKey: 'we-ws-900001',
+      workshopId: '900001',
+      title: 'Synthetic Lonely Cat',
+      type: 'scene',
+      folderDir: sceneDir,
+      previewPath: path.join(sceneDir, 'preview.gif'),
+    };
+
+    // 1. Fresh v4 install emits exact scene-image (NOT synthetic scene-bundle!)
+    const record = vault.installFromWallpaperEngine(weItem);
+    assert.equal(record.kind, 'scene-image');
+    assert.equal(record.extractorVersion, SCENE_EXTRACTOR_VERSION);
+    assert.equal(record.extractorVersion, 4);
+    assert.equal(record.bundlePath, undefined);
+    assert.equal(record.sourceDir, sceneDir);
+
+    // 2. Simulate a legacy v3 scene-bundle entry -> v4 upgradeScenePreviews() converts it back to scene-image and cleans leftovers
+    const itemDir = path.join(vault.wallpapersDir, record.id);
+    const fakeBundle = path.join(itemDir, 'scene-bundle.json');
+    const fakeAssets = path.join(itemDir, 'assets');
+    fs.mkdirSync(fakeAssets, { recursive: true });
+    fs.writeFileSync(fakeBundle, '{"version":1,"layers":[]}', 'utf8');
+    fs.writeFileSync(path.join(fakeAssets, 'mask-0.png'), Buffer.from('PNG'));
+    vault.items[0].kind = 'scene-bundle';
+    vault.items[0].extractorVersion = 3;
+    vault.items[0].bundlePath = fakeBundle;
+    vault.items[0].assetDir = fakeAssets;
+    vault.items[0].sceneStats = { layerCount: 1, effectCount: 1, particleCount: 0, effectTypes: ['waterripple'] };
+    vault.save();
+
+    const upgCount = vault.upgradeScenePreviews([weItem]);
+    assert.equal(upgCount, 1);
+    const cleaned = vault.get(record.id);
+    assert.equal(cleaned.kind, 'scene-image');
+    assert.equal(cleaned.extractorVersion, 4);
+    assert.equal(cleaned.bundlePath, undefined);
+    assert.equal(cleaned.assetDir, undefined);
+    assert.equal(cleaned.sceneStats, undefined);
+    assert.equal(fs.existsSync(fakeBundle), false);
+    assert.equal(fs.existsSync(fakeAssets), false);
+    assert.equal(vault.upgradeScenePreviews([weItem]), 0); // Idempotent
+
+    // 3. captureSceneWithWallpaperEngine upgrades to kind='video', capturedFromWe=true, and is NEVER overwritten by upgradeScenePreviews()
+    const captured = await vault.captureSceneWithWallpaperEngine(record.id, {
+      sourceDir: sceneDir,
+      captureFn: async ({ outputPath }) => {
+        const fakeMp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0, 0, 0, 0]);
+        fs.writeFileSync(outputPath, fakeMp4);
+        return { outputPath, sizeBytes: fakeMp4.length, width: 1920, height: 1080, fps: 30, durationSec: 10 };
+      },
+    });
+    assert.equal(captured.kind, 'video');
+    assert.equal(captured.mediaRel, 'we-capture.mp4');
+    assert.equal(captured.capturedFromWe, true);
+    assert.equal(vault.upgradeScenePreviews([weItem]), 0);
+    assert.equal(vault.get(record.id).kind, 'video');
+
+    // 4. HTTP routes: /api/media/:id, /api/wallpapers/capture-status, and path traversal block on /asset/
+    server = new AtelierServer({ store, vault });
+    const { url } = await server.listen(0);
+
+    const bareRes = await fetch(`${url}/api/media/${record.id}`);
+    assert.equal(bareRes.status, 200);
+    assert.equal(bareRes.headers.get('content-type'), 'video/mp4');
+
+    const capStatusRes = await fetch(`${url}/api/wallpapers/capture-status`);
+    assert.equal(capStatusRes.status, 200);
+    const capStatus = await capStatusRes.json();
+    assert.equal(typeof capStatus.available, 'boolean');
+    assert.equal(typeof capStatus.interactiveDesktop, 'boolean');
+
+    const trav1 = await fetch(`${url}/api/media/${record.id}/asset/..%2Fvault.json`);
+    assert.ok(trav1.status === 403 || trav1.status === 404);
+  } finally {
+    if (server) await server.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('we-capture builds valid WE -playInWindow CLI args, compiles C# helper via csc.exe, and encodes BGRA -> MP4 via ffmpeg', async () => {
+  const args = buildWallpaperEngineWindowArgs('C:\\Workshop\\12345\\project.json', {
+    windowTitle: 'AtelierCapture_abc',
+    width: 1920,
+    height: 1080,
+  });
+  assert.deepEqual(args.slice(0, 3), ['-control', 'openWallpaper', '-file']);
+  assert.ok(args.includes('-playInWindow'));
+  assert.ok(args.includes('AtelierCapture_abc'));
+  assert.ok(args.includes('-borderless'));
+  assert.equal(args[args.indexOf('-width') + 1], '1920');
+  assert.equal(args[args.indexOf('-height') + 1], '1080');
+
+  const tools = detectCaptureTools();
+  if (!tools.isWindows || !tools.csc || !tools.ffmpeg) return;
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-we-cap-test-'));
+  try {
+    // 1. Compile self-contained C# capture helper cleanly via built-in .NET csc.exe
+    const exePath = ensureCaptureHelper(path.join(tempDir, 'bin'), tools);
+    assert.ok(fs.existsSync(exePath));
+    assert.ok(fs.statSync(exePath).size > 4096);
+
+    // 2. --check-desktop returns structured JSON
+    const desktop = checkInteractiveDesktop(path.join(tempDir, 'bin'), tools);
+    assert.equal(typeof desktop.interactive, 'boolean');
+    assert.equal(typeof desktop.windowCount, 'number');
+
+    // 3. Synthetic BGRA stream from compiled helper -> piped into real ffmpeg -> valid faststart H.264 MP4
+    const outMp4 = path.join(tempDir, 'synthetic-loop.mp4');
+    const helperProc = spawn(
+      exePath,
+      ['--synthetic-test', '--width', '160', '--height', '90', '--fps', '15', '--frames', '15'],
+      { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }
+    );
+    const encoded = await encodeBgraProcessToMp4({
+      sourceProc: helperProc,
+      ffmpegPath: tools.ffmpeg,
+      width: 160,
+      height: 90,
+      fps: 15,
+      outputPath: outMp4,
+    });
+    assert.ok(fs.existsSync(encoded.outputPath));
+    assert.ok(encoded.sizeBytes > 1024);
+    const mp4Head = fs.readFileSync(encoded.outputPath).subarray(0, 64);
+    assert.ok(mp4Head.indexOf('ftyp') >= 0, 'MP4 must contain ftyp box');
+    assert.ok(fs.readFileSync(encoded.outputPath).indexOf('avc1') >= 0, 'MP4 must be H.264 avc1');
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('real Workshop v4 exact fixture check (Lonely Cat -> scene-image, Bonfire -> scene-spritesheet, grass -> video)', () => {
+  const scan = scanWallpaperEngineLibrary();
+  const lonely = scan.items.find((i) => i.workshopId === '3299228616');
+  const bonfire = scan.items.find((i) => i.workshopId === '2325500626');
+  const grass = scan.items.find((i) => i.workshopId === '3232161614');
+  if (!lonely || !bonfire) return;
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-real-v4-'));
+  try {
+    const lonelyRes = extractSceneBundle(lonely.folderDir, path.join(tempDir, 'lonely'));
+    assert.equal(lonelyRes.kind, 'scene-image');
+    assert.equal(lonelyRes.width, 1920);
+    assert.equal(lonelyRes.height, 1080);
+
+    const bonfireRes = extractSceneBundle(bonfire.folderDir, path.join(tempDir, 'bonfire'));
+    assert.equal(bonfireRes.kind, 'scene-spritesheet');
+    assert.equal(bonfireRes.width, 770);
+    assert.equal(bonfireRes.height, 370);
+    assert.equal(bonfireRes.spritesheet.frames.length, 16);
+
+    if (grass) {
+      const grassRes = extractSceneBundle(grass.folderDir, path.join(tempDir, 'grass'));
+      assert.equal(grassRes.kind, 'video');
+      assert.equal(grassRes.mediaRel, 'media.mp4');
+    }
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

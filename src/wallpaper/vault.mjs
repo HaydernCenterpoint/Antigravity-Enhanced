@@ -1,0 +1,654 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { atomicWriteFile } from '../config/store.mjs';
+import { isPathInside } from './discovery.mjs';
+import { extractSceneBackground } from './scene-pkg-extractor.mjs';
+import { captureWallpaperScene } from './we-capture.mjs';
+
+export const SCENE_EXTRACTOR_VERSION = 4;
+const MAX_SCENE_STATIC_WIDTH = 2560;
+const MAX_SCENE_STATIC_HEIGHT = 1440;
+
+const MAX_VIDEO_BYTES = 512 * 1024 * 1024; // 512 MiB
+const MAX_UPLOAD_BYTES = 150 * 1024 * 1024; // 150 MiB
+const MAX_WEB_FILES = 500;
+const MAX_WEB_TOTAL_BYTES = 150 * 1024 * 1024;
+
+const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v']);
+const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+
+const MIME_MAP = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.ogg': 'audio/ogg',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+};
+
+export function getMimeType(filePath) {
+  const ext = path.extname(String(filePath || '')).toLowerCase();
+  return MIME_MAP[ext] || 'application/octet-stream';
+}
+
+function sanitizeId(raw) {
+  return String(raw || '')
+    .replace(/[^a-zA-Z0-9._-]/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80) || `wp-${crypto.randomBytes(4).toString('hex')}`;
+}
+
+function copyDirectorySafely(srcRoot, destRoot) {
+  const state = { files: 0, totalBytes: 0 };
+
+  function walk(srcDir, destDir) {
+    fs.mkdirSync(destDir, { recursive: true });
+    const entries = fs.readdirSync(srcDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue; // Reject symlinks
+      const srcPath = path.join(srcDir, entry.name);
+      const destPath = path.join(destDir, entry.name);
+      if (!isPathInside(srcRoot, srcPath) || !isPathInside(destRoot, destPath)) {
+        throw new Error('Path traversal blocked while copying web wallpaper');
+      }
+      if (entry.isDirectory()) {
+        walk(srcPath, destPath);
+      } else if (entry.isFile()) {
+        state.files++;
+        if (state.files > MAX_WEB_FILES) {
+          throw new Error(`Web wallpaper exceeds ${MAX_WEB_FILES} file limit`);
+        }
+        const stat = fs.statSync(srcPath);
+        state.totalBytes += stat.size;
+        if (state.totalBytes > MAX_WEB_TOTAL_BYTES) {
+          throw new Error('Web wallpaper exceeds 150 MiB total size limit');
+        }
+        fs.copyFileSync(srcPath, destPath);
+      }
+    }
+  }
+
+  walk(srcRoot, destRoot);
+  return state;
+}
+
+export class WallpaperVault {
+  constructor(wallpapersDir) {
+    this.wallpapersDir = path.resolve(wallpapersDir);
+    this.vaultPath = path.join(this.wallpapersDir, 'vault.json');
+    this.items = [];
+  }
+
+  load() {
+    fs.mkdirSync(this.wallpapersDir, { recursive: true });
+    if (!fs.existsSync(this.vaultPath)) {
+      this.items = [];
+      this.save();
+      return this.list();
+    }
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.vaultPath, 'utf8'));
+      const list = Array.isArray(raw?.items) ? raw.items : [];
+      this.items = list.filter((item) => item && typeof item.id === 'string' && fs.existsSync(path.join(this.wallpapersDir, item.id)));
+    } catch {
+      this.items = [];
+      this.save();
+    }
+    return this.list();
+  }
+
+  save() {
+    atomicWriteFile(this.vaultPath, `${JSON.stringify({ version: 1, items: this.items }, null, 2)}\n`);
+  }
+
+  list() {
+    return structuredClone(this.items);
+  }
+
+  get(id) {
+    return this.items.find((i) => i.id === id) || null;
+  }
+
+  findBySourceKey(sourceKey) {
+    return this.items.find((i) => i.sourceKey === sourceKey) || null;
+  }
+
+  sourceKeySet() {
+    return new Set(this.items.map((i) => i.sourceKey).filter(Boolean));
+  }
+
+  /**
+   * Installs a scanned Wallpaper Engine item into the local Vault.
+   */
+  installFromWallpaperEngine(weItem) {
+    if (!weItem || !weItem.folderDir || !weItem.sourceKey) {
+      throw new Error('Invalid Wallpaper Engine item');
+    }
+
+    const vaultId = sanitizeId(weItem.sourceKey);
+    const targetDir = path.join(this.wallpapersDir, vaultId);
+    if (!isPathInside(this.wallpapersDir, targetDir)) {
+      throw new Error('Invalid target directory');
+    }
+
+    fs.rmSync(targetDir, { recursive: true, force: true });
+    fs.mkdirSync(targetDir, { recursive: true });
+
+    let kind = 'image';
+    let mediaRel = '';
+    let previewRel = '';
+    let sizeBytes = 0;
+    let width = 0;
+    let height = 0;
+    let spritesheet = null;
+    let filePath = '';
+    let sourceDir = weItem.folderDir || '';
+    let extractorVersion = 0;
+
+    try {
+      if (weItem.previewPath && fs.existsSync(weItem.previewPath)) {
+        const previewExt = path.extname(weItem.previewPath).toLowerCase() || '.jpg';
+        previewRel = `preview${previewExt}`;
+        fs.copyFileSync(weItem.previewPath, path.join(targetDir, previewRel));
+      }
+
+      if (weItem.type === 'video' && weItem.filePath && fs.existsSync(weItem.filePath)) {
+        const ext = path.extname(weItem.filePath).toLowerCase();
+        if (!ALLOWED_VIDEO_EXTS.has(ext)) {
+          throw new Error(`Unsupported video extension: ${ext}`);
+        }
+        const stat = fs.statSync(weItem.filePath);
+        if (stat.size > MAX_VIDEO_BYTES) {
+          throw new Error('Video exceeds 512 MiB limit');
+        }
+        mediaRel = `media${ext}`;
+        fs.copyFileSync(weItem.filePath, path.join(targetDir, mediaRel));
+        kind = 'video';
+        sizeBytes = stat.size;
+      } else if (weItem.type === 'web' && weItem.filePath && fs.existsSync(weItem.filePath)) {
+        const webDest = path.join(targetDir, 'web');
+        const copied = copyDirectorySafely(weItem.folderDir, webDest);
+        const relInsideFolder = path.relative(weItem.folderDir, weItem.filePath).replace(/\\/g, '/');
+        mediaRel = `web/${relInsideFolder}`;
+        kind = 'web';
+        sizeBytes = copied.totalBytes;
+      } else if (weItem.type === 'image' && weItem.filePath && fs.existsSync(weItem.filePath)) {
+        const ext = path.extname(weItem.filePath).toLowerCase();
+        if (!ALLOWED_IMAGE_EXTS.has(ext)) {
+          throw new Error(`Unsupported image extension: ${ext}`);
+        }
+        mediaRel = `media${ext}`;
+        fs.copyFileSync(weItem.filePath, path.join(targetDir, mediaRel));
+        kind = 'image';
+        sizeBytes = fs.statSync(weItem.filePath).size;
+      } else if (weItem.type === 'scene' && weItem.folderDir) {
+        let bg = null;
+        try {
+          bg = extractSceneBackground(weItem.folderDir);
+        } catch {
+          bg = null;
+        }
+
+        if (bg && bg.data) {
+          mediaRel = bg.isVideo ? 'media.mp4' : `scene-bg${bg.ext}`;
+          filePath = path.join(targetDir, mediaRel);
+          fs.writeFileSync(filePath, bg.data);
+          const hasSpritesheet = Boolean(
+            !bg.isVideo &&
+            bg.spritesheet &&
+            Array.isArray(bg.spritesheet.frames) &&
+            bg.spritesheet.frames.length > 0
+          );
+          kind = bg.isVideo ? 'video' : hasSpritesheet ? 'scene-spritesheet' : 'scene-image';
+          spritesheet = hasSpritesheet ? bg.spritesheet : null;
+          sizeBytes = bg.data.length;
+          width = bg.width || 0;
+          height = bg.height || 0;
+          extractorVersion = SCENE_EXTRACTOR_VERSION;
+        } else if (previewRel) {
+          mediaRel = previewRel;
+          kind = 'scene-preview';
+          sizeBytes = fs.statSync(path.join(targetDir, previewRel)).size;
+        } else {
+          throw new Error('Wallpaper has no extractable scene artwork or preview image');
+        }
+      } else if (previewRel) {
+        mediaRel = previewRel;
+        kind = 'scene-preview';
+        sizeBytes = fs.statSync(path.join(targetDir, previewRel)).size;
+      } else {
+        throw new Error('Wallpaper has no playable video, web entry, or preview image');
+      }
+    } catch (err) {
+      fs.rmSync(targetDir, { recursive: true, force: true });
+      throw err;
+    }
+
+    const record = {
+      id: vaultId,
+      sourceKey: weItem.sourceKey,
+      workshopId: weItem.workshopId || '',
+      title: weItem.title || vaultId,
+      kind,
+      originalType: weItem.type,
+      mediaRel,
+      previewRel: previewRel || mediaRel,
+      sizeBytes,
+      ...(filePath ? { filePath } : {}),
+      ...(sourceDir ? { sourceDir } : {}),
+      ...(width > 0 && height > 0 ? { width, height } : {}),
+      ...(spritesheet ? { spritesheet } : {}),
+      ...(extractorVersion > 0 ? { extractorVersion } : {}),
+      installedAt: new Date().toISOString(),
+    };
+
+    this.items = [record, ...this.items.filter((i) => i.id !== vaultId)];
+    this.save();
+    return structuredClone(record);
+  }
+
+  /**
+   * Installs a user-uploaded local video or image buffer into the Vault.
+   */
+  installFromUpload({ filename, buffer, title }) {
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+      throw new Error('Empty upload payload');
+    }
+    if (buffer.length > MAX_UPLOAD_BYTES) {
+      throw new Error('Uploaded file exceeds 150 MiB limit');
+    }
+
+    const ext = path.extname(String(filename || '')).toLowerCase();
+    const isVideo = ALLOWED_VIDEO_EXTS.has(ext);
+    const isImage = ALLOWED_IMAGE_EXTS.has(ext);
+    if (!isVideo && !isImage) {
+      throw new Error(`Unsupported media format: ${ext || 'unknown'}`);
+    }
+
+    const vaultId = `local-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+    const targetDir = path.join(this.wallpapersDir, vaultId);
+    fs.mkdirSync(targetDir, { recursive: true });
+
+    const mediaRel = `media${ext}`;
+    fs.writeFileSync(path.join(targetDir, mediaRel), buffer);
+
+    const baseTitle = path.basename(String(filename || vaultId), ext).slice(0, 80);
+    const record = {
+      id: vaultId,
+      sourceKey: vaultId,
+      workshopId: '',
+      title: (typeof title === 'string' && title.trim()) ? title.trim().slice(0, 100) : baseTitle,
+      kind: isVideo ? 'video' : 'image',
+      originalType: isVideo ? 'video' : 'image',
+      mediaRel,
+      previewRel: isImage ? mediaRel : '',
+      sizeBytes: buffer.length,
+      installedAt: new Date().toISOString(),
+    };
+
+    this.items = [record, ...this.items];
+    this.save();
+    return structuredClone(record);
+  }
+
+  /**
+   * Attaches a user-supplied .mp4/.webm loop to a scene-preview Vault item.
+   */
+  attachCustomVideo(vaultId, { filename, buffer }) {
+    const existing = this.get(vaultId);
+    if (!existing) throw new Error('Wallpaper not found in vault');
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new Error('Empty video payload');
+    if (buffer.length > MAX_VIDEO_BYTES) throw new Error('Video exceeds 512 MiB limit');
+
+    const ext = path.extname(String(filename || '')).toLowerCase();
+    if (!ALLOWED_VIDEO_EXTS.has(ext)) {
+      throw new Error(`Unsupported video extension: ${ext}`);
+    }
+
+    const targetDir = path.join(this.wallpapersDir, vaultId);
+    if (!isPathInside(this.wallpapersDir, targetDir)) {
+      throw new Error('Invalid vault item directory');
+    }
+    const mediaRel = `custom-video${ext}`;
+    fs.writeFileSync(path.join(targetDir, mediaRel), buffer);
+
+    existing.kind = 'video';
+    existing.mediaRel = mediaRel;
+    existing.sizeBytes = buffer.length;
+    existing.hasCustomVideo = true;
+    delete existing.spritesheet;
+    delete existing.bundlePath;
+    delete existing.assetDir;
+    delete existing.sceneStats;
+    this.save();
+    return structuredClone(existing);
+  }
+
+  remove(vaultId) {
+    const existing = this.get(vaultId);
+    if (!existing) return false;
+    const targetDir = path.join(this.wallpapersDir, vaultId);
+    if (isPathInside(this.wallpapersDir, targetDir)) {
+      fs.rmSync(targetDir, { recursive: true, force: true });
+    }
+    this.items = this.items.filter((i) => i.id !== vaultId);
+    this.save();
+    return true;
+  }
+
+  /**
+   * Captures a pixel-exact seamless MP4 loop directly from Wallpaper Engine (`-playInWindow`)
+   * and upgrades the vault item to `kind: 'video'` with `capturedFromWe: true`.
+   */
+  async captureSceneWithWallpaperEngine(vaultId, options = {}) {
+    const existing = this.get(vaultId);
+    if (!existing) throw new Error('Wallpaper not found in vault');
+
+    const sceneDir = options.sourceDir || existing.sourceDir || '';
+    if (!sceneDir || !fs.existsSync(sceneDir)) {
+      throw new Error('Wallpaper Engine scene source directory not found');
+    }
+
+    const itemDir = path.join(this.wallpapersDir, vaultId);
+    if (!isPathInside(this.wallpapersDir, itemDir)) {
+      throw new Error('Invalid vault item directory');
+    }
+    fs.mkdirSync(itemDir, { recursive: true });
+
+    const mediaRel = 'we-capture.mp4';
+    const outputPath = path.join(itemDir, mediaRel);
+    const captureFn = options.captureFn || captureWallpaperScene;
+    const result = await captureFn({
+      ...options,
+      sceneDir,
+      outputPath,
+      durationSec: options.durationSec ?? 10,
+      fps: options.fps ?? 30,
+      width: options.width ?? 1920,
+      height: options.height ?? 1080,
+    });
+
+    existing.kind = 'video';
+    existing.mediaRel = mediaRel;
+    existing.filePath = outputPath;
+    existing.sourceDir = sceneDir;
+    existing.sizeBytes = result.sizeBytes;
+    existing.width = result.width;
+    existing.height = result.height;
+    existing.capturedFromWe = true;
+    existing.extractorVersion = SCENE_EXTRACTOR_VERSION;
+    delete existing.spritesheet;
+    delete existing.bundlePath;
+    delete existing.assetDir;
+    delete existing.sceneStats;
+
+    // Clean up any leftover synthetic v3 bundle artifacts
+    const staleBundle = path.join(itemDir, 'scene-bundle.json');
+    if (fs.existsSync(staleBundle)) fs.rmSync(staleBundle, { force: true });
+    const staleAssets = path.join(itemDir, 'assets');
+    if (fs.existsSync(staleAssets)) fs.rmSync(staleAssets, { recursive: true, force: true });
+
+    this.save();
+    return structuredClone(existing);
+  }
+
+  /**
+   * Upgrades legacy scene-preview items and v1/v2/v3 synthetic scene-bundle entries
+   * to extractorVersion 4 exact-only media (`scene-spritesheet`, `video` for flags&32,
+   * or crisp `<= 2560x1440` `scene-image`). Never overwrites `capturedFromWe` or `hasCustomVideo`.
+   * Cleans leftover `scene-bundle.json` / `assets/` dirs and skips v4 items in O(1).
+   */
+  upgradeScenePreviews(weItems) {
+    if (!Array.isArray(weItems) || weItems.length === 0) return 0;
+    let upgraded = 0;
+    let dirty = false;
+
+    for (const item of this.items) {
+      if (!item || item.hasCustomVideo || item.capturedFromWe) continue;
+
+      const isLegacyPreview =
+        item.kind === 'scene-preview' ||
+        (item.originalType === 'scene' && item.mediaRel === item.previewRel);
+      const isSceneImage = item.kind === 'scene-image';
+      const isSceneSpritesheet = item.kind === 'scene-spritesheet';
+      const isSceneBundle = item.kind === 'scene-bundle';
+      if (!isLegacyPreview && !isSceneImage && !isSceneSpritesheet && !isSceneBundle) continue;
+
+      const itemDir = path.join(this.wallpapersDir, item.id);
+      if (!isPathInside(this.wallpapersDir, itemDir)) continue;
+
+      const currentVersion = Number(item.extractorVersion) || 0;
+      const isOversizedStatic =
+        isSceneImage &&
+        ((Number(item.width) || 0) > MAX_SCENE_STATIC_WIDTH ||
+          (Number(item.height) || 0) > MAX_SCENE_STATIC_HEIGHT);
+      const isBrokenSpritesheet =
+        isSceneSpritesheet &&
+        (!item.spritesheet || !Array.isArray(item.spritesheet.frames) || item.spritesheet.frames.length === 0);
+
+      if (
+        !isLegacyPreview &&
+        !isSceneBundle &&
+        currentVersion >= SCENE_EXTRACTOR_VERSION &&
+        !isOversizedStatic &&
+        !isBrokenSpritesheet
+      ) {
+        continue;
+      }
+
+      const match = weItems.find(
+        (w) =>
+          w &&
+          w.folderDir &&
+          ((item.sourceKey && w.sourceKey === item.sourceKey) ||
+            (item.workshopId && w.workshopId === item.workshopId))
+      );
+      if (!match) continue;
+
+      try {
+        fs.mkdirSync(itemDir, { recursive: true });
+        const oldMediaRel = item.mediaRel;
+
+        const bg = extractSceneBackground(match.folderDir);
+        if (!bg || !bg.data) continue;
+
+        const mediaRel = bg.isVideo ? 'media.mp4' : `scene-bg${bg.ext}`;
+        const absPath = path.join(itemDir, mediaRel);
+        fs.writeFileSync(absPath, bg.data);
+
+        // Remove stale scene-bg.* file if extension changed (never delete previewRel)
+        if (oldMediaRel && oldMediaRel !== mediaRel && oldMediaRel !== item.previewRel && oldMediaRel.startsWith('scene-bg.')) {
+          const oldPath = path.resolve(itemDir, oldMediaRel);
+          if (isPathInside(itemDir, oldPath) && fs.existsSync(oldPath)) {
+            fs.rmSync(oldPath, { force: true });
+          }
+        }
+
+        // Remove leftover v3 synthetic bundle artifacts to keep disk lean
+        const staleBundle = path.join(itemDir, 'scene-bundle.json');
+        if (fs.existsSync(staleBundle)) fs.rmSync(staleBundle, { force: true });
+        const staleAssets = path.join(itemDir, 'assets');
+        if (fs.existsSync(staleAssets)) fs.rmSync(staleAssets, { recursive: true, force: true });
+
+        const hasSpritesheet = Boolean(
+          !bg.isVideo &&
+          bg.spritesheet &&
+          Array.isArray(bg.spritesheet.frames) &&
+          bg.spritesheet.frames.length > 0
+        );
+        item.kind = bg.isVideo ? 'video' : hasSpritesheet ? 'scene-spritesheet' : 'scene-image';
+        item.mediaRel = mediaRel;
+        item.filePath = absPath;
+        item.sourceDir = match.folderDir;
+        item.sizeBytes = bg.data.length;
+        item.extractorVersion = SCENE_EXTRACTOR_VERSION;
+        if (bg.width > 0 && bg.height > 0) {
+          item.width = bg.width;
+          item.height = bg.height;
+        }
+
+        delete item.bundlePath;
+        delete item.assetDir;
+        delete item.sceneStats;
+        if (hasSpritesheet) {
+          item.spritesheet = bg.spritesheet;
+        } else {
+          delete item.spritesheet;
+        }
+
+        upgraded++;
+        dirty = true;
+      } catch {
+        // Non-fatal: keep existing media
+      }
+    }
+
+    if (dirty) {
+      this.save();
+    }
+    return upgraded;
+  }
+
+  /**
+   * Resolves a Vault media relative path safely inside the item's directory.
+   */
+  resolveMediaFile(vaultId, relPath) {
+    const item = this.get(vaultId);
+    if (!item) return null;
+    const itemDir = path.join(this.wallpapersDir, item.id);
+    const cleaned = String(relPath || item.mediaRel).replace(/^[/\\]+/, '');
+    const candidate = path.resolve(itemDir, cleaned);
+    if (!isPathInside(itemDir, candidate)) return null;
+    try {
+      if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) return null;
+      return {
+        filePath: candidate,
+        mimeType: getMimeType(candidate),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Resolves a scene-bundle.json file safely inside the item's directory.
+   */
+  resolveBundleFile(vaultId) {
+    const item = this.get(vaultId);
+    if (!item) return null;
+    const itemDir = path.join(this.wallpapersDir, item.id);
+    const candidates = [];
+    if (item.bundlePath && typeof item.bundlePath === 'string') {
+      candidates.push(path.resolve(item.bundlePath));
+    }
+    candidates.push(path.join(itemDir, 'scene-bundle.json'));
+
+    for (const candidate of candidates) {
+      if (!isPathInside(itemDir, candidate)) continue;
+      try {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          return {
+            filePath: candidate,
+            mimeType: 'application/json; charset=utf-8',
+          };
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Resolves a single extracted scene asset filename strictly inside the item's assetDir.
+   */
+  resolveAssetFile(vaultId, filename) {
+    const item = this.get(vaultId);
+    if (!item) return null;
+    if (!filename || typeof filename !== 'string') return null;
+    if (filename.includes('/') || filename.includes('\\') || filename.includes('..') || filename.includes('\0')) {
+      return null;
+    }
+
+    const itemDir = path.join(this.wallpapersDir, item.id);
+    const assetDirs = [];
+    if (item.assetDir && typeof item.assetDir === 'string') {
+      const resolvedDir = path.resolve(item.assetDir);
+      if (isPathInside(itemDir, resolvedDir)) assetDirs.push(resolvedDir);
+    }
+    const defaultAssetDir = path.join(itemDir, 'assets');
+    if (!assetDirs.includes(defaultAssetDir)) assetDirs.push(defaultAssetDir);
+
+    for (const dir of assetDirs) {
+      const candidate = path.resolve(dir, filename);
+      if (!isPathInside(dir, candidate)) continue;
+      try {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          return {
+            filePath: candidate,
+            mimeType: getMimeType(candidate),
+          };
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    return null;
+  }
+}
+
+/**
+ * Watches Steam 431960 Workshop directories for newly subscribed wallpapers.
+ */
+export function createWorkshopWatcher(workshopDirs, onChange) {
+  const watchers = [];
+  let timer = null;
+
+  const trigger = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      onChange();
+    }, 500);
+  };
+
+  for (const dir of workshopDirs) {
+    try {
+      if (!fs.existsSync(dir)) continue;
+      const w = fs.watch(dir, { persistent: false }, trigger);
+      w.on('error', () => {});
+      watchers.push(w);
+    } catch {
+      // Ignore watch failures
+    }
+  }
+
+  return {
+    close() {
+      clearTimeout(timer);
+      for (const w of watchers) {
+        try {
+          w.close();
+        } catch {
+          // Ignore
+        }
+      }
+    },
+  };
+}

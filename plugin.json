@@ -1,0 +1,12 @@
+{
+  "name": "antigravity-enhanced",
+  "displayName": "Antigravity Enhanced",
+  "version": "1.0.0",
+  "description": "Zero-ASAR frosted glass themes, Steam Wallpaper Engine studio, custom Model Selector & Swarm UI styling, and silent Windows auto-start for Antigravity.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Antigravity Enhanced Config Studio to customize themes and wallpapers",
+    "Scan my Steam Wallpaper Engine library and install a wallpaper for Antigravity",
+    "Switch Antigravity Enhanced theme preset to Midnight Glass with custom accent color"
+  ]
+}
