@@ -1012,7 +1012,11 @@ export class AtelierServer {
 
       // Native Desktop Studio App endpoints
       if (req.method === 'GET' && pathname === '/api/studio/desktop-status') {
-        const status = await this.desktopStatusProvider({ dataDir: this.store.paths.dataDir });
+        const forceRefresh = url.searchParams.get('refresh') === '1';
+        const status = await this.desktopStatusProvider({
+          dataDir: this.store.paths.dataDir,
+          ...(forceRefresh ? { forceRefresh: true } : {}),
+        });
         return sendJson(res, 200, status, origin);
       }
       if (req.method === 'POST' && pathname === '/api/studio/open') {
@@ -1026,8 +1030,11 @@ export class AtelierServer {
           pid: result?.pid ?? null,
           focused: Boolean(result?.focused),
           binaryPath: result?.binaryPath ?? null,
+          ...(result?.distBinaryPath ? { distBinaryPath: result.distBinaryPath } : {}),
           ...(result?.code ? { code: result.code } : {}),
           ...(typeof result?.interactiveDesktop === 'boolean' ? { interactiveDesktop: result.interactiveDesktop } : {}),
+          ...(result?.windowStation ? { windowStation: result.windowStation } : {}),
+          ...(result?.desktopName ? { desktopName: result.desktopName } : {}),
           ...(result?.fallbackHint ? { fallbackHint: result.fallbackHint } : {}),
           ...(result?.url ? { url: result.url } : {}),
         }, origin);

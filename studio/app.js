@@ -538,8 +538,6 @@ function renderSidebarFooter() {
   const currentLangOpt = LANGUAGES.find((l) => l.code === lang) || LANGUAGES[0];
   const cdp = state.payload.cdpStatus || {};
   document.documentElement.lang = lang;
-  const brandSubEl = document.getElementById('brand-sub');
-  if (brandSubEl) brandSubEl.textContent = tr.brandSub;
 
   while (sidebarFooter.firstChild) sidebarFooter.removeChild(sidebarFooter.firstChild);
 
@@ -999,7 +997,7 @@ function renderThemeTab() {
     type: 'text',
     className: 'input',
     value: cfg.theme.fontSans,
-    placeholder: "'Inter', 'Segoe UI', system-ui, sans-serif",
+    placeholder: "'Google Sans', 'Google Sans Flex', sans-serif",
   });
   sansInput.addEventListener('change', () => patchConfig({ theme: { fontSans: sansInput.value } }, tr.toast.saved));
 
@@ -1007,7 +1005,7 @@ function renderThemeTab() {
     type: 'text',
     className: 'input',
     value: cfg.theme.fontMono,
-    placeholder: "'Cascadia Code', 'JetBrains Mono', monospace",
+    placeholder: "'Google Sans Code', ui-monospace, monospace",
   });
   monoInput.addEventListener('change', () => patchConfig({ theme: { fontMono: monoInput.value } }, tr.toast.saved));
 

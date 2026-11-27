@@ -22,9 +22,16 @@ import {
   buildNativeStudioBinary,
   DESKTOP_USER_AGENT_TOKEN,
   detectDesktopCapabilities,
+  detectVisibleDesktopSession,
+  DIST_BINARY_NAME,
   getDesktopPaths,
+  isDefaultRepoDataDir,
+  isInteractiveWindowsDesktop,
   launchNativeDesktopStudio,
+  NATIVE_HOST_CS_SOURCE,
+  parseDesktopSessionProbeOutput,
   REPO_ROOT,
+  STUDIO_WINDOW_TITLE,
 } from '../src/desktop/native-app.mjs';
 import { AtelierServer } from '../src/server/http-server.mjs';
 import { WallpaperVault } from '../src/wallpaper/vault.mjs';
@@ -58,9 +65,14 @@ test('pure-JS .ico generator produces valid multi-size PNG-in-ICO (16, 32, 48, 2
       assert.ok(entry.bytesInRes > 100);
     }
 
-    // Verify rendered RGBA contains dark squircle background + vivid colorful prismatic pixels
+    // Verify rendered RGBA is frameless (transparent corners) + vivid colorful prismatic A pixels
     const rgba = renderLogoRgba(48);
     assert.equal(rgba.length, 48 * 48 * 4);
+    const cornerAlpha = (x, y) => rgba[(y * 48 + x) * 4 + 3];
+    assert.equal(cornerAlpha(0, 0), 0, 'Top-left corner must be transparent (no square frame)');
+    assert.equal(cornerAlpha(47, 0), 0, 'Top-right corner must be transparent (no square frame)');
+    assert.equal(cornerAlpha(0, 47), 0, 'Bottom-left corner must be transparent (no square frame)');
+    assert.equal(cornerAlpha(47, 47), 0, 'Bottom-right corner must be transparent (no square frame)');
     let opaqueCount = 0;
     let colorfulCount = 0;
     for (let i = 0; i < rgba.length; i += 4) {
@@ -72,8 +84,8 @@ test('pure-JS .ico generator produces valid multi-size PNG-in-ICO (16, 32, 48, 2
       const spread = Math.max(r, g, b) - Math.min(r, g, b);
       if (a > 200 && spread > 90) colorfulCount++;
     }
-    assert.ok(opaqueCount > 1500, 'Expected substantial opaque squircle coverage');
-    assert.ok(colorfulCount > 250, 'Expected vibrant prismatic 4-color A pixels');
+    assert.ok(opaqueCount > 500, `Expected substantial frameless A coverage, got ${opaqueCount}`);
+    assert.ok(colorfulCount > 450, `Expected vibrant prismatic 4-color A pixels, got ${colorfulCount}`);
 
     // Verify ensureStudioIcon caches across repeated calls
     const iconPath = path.join(tempDir, 'studio.ico');
@@ -344,7 +356,88 @@ test('AtelierServer exposes GET /api/studio/desktop-status and CORS-enabled POST
   }
 });
 
-test('Studio HTML, VBS launcher, and package.json uphold zero-dep and native polish invariants', () => {
+test('Windows interactive desktop session probe parses WinSta0\\Default vs isolated desktops accurately', () => {
+  const interactive = parseDesktopSessionProbeOutput('WinSta0|Default\r\n');
+  assert.equal(interactive.parsed, true);
+  assert.equal(interactive.interactiveDesktop, true);
+  assert.equal(interactive.windowStation, 'WinSta0');
+  assert.equal(interactive.desktopName, 'Default');
+
+  const exebox = parseDesktopSessionProbeOutput('WinSta0|exebox-ABC123\r\n');
+  assert.equal(exebox.parsed, true);
+  assert.equal(exebox.interactiveDesktop, false);
+  assert.equal(exebox.windowStation, 'WinSta0');
+  assert.equal(exebox.desktopName, 'exebox-ABC123');
+
+  const service0 = parseDesktopSessionProbeOutput('Service-0x0-3e7$|Default\r\n');
+  assert.equal(service0.parsed, true);
+  assert.equal(service0.interactiveDesktop, false);
+
+  // Empty/broken probe output must NOT falsely flag a real Windows desktop as non-interactive
+  const broken = parseDesktopSessionProbeOutput('|\r\n');
+  assert.equal(broken.parsed, false);
+  assert.equal(broken.interactiveDesktop, true);
+
+  // Explicit override helpers
+  assert.equal(isInteractiveWindowsDesktop({ platform: 'win32', interactiveDesktop: true }), true);
+  assert.equal(isInteractiveWindowsDesktop({ platform: 'win32', interactiveDesktop: false }), false);
+  assert.equal(isInteractiveWindowsDesktop({ platform: 'linux' }), true);
+
+  // Default repo dataDir detection (ensures dist/Antigravity Enhanced.exe is published for default workspace only)
+  assert.equal(isDefaultRepoDataDir(null), true);
+  assert.equal(isDefaultRepoDataDir(path.join(REPO_ROOT, '.atelier-data')), true);
+  assert.equal(isDefaultRepoDataDir(path.join(os.tmpdir(), 'isolated-test-data')), false);
+
+  // Live Windows probe must resolve a non-empty WindowStation and DesktopName (proving PowerShell probe executes cleanly)
+  if (process.platform === 'win32') {
+    const live = detectVisibleDesktopSession({ forceRefresh: true });
+    assert.ok(live.windowStation.length > 0, `Expected non-empty WindowStation, got "${live.windowStation}"`);
+    assert.ok(live.desktopName.length > 0, `Expected non-empty DesktopName, got "${live.desktopName}"`);
+  }
+});
+
+test('Native C# WebView2 host enforces single-instance activation, standalone startup, #0E1117 dark bg, and zero browser chrome', () => {
+  assert.equal(STUDIO_WINDOW_TITLE, 'Antigravity Enhanced');
+  assert.equal(DIST_BINARY_NAME, 'Antigravity Enhanced.exe');
+
+  // Single-instance Win32 activation (Mutex + FindWindow + SetProp/GetProp + ShowWindow(SW_RESTORE) + SetForegroundWindow)
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('FindWindow'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('SetProp'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('GetProp'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('SW_RESTORE'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('SetForegroundWindow'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('AllowSetForegroundWindow'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('AttachThreadInput'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('new Mutex(true, opts.MutexName'));
+
+  // Standalone zero-arg Explorer double-click backend auto-spawn
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('EnsureStudioBackendRunning'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('ResolveStandaloneDefaults'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('CheckStudioHealthy'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('"studio.mjs"'));
+
+  // Zero white flash (#0E1117 = RGB 14,17,23) + Windows 11 DWM rounded corners + dynamic light/dark caption sync
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('Color.FromArgb(14, 17, 23)'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('bg.R = 14;'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('bg.G = 17;'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('bg.B = 23;'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('DWMWA_WINDOW_CORNER_PREFERENCE'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('DWMWCP_ROUND'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('ApplyTitlebarTheme'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('studio-theme'));
+
+  // Disabled browser chrome & default browser shortcuts
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('put_AreDefaultContextMenusEnabled(0)'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('put_IsStatusBarEnabled(0)'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('put_IsZoomControlEnabled(0)'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('put_IsBuiltInErrorPageEnabled(0)'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('VK_L'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('VK_P'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('VK_F3'));
+  assert.ok(NATIVE_HOST_CS_SOURCE.includes('VK_F5'));
+});
+
+test('Studio HTML, VBS launcher, CLI studio launcher, and package.json uphold zero-dep and native polish invariants', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -353,11 +446,20 @@ test('Studio HTML, VBS launcher, and package.json uphold zero-dep and native pol
   assert.equal(pkg.scripts['build:desktop'], 'node cli/desktop-app.mjs --build-only --force');
 
   const html = fs.readFileSync(path.join(REPO_ROOT, 'studio', 'index.html'), 'utf8');
-  assert.ok(html.includes('Antigravity Enhanced'));
+  const css = fs.readFileSync(path.join(REPO_ROOT, 'studio', 'styles.css'), 'utf8');
+  assert.ok(html.includes('Enhanced'));
+  assert.ok(html.includes('id="brand-title">Enhanced<'));
+  assert.equal(html.includes('studioCardStroke'), false, 'Bare Prismatic A logo must have no square border stroke');
+  assert.equal(html.includes('brand-sub'), false, 'Sidebar brand header must keep only Enhanced');
   assert.ok(html.includes('#4285F4'));
   assert.ok(html.includes('#EA4335'));
   assert.ok(html.includes('#FBBC05'));
   assert.ok(html.includes('#34A853'));
+  assert.ok(html.includes('fonts.googleapis.com'));
+  assert.ok(css.includes("'Google Sans'"));
+
+  const studioCli = fs.readFileSync(path.join(REPO_ROOT, 'cli', 'studio.mjs'), 'utf8');
+  assert.ok(studioCli.includes('launchNativeDesktopStudio'), 'cli/studio.mjs --open must prefer Native Desktop App');
 
   const vbs = fs.readFileSync(path.join(REPO_ROOT, 'launch-studio-app.vbs'), 'utf8');
   assert.ok(vbs.includes('cli\\desktop-app.mjs'));

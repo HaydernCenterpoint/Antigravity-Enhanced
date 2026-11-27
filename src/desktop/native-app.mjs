@@ -14,10 +14,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 export const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
-export const STUDIO_APP_NAME = 'Antigravity Enhanced Studio';
+export const STUDIO_APP_NAME = 'Antigravity Enhanced';
 export const STUDIO_BINARY_NAME = 'AntigravityEnhancedStudio.exe';
 export const DIST_BINARY_NAME = 'Antigravity Enhanced.exe';
-export const STUDIO_WINDOW_TITLE = 'Antigravity Enhanced — Config Studio';
+export const STUDIO_WINDOW_TITLE = 'Antigravity Enhanced';
 export const DESKTOP_USER_AGENT_TOKEN = 'AntigravityEnhancedDesktop/1.0';
 export const SINGLE_INSTANCE_MUTEX = 'Local\\AntigravityEnhancedStudioSingleInstance';
 
@@ -330,6 +330,8 @@ namespace AntigravityEnhancedStudio {
   }
 
   internal static class NativeWin32 {
+    public const string WINDOW_PROP_NAME = "AntigravityEnhancedStudioWindow";
+    public const string APP_USER_MODEL_ID = "AntigravityEnhanced.DesktopStudio";
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
@@ -342,11 +344,36 @@ namespace AntigravityEnhancedStudio {
     public const uint IMAGE_ICON = 1;
     public const uint LR_LOADFROMFILE = 0x00000010;
     public const uint WM_SETICON = 0x0080;
+    public const int VK_SHIFT = 0x10;
     public const int VK_CONTROL = 0x11;
+    public const int VK_MENU = 0x12;
     public const uint VK_ESCAPE = 0x1B;
+    public const uint VK_LEFT = 0x25;
+    public const uint VK_RIGHT = 0x27;
+    public const uint VK_0 = 0x30;
+    public const uint VK_C = 0x43;
+    public const uint VK_F = 0x46;
+    public const uint VK_G = 0x47;
+    public const uint VK_H = 0x48;
+    public const uint VK_I = 0x49;
+    public const uint VK_J = 0x4A;
+    public const uint VK_L = 0x4C;
+    public const uint VK_N = 0x4E;
+    public const uint VK_O = 0x4F;
+    public const uint VK_P = 0x50;
     public const uint VK_R = 0x52;
+    public const uint VK_S = 0x53;
+    public const uint VK_T = 0x54;
+    public const uint VK_U = 0x55;
+    public const uint VK_NUMPAD0 = 0x60;
+    public const uint VK_ADD = 0x6B;
+    public const uint VK_SUBTRACT = 0x6D;
+    public const uint VK_F3 = 0x72;
     public const uint VK_F5 = 0x74;
     public const uint VK_F11 = 0x7A;
+    public const uint VK_F12 = 0x7B;
+    public const uint VK_OEM_PLUS = 0xBB;
+    public const uint VK_OEM_MINUS = 0xBD;
     public static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
     public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
 
@@ -363,14 +390,32 @@ namespace AntigravityEnhancedStudio {
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string AppID);
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr LoadLibraryEx(string lpFileName, IntPtr hFile, uint dwFlags);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
     public static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
 
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentThreadId();
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern uint RegisterWindowMessage(string lpString);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool SetProp(IntPtr hWnd, string lpString, IntPtr hData);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr GetProp(IntPtr hWnd, string lpString);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr RemoveProp(IntPtr hWnd, string lpString);
 
     [DllImport("user32.dll")]
     public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
@@ -383,6 +428,15 @@ namespace AntigravityEnhancedStudio {
 
     [DllImport("user32.dll")]
     public static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
 
     [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -432,12 +486,12 @@ namespace AntigravityEnhancedStudio {
         if (hr != 0) {
           DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, ref dark, sizeof(int));
         }
-        // Material 3 Dark (#171B23) vs Light (#EFF3FC) seamless Windows 11 caption & border (COLORREF = 0x00BBGGRR)
-        int captionColor = isDark ? 0x00231B17 : 0x00FCF3EF;
+        // Material 3 Dark (#0E1117) vs Light (#EFF3FC) seamless Windows 11 caption & border (COLORREF = 0x00BBGGRR)
+        int captionColor = isDark ? 0x0017110E : 0x00FCF3EF;
         DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
         int cornerPref = DWMWCP_ROUND;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
-        int borderColor = isDark ? 0x0044342E : 0x00E0D2C8;
+        int borderColor = isDark ? 0x00342A24 : 0x00E0D2C8;
         DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
       } catch {
         // Non-fatal on older Windows builds
@@ -523,13 +577,15 @@ namespace AntigravityEnhancedStudio {
 
   internal sealed class StudioOptions {
     public string Url = "http://127.0.0.1:19420/?desktop=1";
+    public bool UrlExplicit = false;
     public string UserDataDir = "";
     public string StatePath = "";
     public string PidPath = "";
     public string IconPath = "";
     public string WebView2DllPath = "";
     public string MutexName = "Local\\\\AntigravityEnhancedStudioSingleInstance";
-    public string Title = "Antigravity Enhanced \\u2014 Config Studio";
+    public string Title = "Antigravity Enhanced";
+    public bool DevTools = false;
     public bool SelfTest = false;
     public string SelfTestOut = "";
     public int SelfTestTimeoutMs = 12000;
@@ -546,6 +602,7 @@ namespace AntigravityEnhancedStudio {
     private ICoreWebView2 _webview;
     private IntPtr _webViewDllModule = IntPtr.Zero;
     private bool _isFullscreen = false;
+    private bool _isLightTheme = false;
     private FormBorderStyle _preFsBorderStyle = FormBorderStyle.Sizable;
     private FormWindowState _preFsWindowState = FormWindowState.Normal;
     private Rectangle _preFsBounds;
@@ -566,8 +623,9 @@ namespace AntigravityEnhancedStudio {
       SelfTestExitCode = 1;
 
       Text = opts.Title;
-      BackColor = Color.FromArgb(17, 19, 24);
-      ForeColor = Color.FromArgb(230, 233, 242);
+      // Material 3 dark surface-dim (#0E1117) initial canvas so zero white flash occurs on launch
+      BackColor = Color.FromArgb(14, 17, 23);
+      ForeColor = Color.FromArgb(238, 242, 250);
       MinimumSize = new Size(900, 620);
       KeyPreview = true;
 
@@ -609,11 +667,16 @@ namespace AntigravityEnhancedStudio {
         NotifyWebViewPosition();
       };
       Shown += delegate {
-        NativeWin32.ApplyDarkTitlebar(Handle);
+        NativeWin32.ApplyTitlebarTheme(Handle, !_isLightTheme);
         if (!_opts.SelfTest) WritePidFile();
         InitializeWebView2();
       };
       FormClosing += delegate {
+        try {
+          NativeWin32.RemoveProp(Handle, NativeWin32.WINDOW_PROP_NAME);
+        } catch {
+          // Non-fatal
+        }
         if (!_opts.SelfTest) {
           PersistWindowState();
           RemovePidFile();
@@ -641,7 +704,12 @@ namespace AntigravityEnhancedStudio {
 
     protected override void OnHandleCreated(EventArgs e) {
       base.OnHandleCreated(e);
-      NativeWin32.ApplyDarkTitlebar(Handle);
+      NativeWin32.ApplyTitlebarTheme(Handle, !_isLightTheme);
+      try {
+        NativeWin32.SetProp(Handle, NativeWin32.WINDOW_PROP_NAME, new IntPtr(1));
+      } catch {
+        // Non-fatal
+      }
       ApplyWin32Icon();
     }
 
@@ -658,6 +726,7 @@ namespace AntigravityEnhancedStudio {
       try {
         if (WindowState == FormWindowState.Minimized || NativeWin32.IsIconic(Handle)) {
           NativeWin32.ShowWindow(Handle, NativeWin32.SW_RESTORE);
+          if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         } else {
           NativeWin32.ShowWindow(Handle, NativeWin32.SW_SHOW);
         }
@@ -760,7 +829,7 @@ namespace AntigravityEnhancedStudio {
         if (_preFsWindowState == FormWindowState.Maximized) {
           WindowState = FormWindowState.Maximized;
         }
-        NativeWin32.ApplyDarkTitlebar(Handle);
+        NativeWin32.ApplyTitlebarTheme(Handle, !_isLightTheme);
       }
       SyncWebViewBounds();
     }
@@ -932,19 +1001,19 @@ namespace AntigravityEnhancedStudio {
       }
       _controller = controller;
 
-      // Apply #111318 Material 3 dark surface WebView2 background immediately so zero white flash occurs
+      // Apply #0E1117 Material 3 dark surface WebView2 background immediately so zero white flash occurs
       try {
         ICoreWebView2Controller2 ctrl2 = controller as ICoreWebView2Controller2;
         if (ctrl2 != null) {
           COREWEBVIEW2_COLOR bg;
           bg.A = 255;
-          bg.R = 17;
-          bg.G = 19;
-          bg.B = 24;
+          bg.R = 14;
+          bg.G = 17;
+          bg.B = 23;
           int bgHr = ctrl2.put_DefaultBackgroundColor(bg);
           COREWEBVIEW2_COLOR readBack;
           if (bgHr == 0 && ctrl2.get_DefaultBackgroundColor(out readBack) == 0) {
-            _darkBgVerified = (readBack.R == 17 && readBack.G == 19 && readBack.B == 24);
+            _darkBgVerified = (readBack.R == 14 && readBack.G == 17 && readBack.B == 23);
           }
         }
       } catch {
@@ -959,7 +1028,7 @@ namespace AntigravityEnhancedStudio {
       }
       _webview = webview;
 
-      // Configure native app settings + custom User-Agent token
+      // Configure native app settings (zero browser chrome) + custom User-Agent token
       try {
         ICoreWebView2Settings settings;
         if (_webview.get_Settings(out settings) == 0 && settings != null) {
@@ -967,9 +1036,10 @@ namespace AntigravityEnhancedStudio {
           settings.put_IsWebMessageEnabled(1);
           settings.put_AreDefaultScriptDialogsEnabled(1);
           settings.put_IsStatusBarEnabled(0);
-          settings.put_AreDevToolsEnabled(1);
+          settings.put_AreDevToolsEnabled(_opts.DevTools ? 1 : 0);
           settings.put_AreDefaultContextMenusEnabled(0);
           settings.put_IsZoomControlEnabled(0);
+          settings.put_IsBuiltInErrorPageEnabled(0);
           ICoreWebView2Settings2 settings2 = settings as ICoreWebView2Settings2;
           if (settings2 != null) {
             string currentUa;
@@ -1079,8 +1149,22 @@ namespace AntigravityEnhancedStudio {
         if (raw.IndexOf("studio-theme", StringComparison.OrdinalIgnoreCase) >= 0) {
           bool isLight = raw.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0;
           BeginInvoke(new Action(delegate {
-            BackColor = isLight ? Color.FromArgb(247, 249, 255) : Color.FromArgb(17, 19, 24);
+            _isLightTheme = isLight;
+            BackColor = isLight ? Color.FromArgb(247, 249, 255) : Color.FromArgb(14, 17, 23);
             NativeWin32.ApplyTitlebarTheme(Handle, !isLight);
+            try {
+              ICoreWebView2Controller2 ctrl2 = _controller as ICoreWebView2Controller2;
+              if (ctrl2 != null) {
+                COREWEBVIEW2_COLOR bg;
+                bg.A = 255;
+                bg.R = isLight ? (byte)247 : (byte)14;
+                bg.G = isLight ? (byte)249 : (byte)17;
+                bg.B = isLight ? (byte)255 : (byte)23;
+                ctrl2.put_DefaultBackgroundColor(bg);
+              }
+            } catch {
+              // Non-fatal
+            }
           }));
         }
       } catch {
@@ -1098,6 +1182,10 @@ namespace AntigravityEnhancedStudio {
         // 0 = KeyDown, 2 = SystemKeyDown
         if (kind != 0 && kind != 2) return;
 
+        bool ctrl = (NativeWin32.GetKeyState(NativeWin32.VK_CONTROL) & 0x8000) != 0;
+        bool shift = (NativeWin32.GetKeyState(NativeWin32.VK_SHIFT) & 0x8000) != 0;
+        bool alt = (NativeWin32.GetKeyState(NativeWin32.VK_MENU) & 0x8000) != 0;
+
         if (vk == NativeWin32.VK_F11) {
           args.put_Handled(1);
           BeginInvoke(new Action(ToggleFullscreen));
@@ -1108,14 +1196,39 @@ namespace AntigravityEnhancedStudio {
           BeginInvoke(new Action(ToggleFullscreen));
           return;
         }
-        if (vk == NativeWin32.VK_F5) {
+        // Suppress browser-style chrome keys (find, refresh, devtools, history back/forward)
+        if (vk == NativeWin32.VK_F3 || vk == NativeWin32.VK_F5) {
           args.put_Handled(1);
-          if (_webview != null) _webview.Reload();
           return;
         }
-        if (vk == NativeWin32.VK_R && (NativeWin32.GetKeyState(NativeWin32.VK_CONTROL) & 0x8000) != 0) {
+        if (vk == NativeWin32.VK_F12 && !_opts.DevTools) {
           args.put_Handled(1);
-          if (_webview != null) _webview.Reload();
+          return;
+        }
+        if (alt && (vk == NativeWin32.VK_LEFT || vk == NativeWin32.VK_RIGHT)) {
+          args.put_Handled(1);
+          return;
+        }
+        if (ctrl) {
+          if (vk == NativeWin32.VK_R && shift) {
+            args.put_Handled(1);
+            if (_webview != null) _webview.Reload();
+            return;
+          }
+          if (vk == NativeWin32.VK_L || vk == NativeWin32.VK_P || vk == NativeWin32.VK_S ||
+              vk == NativeWin32.VK_U || vk == NativeWin32.VK_F || vk == NativeWin32.VK_G ||
+              vk == NativeWin32.VK_H || vk == NativeWin32.VK_J || vk == NativeWin32.VK_N ||
+              vk == NativeWin32.VK_O || vk == NativeWin32.VK_T || vk == NativeWin32.VK_R ||
+              vk == NativeWin32.VK_OEM_PLUS || vk == NativeWin32.VK_OEM_MINUS ||
+              vk == NativeWin32.VK_ADD || vk == NativeWin32.VK_SUBTRACT ||
+              vk == NativeWin32.VK_0 || vk == NativeWin32.VK_NUMPAD0) {
+            args.put_Handled(1);
+            return;
+          }
+          if (shift && !_opts.DevTools && (vk == NativeWin32.VK_I || vk == NativeWin32.VK_J || vk == NativeWin32.VK_C)) {
+            args.put_Handled(1);
+            return;
+          }
         }
       } catch {
         // Non-fatal
@@ -1159,9 +1272,9 @@ namespace AntigravityEnhancedStudio {
       lbl.Dock = DockStyle.Fill;
       lbl.TextAlign = ContentAlignment.MiddleCenter;
       lbl.ForeColor = Color.FromArgb(242, 139, 130);
-      lbl.BackColor = Color.FromArgb(11, 13, 18);
+      lbl.BackColor = Color.FromArgb(14, 17, 23);
       lbl.Font = new Font("Segoe UI", 10.5f, FontStyle.Regular);
-      lbl.Text = "Antigravity Enhanced Studio could not initialize WebView2.\\n\\n" + message;
+      lbl.Text = "Antigravity Enhanced could not initialize WebView2.\\n\\n" + message;
       Controls.Add(lbl);
     }
 
@@ -1237,10 +1350,10 @@ namespace AntigravityEnhancedStudio {
   }
 
   internal static class Program {
-    private static string FindRepoRoot() {
+    private static string SearchRepoRootFrom(string startDir, int maxDepth) {
       try {
-        string dir = AppDomain.CurrentDomain.BaseDirectory;
-        for (int i = 0; i < 6 && !string.IsNullOrEmpty(dir); i++) {
+        string dir = startDir;
+        for (int i = 0; i < maxDepth && !string.IsNullOrEmpty(dir); i++) {
           if (File.Exists(Path.Combine(dir, "cli", "studio.mjs"))) {
             return dir;
           }
@@ -1251,6 +1364,44 @@ namespace AntigravityEnhancedStudio {
         // Non-fatal
       }
       return "";
+    }
+
+    private static string FindRepoRoot() {
+      string fromBase = SearchRepoRootFrom(AppDomain.CurrentDomain.BaseDirectory, 6);
+      if (!string.IsNullOrEmpty(fromBase)) return fromBase;
+      return SearchRepoRootFrom(Environment.CurrentDirectory, 4);
+    }
+
+    private static int ReadConfiguredStudioPort(string dataDir, int fallbackPort) {
+      try {
+        if (string.IsNullOrEmpty(dataDir)) return fallbackPort;
+        string cfgPath = Path.Combine(dataDir, "config.json");
+        if (!File.Exists(cfgPath)) return fallbackPort;
+        string text = File.ReadAllText(cfgPath, Encoding.UTF8);
+        Match m = Regex.Match(text, "\\"studioPort\\"\\\\s*:\\\\s*(\\\\d+)");
+        int parsedPort;
+        if (m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedPort)) {
+          if (parsedPort >= 1024 && parsedPort <= 65535) return parsedPort;
+        }
+      } catch {
+        // Fallback to default port
+      }
+      return fallbackPort;
+    }
+
+    private static void ResolveStandaloneDefaults(StudioOptions opts) {
+      string repoRoot = FindRepoRoot();
+      if (!string.IsNullOrEmpty(repoRoot)) {
+        string dataDir = Path.Combine(repoRoot, ".atelier-data");
+        if (!opts.UrlExplicit) {
+          int cfgPort = ReadConfiguredStudioPort(dataDir, 19420);
+          opts.Url = string.Format(CultureInfo.InvariantCulture, "http://127.0.0.1:{0}/?desktop=1", cfgPort);
+        }
+        if (string.IsNullOrEmpty(opts.UserDataDir)) opts.UserDataDir = Path.Combine(dataDir, "webview2-profile");
+        if (string.IsNullOrEmpty(opts.StatePath)) opts.StatePath = Path.Combine(dataDir, "desktop-window.json");
+        if (string.IsNullOrEmpty(opts.PidPath)) opts.PidPath = Path.Combine(dataDir, "desktop-app.pid");
+        if (string.IsNullOrEmpty(opts.IconPath)) opts.IconPath = Path.Combine(dataDir, "bin", "antigravity-studio.ico");
+      }
     }
 
     private static string FindNodeExe() {
@@ -1265,7 +1416,9 @@ namespace AntigravityEnhancedStudio {
       } catch { }
       string[] fallbacks = new string[] {
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe"),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "nodejs", "node.exe")
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "nodejs", "node.exe"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "nodejs", "node.exe"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "scoop", "shims", "node.exe")
       };
       foreach (string f in fallbacks) {
         if (!string.IsNullOrEmpty(f) && File.Exists(f)) return f;
@@ -1290,19 +1443,13 @@ namespace AntigravityEnhancedStudio {
     }
 
     private static void EnsureStudioBackendRunning(StudioOptions opts) {
+      ResolveStandaloneDefaults(opts);
       Uri baseUri;
       if (!Uri.TryCreate(opts.Url, UriKind.Absolute, out baseUri)) {
         baseUri = new Uri("http://127.0.0.1:19420/?desktop=1");
       }
-      string repoRoot = FindRepoRoot();
-      if (!string.IsNullOrEmpty(repoRoot)) {
-        string dataDir = Path.Combine(repoRoot, ".atelier-data");
-        if (string.IsNullOrEmpty(opts.UserDataDir)) opts.UserDataDir = Path.Combine(dataDir, "webview2-profile");
-        if (string.IsNullOrEmpty(opts.StatePath)) opts.StatePath = Path.Combine(dataDir, "desktop-window.json");
-        if (string.IsNullOrEmpty(opts.PidPath)) opts.PidPath = Path.Combine(dataDir, "desktop-app.pid");
-        if (string.IsNullOrEmpty(opts.IconPath)) opts.IconPath = Path.Combine(dataDir, "bin", "antigravity-studio.ico");
-      }
       if (CheckStudioHealthy(baseUri)) return;
+      string repoRoot = FindRepoRoot();
       if (string.IsNullOrEmpty(repoRoot)) return;
       string studioScript = Path.Combine(repoRoot, "cli", "studio.mjs");
       if (!File.Exists(studioScript)) return;
@@ -1318,12 +1465,23 @@ namespace AntigravityEnhancedStudio {
       } catch {
         return;
       }
-      DateTime deadline = DateTime.UtcNow.AddMilliseconds(5000);
+      DateTime deadline = DateTime.UtcNow.AddMilliseconds(8000);
+      int attempts = 0;
       while (DateTime.UtcNow < deadline) {
-        Thread.Sleep(120);
+        Thread.Sleep(attempts < 25 ? 80 : 150);
+        attempts++;
         if (CheckStudioHealthy(baseUri)) break;
       }
     }
+
+    private static bool HasArgKey(string[] args, string key) {
+      for (int i = 0; i < args.Length; i++) {
+        if (string.Equals(args[i], key, StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) return true;
+        if (args[i].StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) return true;
+      }
+      return false;
+    }
+
     private static string GetArg(string[] args, string key, string fallback) {
       for (int i = 0; i < args.Length; i++) {
         if (string.Equals(args[i], key, StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) {
@@ -1343,29 +1501,100 @@ namespace AntigravityEnhancedStudio {
       return false;
     }
 
-    private static void FocusExistingInstance(string title, uint focusMsg) {
-      int selfPid = Process.GetCurrentProcess().Id;
-      string selfProcName = Process.GetCurrentProcess().ProcessName;
-      IntPtr found = IntPtr.Zero;
-      int foundPid = 0;
+    private static bool IsKnownStudioProcessName(string procName, string selfProcName) {
+      if (string.IsNullOrEmpty(procName)) return false;
+      return string.Equals(procName, selfProcName, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(procName, "Antigravity Enhanced", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(procName, "AntigravityEnhancedStudio", StringComparison.OrdinalIgnoreCase);
+    }
 
+    private static IntPtr TryFindExistingWindowOnce(StudioOptions opts, int selfPid, string selfProcName, out int foundPid) {
+      foundPid = 0;
+
+      // 1. Direct HWND/PID lookup from desktop-app.pid
+      if (!string.IsNullOrEmpty(opts.PidPath) && File.Exists(opts.PidPath)) {
+        try {
+          string raw = File.ReadAllText(opts.PidPath, Encoding.UTF8);
+          Match pm = Regex.Match(raw, "\\"pid\\"\\\\s*:\\\\s*(\\\\d+)");
+          Match hm = Regex.Match(raw, "\\"hwnd\\"\\\\s*:\\\\s*(-?\\\\d+)");
+          int filePid;
+          long fileHwnd;
+          if (pm.Success && hm.Success &&
+              int.TryParse(pm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out filePid) &&
+              long.TryParse(hm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out fileHwnd) &&
+              filePid > 0 && filePid != selfPid && fileHwnd != 0) {
+            IntPtr h = new IntPtr(fileHwnd);
+            if (NativeWin32.IsWindow(h)) {
+              uint ownerPid;
+              NativeWin32.GetWindowThreadProcessId(h, out ownerPid);
+              if ((int)ownerPid == filePid) {
+                foundPid = filePid;
+                return h;
+              }
+            }
+          }
+        } catch {
+          // Continue to FindWindow/EnumWindows
+        }
+      }
+
+      // 2. Fast FindWindow lookup across known native window titles
+      string[] titles = new string[] {
+        opts.Title,
+        "Antigravity Enhanced",
+        "Enhanced",
+        "Antigravity Enhanced \\u2014 Config Studio"
+      };
+      foreach (string candidateTitle in titles) {
+        if (string.IsNullOrEmpty(candidateTitle)) continue;
+        IntPtr h = NativeWin32.FindWindow(null, candidateTitle);
+        if (h != IntPtr.Zero && NativeWin32.IsWindow(h)) {
+          uint pid;
+          NativeWin32.GetWindowThreadProcessId(h, out pid);
+          if (pid != 0 && (int)pid != selfPid) {
+            bool hasProp = NativeWin32.GetProp(h, NativeWin32.WINDOW_PROP_NAME) != IntPtr.Zero;
+            if (hasProp) {
+              foundPid = (int)pid;
+              return h;
+            }
+            try {
+              using (Process p = Process.GetProcessById((int)pid)) {
+                if (IsKnownStudioProcessName(p.ProcessName, selfProcName)) {
+                  foundPid = (int)pid;
+                  return h;
+                }
+              }
+            } catch { }
+          }
+        }
+      }
+
+      // 3. EnumWindows scan matching custom Win32 window property OR known studio binary names
+      IntPtr found = IntPtr.Zero;
+      int matchedPid = 0;
       NativeWin32.EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
         uint pid;
         NativeWin32.GetWindowThreadProcessId(hWnd, out pid);
         if (pid == 0 || (int)pid == selfPid) return true;
+        if (NativeWin32.GetProp(hWnd, NativeWin32.WINDOW_PROP_NAME) != IntPtr.Zero) {
+          found = hWnd;
+          matchedPid = (int)pid;
+          return false;
+        }
         int len = NativeWin32.GetWindowTextLength(hWnd);
         if (len <= 0) return true;
         StringBuilder sb = new StringBuilder(len + 2);
         NativeWin32.GetWindowText(hWnd, sb, sb.Capacity);
         string text = sb.ToString();
-        bool titleMatch = string.Equals(text, title, StringComparison.OrdinalIgnoreCase) ||
+        bool titleMatch = string.Equals(text, opts.Title, StringComparison.OrdinalIgnoreCase) ||
+                          string.Equals(text, "Enhanced", StringComparison.OrdinalIgnoreCase) ||
                           text.IndexOf("Antigravity Enhanced", StringComparison.OrdinalIgnoreCase) >= 0;
         if (!titleMatch) return true;
         try {
           using (Process p = Process.GetProcessById((int)pid)) {
-            if (string.Equals(p.ProcessName, selfProcName, StringComparison.OrdinalIgnoreCase)) {
+            if (IsKnownStudioProcessName(p.ProcessName, selfProcName)) {
               found = hWnd;
-              foundPid = (int)pid;
+              matchedPid = (int)pid;
               return false;
             }
           }
@@ -1375,6 +1604,22 @@ namespace AntigravityEnhancedStudio {
         return true;
       }, IntPtr.Zero);
 
+      foundPid = matchedPid;
+      return found;
+    }
+
+    private static void FocusExistingInstance(StudioOptions opts, uint focusMsg) {
+      int selfPid = Process.GetCurrentProcess().Id;
+      string selfProcName = Process.GetCurrentProcess().ProcessName;
+      IntPtr found = IntPtr.Zero;
+      int foundPid = 0;
+
+      for (int attempt = 0; attempt < 5; attempt++) {
+        found = TryFindExistingWindowOnce(opts, selfPid, selfProcName, out foundPid);
+        if (found != IntPtr.Zero && NativeWin32.IsWindow(found)) break;
+        Thread.Sleep(80);
+      }
+
       if (found != IntPtr.Zero && NativeWin32.IsWindow(found)) {
         if (foundPid > 0) NativeWin32.AllowSetForegroundWindow(foundPid);
         if (NativeWin32.IsIconic(found)) {
@@ -1383,7 +1628,29 @@ namespace AntigravityEnhancedStudio {
           NativeWin32.ShowWindow(found, NativeWin32.SW_SHOW);
         }
         NativeWin32.BringWindowToTop(found);
-        NativeWin32.SetForegroundWindow(found);
+        if (!NativeWin32.SetForegroundWindow(found)) {
+          IntPtr fg = NativeWin32.GetForegroundWindow();
+          uint fgPid;
+          uint fgThread = fg != IntPtr.Zero ? NativeWin32.GetWindowThreadProcessId(fg, out fgPid) : 0;
+          uint curThread = NativeWin32.GetCurrentThreadId();
+          uint targetPid;
+          uint targetThread = NativeWin32.GetWindowThreadProcessId(found, out targetPid);
+          bool attachedFg = false;
+          bool attachedTarget = false;
+          try {
+            if (fgThread != 0 && fgThread != curThread) {
+              attachedFg = NativeWin32.AttachThreadInput(curThread, fgThread, true);
+            }
+            if (targetThread != 0 && targetThread != curThread && targetThread != fgThread) {
+              attachedTarget = NativeWin32.AttachThreadInput(curThread, targetThread, true);
+            }
+            NativeWin32.BringWindowToTop(found);
+            NativeWin32.SetForegroundWindow(found);
+          } finally {
+            if (attachedTarget) NativeWin32.AttachThreadInput(curThread, targetThread, false);
+            if (attachedFg) NativeWin32.AttachThreadInput(curThread, fgThread, false);
+          }
+        }
         if (focusMsg != 0) {
           NativeWin32.PostMessage(found, focusMsg, IntPtr.Zero, IntPtr.Zero);
         }
@@ -1395,6 +1662,11 @@ namespace AntigravityEnhancedStudio {
     [STAThread]
     public static int Main(string[] args) {
       try {
+        NativeWin32.SetCurrentProcessExplicitAppUserModelID(NativeWin32.APP_USER_MODEL_ID);
+      } catch {
+        // Non-fatal
+      }
+      try {
         if (!NativeWin32.SetProcessDpiAwarenessContext(NativeWin32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
           NativeWin32.SetProcessDPIAware();
         }
@@ -1403,6 +1675,7 @@ namespace AntigravityEnhancedStudio {
       }
 
       StudioOptions opts = new StudioOptions();
+      opts.UrlExplicit = HasArgKey(args, "--url");
       opts.Url = GetArg(args, "--url", opts.Url);
       opts.UserDataDir = GetArg(args, "--user-data-dir", "");
       opts.StatePath = GetArg(args, "--state", "");
@@ -1411,6 +1684,7 @@ namespace AntigravityEnhancedStudio {
       opts.WebView2DllPath = GetArg(args, "--webview2-dll", "");
       opts.MutexName = GetArg(args, "--mutex", opts.MutexName);
       opts.Title = GetArg(args, "--title", opts.Title);
+      opts.DevTools = HasFlag(args, "--devtools");
       opts.SelfTest = HasFlag(args, "--self-test");
       opts.SelfTestOut = GetArg(args, "--self-test-out", "");
       int timeoutVal;
@@ -1421,10 +1695,11 @@ namespace AntigravityEnhancedStudio {
       uint focusMsg = NativeWin32.RegisterWindowMessage("AntigravityEnhancedStudio_FocusWindow");
 
       if (!opts.SelfTest) {
+        ResolveStandaloneDefaults(opts);
         bool createdNew;
         using (Mutex mutex = new Mutex(true, opts.MutexName, out createdNew)) {
           if (!createdNew) {
-            FocusExistingInstance(opts.Title, focusMsg);
+            FocusExistingInstance(opts, focusMsg);
             return 0;
           }
           EnsureStudioBackendRunning(opts);
@@ -1468,16 +1743,33 @@ function compareSemverStrings(a, b) {
   return 0;
 }
 
+const DEFAULT_REPO_DATA_DIR = path.resolve(REPO_ROOT, '.atelier-data');
+
+/**
+ * Returns true when the resolved dataDir is the repository's default .atelier-data directory.
+ */
+export function isDefaultRepoDataDir(dataDir) {
+  if (!dataDir) return true;
+  const resolved = path.resolve(String(dataDir));
+  if (process.platform === 'win32') {
+    return resolved.toLowerCase() === DEFAULT_REPO_DATA_DIR.toLowerCase();
+  }
+  return resolved === DEFAULT_REPO_DATA_DIR;
+}
+
 /**
  * Resolves all desktop-app artifact paths cleanly under the resolved dataDir.
  */
 export function getDesktopPaths(options = {}) {
   const dataDir = resolveDataDir(options);
   const binDir = path.join(dataDir, 'bin');
+  const defaultRepoData = isDefaultRepoDataDir(options.dataDir ?? dataDir);
   return {
     dataDir,
     binDir,
+    isDefaultDataDir: defaultRepoData,
     binaryPath: path.join(binDir, STUDIO_BINARY_NAME),
+    distBinaryPath: defaultRepoData ? path.join(REPO_ROOT, 'dist', DIST_BINARY_NAME) : null,
     sourceHashPath: path.join(binDir, 'AntigravityEnhancedStudio.sha256'),
     iconPath: path.join(binDir, 'antigravity-studio.ico'),
     statePath: path.join(dataDir, 'desktop-window.json'),
@@ -1610,11 +1902,12 @@ export function detectDesktopCapabilities(options = {}) {
   const webView2 = findWebView2Runtime(options);
   const edgePath = findEdgeExecutable(options);
   const binaryExists = fs.existsSync(paths.binaryPath);
+  const distBinaryExists = Boolean(paths.distBinaryPath && fs.existsSync(paths.distBinaryPath));
   const binaryUpToDate = isBinaryHashUpToDate(paths);
   const iconExists = fs.existsSync(paths.iconPath);
 
   const canUseNativeWebView2 =
-    platform === 'win32' && webView2.available && (Boolean(cscPath) || binaryExists);
+    platform === 'win32' && webView2.available && (Boolean(cscPath) || binaryExists || distBinaryExists);
   const canUseEdgeApp = platform === 'win32' && Boolean(edgePath);
 
   let mode = 'browser';
@@ -1634,6 +1927,8 @@ export function detectDesktopCapabilities(options = {}) {
     edgePath,
     binaryPath: paths.binaryPath,
     binaryExists,
+    distBinaryPath: paths.distBinaryPath,
+    distBinaryExists,
     binaryUpToDate,
     iconPath: paths.iconPath,
     iconExists,
@@ -1645,6 +1940,59 @@ export function detectDesktopCapabilities(options = {}) {
 }
 
 let cachedDesktopSession = null;
+
+const DESKTOP_SESSION_PROBE_PS = `
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class AgDeskProbe {
+  [DllImport("user32.dll")] public static extern IntPtr GetProcessWindowStation();
+  [DllImport("user32.dll")] public static extern IntPtr GetThreadDesktop(uint id);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  public static extern bool GetUserObjectInformation(IntPtr h, int idx, StringBuilder sb, int len, out int need);
+  public static string Name(IntPtr h) {
+    if (h == IntPtr.Zero) return "";
+    var sb = new StringBuilder(256);
+    int need;
+    return GetUserObjectInformation(h, 2, sb, sb.Capacity * 2, out need) ? sb.ToString() : "";
+  }
+}
+'@
+$ws = [AgDeskProbe]::Name([AgDeskProbe]::GetProcessWindowStation())
+$dk = [AgDeskProbe]::Name([AgDeskProbe]::GetThreadDesktop([AgDeskProbe]::GetCurrentThreadId()))
+Write-Output "$ws|$dk"
+`.trim();
+const DESKTOP_SESSION_PROBE_ENCODED = Buffer.from(DESKTOP_SESSION_PROBE_PS, 'utf16le').toString('base64');
+
+/**
+ * Parses "WindowStation|DesktopName" output from the Win32 desktop session probe.
+ */
+export function parseDesktopSessionProbeOutput(rawOutput) {
+  const lines = String(rawOutput || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const last = lines.length > 0 ? lines[lines.length - 1] : '';
+  const pipeIdx = last.indexOf('|');
+  if (pipeIdx < 0) {
+    return { parsed: false, interactiveDesktop: true, windowStation: '', desktopName: '' };
+  }
+  const windowStation = last.slice(0, pipeIdx).trim();
+  const desktopName = last.slice(pipeIdx + 1).trim();
+  if (!windowStation && !desktopName) {
+    return { parsed: false, interactiveDesktop: true, windowStation: '', desktopName: '' };
+  }
+  const interactiveDesktop = /^winsta0$/i.test(windowStation) && /^default$/i.test(desktopName);
+  return {
+    parsed: true,
+    interactiveDesktop,
+    windowStation,
+    desktopName,
+  };
+}
 
 /**
  * Checks whether the current Windows process is attached to the user's visible interactive desktop
@@ -1658,7 +2006,7 @@ export function detectVisibleDesktopSession(options = {}) {
   if (typeof options.interactiveDesktop === 'boolean') {
     return {
       interactiveDesktop: options.interactiveDesktop,
-      windowStation: options.interactiveDesktop ? 'WinSta0' : 'WinSta0',
+      windowStation: 'WinSta0',
       desktopName: options.interactiveDesktop ? 'Default' : 'hidden',
     };
   }
@@ -1666,32 +2014,39 @@ export function detectVisibleDesktopSession(options = {}) {
     return cachedDesktopSession;
   }
   try {
-    const ps = [
-      'Add-Type -TypeDefinition "using System;using System.Runtime.InteropServices;using System.Text;public class AgDeskProbe{[DllImport(\\"user32.dll\\")]public static extern IntPtr GetProcessWindowStation();[DllImport(\\"user32.dll\\")]public static extern IntPtr GetThreadDesktop(uint id);[DllImport(\\"kernel32.dll\\")]public static extern uint GetCurrentThreadId();[DllImport(\\"user32.dll\\",CharSet=CharSet.Unicode)]public static extern bool GetUserObjectInformation(IntPtr h,int idx,StringBuilder sb,int len,out int need);public static string N(IntPtr h){var s=new StringBuilder(256);int n;return GetUserObjectInformation(h,2,s,256,out n)?s.ToString():\\"\\";}}"',
-      '$ws=[AgDeskProbe]::N([AgDeskProbe]::GetProcessWindowStation())',
-      '$dk=[AgDeskProbe]::N([AgDeskProbe]::GetThreadDesktop([AgDeskProbe]::GetCurrentThreadId()))',
-      'Write-Output "$ws|$dk"',
-    ].join('; ');
+    const execRunner = options.execFileSyncImpl || execFileSync;
     const out = String(
-      execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
-        encoding: 'utf8',
-        windowsHide: true,
-        timeout: 3500,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }) || ''
-    ).trim();
-    const [windowStation = '', desktopName = ''] = out.split('|');
-    const interactiveDesktop =
-      /^winsta0$/i.test(windowStation.trim()) && /^default$/i.test(desktopName.trim());
+      execRunner(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand', DESKTOP_SESSION_PROBE_ENCODED],
+        {
+          encoding: 'utf8',
+          windowsHide: true,
+          timeout: 4500,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }
+      ) || ''
+    );
+    const result = parseDesktopSessionProbeOutput(out);
+    if (!result.parsed) {
+      return { interactiveDesktop: true, windowStation: '', desktopName: '' };
+    }
     cachedDesktopSession = {
-      interactiveDesktop,
-      windowStation: windowStation.trim(),
-      desktopName: desktopName.trim(),
+      interactiveDesktop: result.interactiveDesktop,
+      windowStation: result.windowStation,
+      desktopName: result.desktopName,
     };
     return cachedDesktopSession;
   } catch {
     return { interactiveDesktop: true, windowStation: '', desktopName: '' };
   }
+}
+
+/**
+ * Convenience predicate returning true when attached to the interactive Windows desktop (WinSta0\Default).
+ */
+export function isInteractiveWindowsDesktop(options = {}) {
+  return detectVisibleDesktopSession(options).interactiveDesktop;
 }
 
 /**
@@ -1704,15 +2059,18 @@ export function getDesktopStatus(options = {}) {
     supported: cap.supported,
     mode: cap.mode,
     binaryExists: cap.binaryExists,
+    distBinaryExists: cap.distBinaryExists,
     binaryUpToDate: cap.binaryUpToDate,
     iconExists: cap.iconExists,
     webView2Available: cap.webView2Available,
     webView2Version: cap.webView2Version,
     cscAvailable: cap.cscAvailable,
     interactiveDesktop: desk.interactiveDesktop,
+    windowStation: desk.windowStation,
     desktopName: desk.desktopName,
     edgeAvailable: cap.edgeAvailable,
     binaryPath: cap.binaryPath,
+    distBinaryPath: cap.distBinaryPath,
     iconPath: cap.iconPath,
     statePath: cap.statePath,
   };
@@ -1800,9 +2158,48 @@ export function readRunningDesktopPid(pidPath) {
   return null;
 }
 
+function filesHaveSameContent(pathA, pathB) {
+  try {
+    const statA = fs.statSync(pathA);
+    const statB = fs.statSync(pathB);
+    if (statA.size !== statB.size) return false;
+    const hashA = crypto.createHash('sha256').update(fs.readFileSync(pathA)).digest('hex');
+    const hashB = crypto.createHash('sha256').update(fs.readFileSync(pathB)).digest('hex');
+    return hashA === hashB;
+  } catch {
+    return false;
+  }
+}
+
+function syncDistBinary(sourceBinaryPath, options = {}) {
+  const shouldPublishDist =
+    options.publishDist === true || (options.publishDist !== false && isDefaultRepoDataDir(options.dataDir));
+  if (!shouldPublishDist) {
+    return { distBinaryPath: null, distLockedInUse: false };
+  }
+  const distDir = path.join(REPO_ROOT, 'dist');
+  const targetDist = path.join(distDir, DIST_BINARY_NAME);
+  try {
+    fs.mkdirSync(distDir, { recursive: true });
+    if (fs.existsSync(targetDist) && filesHaveSameContent(sourceBinaryPath, targetDist)) {
+      return { distBinaryPath: targetDist, distLockedInUse: false };
+    }
+    fs.copyFileSync(sourceBinaryPath, targetDist);
+    return { distBinaryPath: targetDist, distLockedInUse: false };
+  } catch {
+    // Non-fatal if dist/Antigravity Enhanced.exe is currently open & locked
+    const exists = fs.existsSync(targetDist);
+    return {
+      distBinaryPath: exists ? targetDist : null,
+      distLockedInUse: exists,
+    };
+  }
+}
+
 /**
  * Compiles (and caches by SHA-256 source hash) the native Windows desktop app binary
- * into .atelier-data/bin/AntigravityEnhancedStudio.exe using built-in Windows .NET csc.exe.
+ * into .atelier-data/bin/AntigravityEnhancedStudio.exe and publishes dist/Antigravity Enhanced.exe
+ * using built-in Windows .NET csc.exe.
  */
 export function buildNativeStudioBinary(options = {}) {
   const cap = detectDesktopCapabilities(options);
@@ -1829,10 +2226,13 @@ export function buildNativeStudioBinary(options = {}) {
       fs.closeSync(fd);
     }
     if (header[0] === 0x4d && header[1] === 0x5a) {
+      const distSync = syncDistBinary(paths.binaryPath, options);
       return {
         built: false,
         cached: true,
         binaryPath: paths.binaryPath,
+        distBinaryPath: distSync.distBinaryPath,
+        ...(distSync.distLockedInUse ? { distLockedInUse: true } : {}),
         iconPath: iconInfo.iconPath,
         hash: NATIVE_HOST_SOURCE_HASH,
         sizeBytes: stat.size,
@@ -1890,11 +2290,14 @@ export function buildNativeStudioBinary(options = {}) {
         if (fs.existsSync(paths.binaryPath)) {
           // Existing binary is currently running & locked — reuse it gracefully
           const existingStat = fs.statSync(paths.binaryPath);
+          const distSync = syncDistBinary(paths.binaryPath, options);
           return {
             built: false,
             cached: true,
             lockedInUse: true,
             binaryPath: paths.binaryPath,
+            distBinaryPath: distSync.distBinaryPath,
+            ...(distSync.distLockedInUse ? { distLockedInUse: true } : {}),
             iconPath: iconInfo.iconPath,
             hash: NATIVE_HOST_SOURCE_HASH,
             sizeBytes: existingStat.size,
@@ -1927,25 +2330,14 @@ export function buildNativeStudioBinary(options = {}) {
 
   fs.writeFileSync(paths.sourceHashPath, `${NATIVE_HOST_SOURCE_HASH}\n`, 'utf8');
 
-  let distBinaryPath = null;
-  const shouldPublishDist = options.publishDist === true || (options.publishDist !== false && !options.dataDir);
-  if (shouldPublishDist) {
-    try {
-      const distDir = path.join(REPO_ROOT, 'dist');
-      fs.mkdirSync(distDir, { recursive: true });
-      const targetDist = path.join(distDir, DIST_BINARY_NAME);
-      fs.copyFileSync(paths.binaryPath, targetDist);
-      distBinaryPath = targetDist;
-    } catch {
-      // Non-fatal if dist/Antigravity Enhanced.exe is currently open & locked
-    }
-  }
+  const distSync = syncDistBinary(paths.binaryPath, options);
 
   return {
     built: true,
     cached: false,
     binaryPath: paths.binaryPath,
-    distBinaryPath,
+    distBinaryPath: distSync.distBinaryPath,
+    ...(distSync.distLockedInUse ? { distLockedInUse: true } : {}),
     iconPath: iconInfo.iconPath,
     hash: NATIVE_HOST_SOURCE_HASH,
     sizeBytes: stat.size,
@@ -1967,7 +2359,8 @@ function openBrowserFallback(url, spawnImpl = spawn, platform = process.platform
 
 /**
  * Launches (or focuses the already-running single instance of) the Native Windows Desktop Studio App.
- * Gracefully falls back to Edge --app mode or default browser if WebView2/csc is unavailable.
+ * Prefers dist/Antigravity Enhanced.exe on the default workspace and falls back to Edge --app or browser
+ * only when native WebView2 host is genuinely unavailable.
  */
 export async function launchNativeDesktopStudio(options = {}) {
   const studioUrl = buildDesktopStudioUrl(options.studioUrl || 'http://127.0.0.1:19420');
@@ -1983,34 +2376,42 @@ export async function launchNativeDesktopStudio(options = {}) {
           ? { interactiveDesktop: true, windowStation: 'WinSta0', desktopName: 'Default' }
           : detectVisibleDesktopSession({ platform: 'win32' });
     if (!desk.interactiveDesktop) {
+      const sessionLabel = desk.windowStation && desk.desktopName
+        ? `${desk.windowStation}\\${desk.desktopName}`
+        : desk.desktopName || 'non-interactive';
       return {
         ok: false,
         code: 'NON_INTERACTIVE_DESKTOP',
         mode: cap.mode,
         pid: null,
         focused: false,
-        binaryPath: cap.binaryExists ? cap.binaryPath : null,
+        binaryPath: cap.distBinaryExists ? cap.distBinaryPath : cap.binaryExists ? cap.binaryPath : null,
+        distBinaryPath: cap.distBinaryExists ? cap.distBinaryPath : null,
         iconPath: cap.iconExists ? cap.iconPath : null,
         url: studioUrl,
         interactiveDesktop: false,
+        windowStation: desk.windowStation || '',
         desktopName: desk.desktopName || '',
         fallbackHint:
-          'Daemon is running in a non-interactive desktop session; launch launch-studio-app.vbs or npm run app from your Windows desktop for the native window.',
+          `Daemon is running in non-interactive desktop session "${sessionLabel}" (not WinSta0\\Default). ` +
+          'Double-click dist\\Antigravity Enhanced.exe, run start-atelier-silent.vbs, or run "npm run app" from your Windows desktop.',
       };
     }
   }
 
   if (cap.mode === 'native-webview2') {
     let binaryPath = cap.binaryPath;
+    let distBinaryPath = cap.distBinaryExists ? cap.distBinaryPath : null;
     let iconPath = cap.iconPath;
     try {
       if (cap.cscAvailable) {
         const buildInfo = buildNativeStudioBinary(options);
         binaryPath = buildInfo.binaryPath;
+        distBinaryPath = buildInfo.distBinaryPath || distBinaryPath;
         iconPath = buildInfo.iconPath;
       }
     } catch (err) {
-      if (!fs.existsSync(binaryPath)) {
+      if (!fs.existsSync(binaryPath) && !(distBinaryPath && fs.existsSync(distBinaryPath))) {
         if (cap.edgeAvailable) {
           return launchEdgeFallback(cap, studioUrl, spawnImpl, options, err.message);
         }
@@ -2028,6 +2429,8 @@ export async function launchNativeDesktopStudio(options = {}) {
       }
     }
 
+    const launchBinaryPath =
+      distBinaryPath && fs.existsSync(distBinaryPath) ? distBinaryPath : binaryPath;
     const running = readRunningDesktopPid(cap.pidPath);
     const args = buildNativeHostArgs({
       studioUrl,
@@ -2036,8 +2439,9 @@ export async function launchNativeDesktopStudio(options = {}) {
       pidPath: cap.pidPath,
       iconPath,
       webView2DllPath: cap.webView2DllPath,
+      title: options.title || STUDIO_WINDOW_TITLE,
     });
-    const child = spawnImpl(binaryPath, args, {
+    const child = spawnImpl(launchBinaryPath, args, {
       detached: true,
       stdio: 'ignore',
       windowsHide: false,
@@ -2049,7 +2453,8 @@ export async function launchNativeDesktopStudio(options = {}) {
       mode: 'native-webview2',
       pid: running ? running.pid : child?.pid ?? null,
       focused: Boolean(running),
-      binaryPath,
+      binaryPath: launchBinaryPath,
+      distBinaryPath,
       iconPath,
       url: studioUrl,
     };
@@ -2096,8 +2501,8 @@ function launchEdgeFallback(cap, studioUrl, spawnImpl, options, reason) {
 }
 
 /**
- * Creates/updates Start Menu (and optionally Desktop) shortcuts ("Antigravity Enhanced Studio.lnk")
- * using the generated multi-size .ico and zero-console-flash launch-studio-app.vbs.
+ * Creates/updates Start Menu (and optionally Desktop) shortcuts ("Antigravity Enhanced.lnk")
+ * pointing directly to dist/Antigravity Enhanced.exe (or fallback launch-studio-app.vbs).
  */
 export async function createDesktopShortcuts(options = {}) {
   const platform = options.platform ?? process.platform;
@@ -2165,7 +2570,7 @@ foreach ($lnkPath in @($inputObj.targets)) {
     arguments: directExe ? '' : `//B //NoLogo "${vbsPath}"`,
     workingDirectory: repoRoot,
     iconLocation: directExe ? `${directExe},0` : `${iconInfo.iconPath},0`,
-    description: 'Antigravity Enhanced — Config Studio',
+    description: 'Antigravity Enhanced',
   };
 
   const { stdout } = await execFileAsync(

@@ -9,6 +9,7 @@ import { AtelierInjector } from '../../src/cdp/injector.mjs';
 import {
   discoverCdpPort,
   readDevToolsActivePortFile,
+  watchCdpTargets,
   watchDevToolsActivePort,
 } from '../../src/cdp/transport.mjs';
 import { ConfigStore } from '../../src/config/store.mjs';
@@ -92,7 +93,12 @@ export async function startAtelierDaemon(options = {}) {
   let burstTriggerRef = () => {};
   let resetSteadyBackoffRef = () => {};
   let getDaemonPerfRef = () => ({ cdpPollIntervalMs: RECONCILE_CONNECTED_MS });
-  const injector = options.injector || new AtelierInjector({ wallpapersDir: vault.wallpapersDir });
+  const injector =
+    options.injector ||
+    new AtelierInjector({
+      wallpapersDir: vault.wallpapersDir,
+      persistSwarmGuards: true,
+    });
   const server = new AtelierServer({
     store,
     vault,
@@ -254,10 +260,125 @@ export async function startAtelierDaemon(options = {}) {
   let pendingImmediateTick = false;
   let cdpInitImmediate = null;
   let portWatcher = null;
+  let targetWatcher = null;
+  let targetWatcherPort = null;
+  let targetWatcherConnectingPort = null;
   let cleanSteadyStreak = 0;
   let disconnectedStreak = 0;
   let lastTargetCount = 0;
   let currentPollIntervalMs = burstIntervalMs;
+
+  const swarmEventRetryTimers = new Map();
+
+  const clearSwarmRetryTimer = (targetId) => {
+    const t = swarmEventRetryTimers.get(targetId);
+    if (t) {
+      clearTimeout(t);
+      swarmEventRetryTimers.delete(targetId);
+    }
+  };
+
+  const clearAllSwarmRetryTimers = () => {
+    for (const t of swarmEventRetryTimers.values()) {
+      clearTimeout(t);
+    }
+    swarmEventRetryTimers.clear();
+  };
+
+  const closeTargetWatcher = () => {
+    targetWatcherConnectingPort = null;
+    targetWatcherPort = null;
+    clearAllSwarmRetryTimers();
+    if (targetWatcher) {
+      try {
+        targetWatcher.close();
+      } catch {
+        // Ignore
+      }
+      targetWatcher = null;
+    }
+  };
+
+  const onCdpTargetEvent = (ev) => {
+    if (stopped || !ev) return;
+    if (ev.kind === 'swarm-destroyed') {
+      clearSwarmRetryTimer(ev.targetId);
+      injector.dropSwarmTarget?.(ev.targetId);
+      return;
+    }
+    if (ev.kind === 'swarm' && ev.target) {
+      if (ev.initial && injector.persistentSwarmSessions?.has(ev.target.id)) {
+        return;
+      }
+      if (!ev.initial) {
+        cleanSteadyStreak = 0;
+      }
+      clearSwarmRetryTimer(ev.target.id);
+      const syncOpts = {
+        persistGuard: Boolean(injector.persistSwarmGuards),
+        reconcileOnly: Boolean(ev.initial),
+        fromEvent: true,
+      };
+      injector
+        .syncSingleSwarmTarget?.(ev.target, server.buildRuntimePayload(), syncOpts)
+        .then((res) => {
+          if (stopped || ev.initial || res?.synced) return;
+          // One bounded retry in case the newly spawned OOPIF WebSocket was still initializing
+          clearSwarmRetryTimer(ev.target.id);
+          const retryTimer = setTimeout(() => {
+            swarmEventRetryTimers.delete(ev.target.id);
+            if (stopped) return;
+            injector
+              .syncSingleSwarmTarget?.(ev.target, server.buildRuntimePayload(), syncOpts)
+              .catch(() => {});
+          }, 120);
+          retryTimer.unref?.();
+          swarmEventRetryTimers.set(ev.target.id, retryTimer);
+        })
+        .catch(() => {});
+      return;
+    }
+    if (ev.kind === 'page' && !ev.initial) {
+      startFastAttachBurst({
+        durationMs: 2500,
+        preferredPort: targetWatcherPort,
+        reason: 'target-page-created',
+      });
+    }
+  };
+
+  const ensureTargetWatcher = (port) => {
+    if (stopped || options.watchCdpTargets === false || !port) return;
+    if (targetWatcher && targetWatcherPort === port) return;
+    if (targetWatcherConnectingPort === port) return;
+    closeTargetWatcher();
+    targetWatcherConnectingPort = port;
+    watchCdpTargets(port, onCdpTargetEvent, {
+      ...(options.cdpFetchImpl ? { fetchImpl: options.cdpFetchImpl } : {}),
+      onDisconnect: () => {
+        if (targetWatcherPort === port) {
+          targetWatcher = null;
+          targetWatcherPort = null;
+        }
+      },
+    })
+      .then((watcher) => {
+        if (stopped || targetWatcherConnectingPort !== port) {
+          watcher.close();
+          return;
+        }
+        targetWatcherConnectingPort = null;
+        if (watcher.connected) {
+          targetWatcher = watcher;
+          targetWatcherPort = port;
+        }
+      })
+      .catch(() => {
+        if (targetWatcherConnectingPort === port) {
+          targetWatcherConnectingPort = null;
+        }
+      });
+  };
 
   getDaemonPerfRef = () => ({
     cdpPollIntervalMs: currentPollIntervalMs,
@@ -335,7 +456,10 @@ export async function startAtelierDaemon(options = {}) {
       const inBurst = now < burstUntilMs;
       const port = resolveCandidatePort();
       if (port && !stopped) {
-        const beforeInjects = injector.stats.injectCount + injector.stats.updateCount;
+        const beforeInjects =
+          injector.stats.injectCount +
+          injector.stats.updateCount +
+          (injector.stats.swarmInjectCount || 0);
         const status = await server.syncCdpIfConfigured({
           reconcileOnly: true,
           port,
@@ -343,7 +467,10 @@ export async function startAtelierDaemon(options = {}) {
           ...(options.cdpFetchImpl ? { fetchImpl: options.cdpFetchImpl } : {}),
           ...cdpDiscoveryOpts,
         });
-        const afterInjects = injector.stats.injectCount + injector.stats.updateCount;
+        const afterInjects =
+          injector.stats.injectCount +
+          injector.stats.updateCount +
+          (injector.stats.swarmInjectCount || 0);
         if (
           status &&
           status.connected &&
@@ -351,6 +478,7 @@ export async function startAtelierDaemon(options = {}) {
           !status.lastError
         ) {
           disconnectedStreak = 0;
+          ensureTargetWatcher(status.port);
           if (afterInjects === beforeInjects && status.targetCount === lastTargetCount) {
             cleanSteadyStreak++;
           } else {
@@ -363,11 +491,15 @@ export async function startAtelierDaemon(options = {}) {
             burstExpectedPort = null;
           }
         } else {
+          closeTargetWatcher();
+          injector.closeAllPersistentSwarmSessions?.();
           cleanSteadyStreak = 0;
           lastTargetCount = 0;
           disconnectedStreak++;
         }
       } else {
+        closeTargetWatcher();
+        injector.closeAllPersistentSwarmSessions?.();
         cleanSteadyStreak = 0;
         lastTargetCount = 0;
         disconnectedStreak++;
@@ -448,6 +580,7 @@ export async function startAtelierDaemon(options = {}) {
       portWatcher.close();
       portWatcher = null;
     }
+    closeTargetWatcher();
     for (const w of fileWatchers) {
       try {
         w.close();

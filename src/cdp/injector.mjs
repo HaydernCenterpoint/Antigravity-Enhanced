@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getMimeType } from '../wallpaper/vault.mjs';
 import { isPathInside } from '../wallpaper/discovery.mjs';
-import { CdpSession, discoverCdpPort, listAllEligibleTargets } from './transport.mjs';
+import { CdpSession, discoverCdpPort, isEligibleSwarmTarget, listAllEligibleTargets } from './transport.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -68,13 +68,18 @@ export class AtelierInjector {
       this.runtimeBytes = bundle.bytes;
     }
     this.wallpapersDir = options.wallpapersDir ? path.resolve(options.wallpapersDir) : null;
+    this.persistSwarmGuards = Boolean(options.persistSwarmGuards);
     this.scriptIdsByTarget = new Map(); // targetId -> scriptIdentifier
     this.scriptDigestByTarget = new Map(); // targetId -> digest of installed addScriptToEvaluateOnNewDocument
     this.lastPushedDigestByTarget = new Map(); // targetId -> payload+runtime digest
     this.swarmDigestByTarget = new Map(); // swarm targetId -> compiledSwarmCss digest
     this.swarmScriptIds = new Map(); // swarm targetId -> scriptIdentifier
     this.swarmScriptDigestByTarget = new Map(); // swarm targetId -> digest of installed swarm addScriptToEvaluateOnNewDocument
-    this.activeSessions = new Set(); // live CdpSession handles
+    this.activeSessions = new Set(); // short-lived per-sync CdpSession handles
+    this.persistentSwarmSessions = new Map(); // swarm targetId -> { session, target, verifyTimer }
+    this._swarmSyncInFlight = new Map(); // swarm targetId -> Promise
+    this._lastSwarmCss = '';
+    this._lastSwarmDigest = 'empty';
     this._bootstrapCache = { digest: '', source: '' };
     this._swarmSnippetCache = { digest: '', source: '' };
     this.stats = {
@@ -85,6 +90,8 @@ export class AtelierInjector {
       swarmInjectCount: 0,
       swarmNoopReconcileCount: 0,
       swarmScriptAddCount: 0,
+      swarmGuardAttachCount: 0,
+      swarmEventSyncCount: 0,
     };
     this.status = {
       connected: false,
@@ -120,9 +127,19 @@ export class AtelierInjector {
     }
     const safeCss = JSON.stringify(cssText).replace(/<\//g, '<\\/');
     const safeDigest = JSON.stringify(digest);
-    const source = `(function(){try{var id='ag-atelier-swarm-css',css=${safeCss},dig=${safeDigest};var apply=function(moveToEnd){var el=document.getElementById(id);if(!css){if(el&&el.parentNode)el.parentNode.removeChild(el);window.__AG_ATELIER_SWARM_DIGEST__=dig;return true;}var host=document.head||document.documentElement;if(!host)return false;if(!el){el=document.createElement('style');el.id=id;host.appendChild(el);}else if(el.parentNode!==host||(moveToEnd&&host.lastElementChild!==el)){host.appendChild(el);}if(el.textContent!==css){el.textContent=css;}window.__AG_ATELIER_SWARM_DIGEST__=dig;return true;};var ok=apply(false);if(!ok||document.readyState==='loading'){document.addEventListener('DOMContentLoaded',function(){try{apply(true);}catch(_){}},{once:true});}}catch(_){}})();`;
+    const source = `(function(){try{var id='ag-atelier-swarm-css',css=${safeCss},dig=${safeDigest};var apply=function(moveToEnd){var el=document.getElementById(id);if(!css){if(el&&el.parentNode)el.parentNode.removeChild(el);window.__AG_ATELIER_SWARM_DIGEST__=dig;return true;}var host=document.head||document.documentElement;if(!host)return false;if(!el){el=document.createElement('style');el.id=id;host.appendChild(el);}else if(el.parentNode!==host||(moveToEnd&&host.lastElementChild!==el)){host.appendChild(el);}if(el.textContent!==css){el.textContent=css;}window.__AG_ATELIER_SWARM_DIGEST__=dig;return true;};var ok=apply(true);if(!ok||document.readyState==='loading'){if(typeof document.addEventListener==='function'){document.addEventListener('DOMContentLoaded',function(){try{apply(true);}catch(_){}},{once:true});}}if(document.readyState!=='complete'&&typeof window!=='undefined'&&typeof window.addEventListener==='function'){window.addEventListener('load',function(){try{apply(true);}catch(_){}},{once:true});}}catch(_){}})();`;
     this._swarmSnippetCache = { digest, source };
     return source;
+  }
+
+  buildSwarmHealthCheckExpression(compiledSwarmCss, swarmDigest) {
+    const cssText = typeof compiledSwarmCss === 'string' ? compiledSwarmCss : '';
+    const digest = typeof swarmDigest === 'string' && swarmDigest ? swarmDigest : this.computeSwarmDigest(cssText);
+    const safeDigest = JSON.stringify(digest);
+    if (!cssText) {
+      return `(function(){try{return window.__AG_ATELIER_SWARM_DIGEST__===${safeDigest}&&!document.getElementById('ag-atelier-swarm-css');}catch(_){return false;}})()`;
+    }
+    return `(function(){try{if(window.__AG_ATELIER_SWARM_DIGEST__!==${safeDigest})return false;var el=document.getElementById('ag-atelier-swarm-css');if(!el||!el.textContent)return false;for(var n=el.nextElementSibling;n;n=n.nextElementSibling){if(n.tagName==='STYLE'||n.tagName==='LINK')return false;}return true;}catch(_){return false;}})()`;
   }
 
   buildSwarmRemoveSnippet() {
@@ -212,6 +229,46 @@ export class AtelierInjector {
     for (const session of Array.from(this.activeSessions)) {
       this.closeSession(session);
     }
+    this.closeAllPersistentSwarmSessions();
+  }
+
+  dropSwarmTarget(targetId) {
+    if (!targetId) return;
+    const entry = this.persistentSwarmSessions.get(targetId);
+    if (entry) {
+      this.persistentSwarmSessions.delete(targetId);
+      if (entry.verifyTimer) {
+        clearTimeout(entry.verifyTimer);
+        entry.verifyTimer = null;
+      }
+      try {
+        entry.session.close();
+      } catch {
+        // Ignore close failures
+      }
+    }
+    this.swarmScriptIds.delete(targetId);
+    this.swarmScriptDigestByTarget.delete(targetId);
+    this.swarmDigestByTarget.delete(targetId);
+  }
+
+  closeAllPersistentSwarmSessions() {
+    for (const targetId of Array.from(this.persistentSwarmSessions.keys())) {
+      const entry = this.persistentSwarmSessions.get(targetId);
+      this.persistentSwarmSessions.delete(targetId);
+      if (entry?.verifyTimer) {
+        clearTimeout(entry.verifyTimer);
+        entry.verifyTimer = null;
+      }
+      try {
+        entry?.session?.close();
+      } catch {
+        // Ignore
+      }
+      // Closing a CDP session discards its Page.addScriptToEvaluateOnNewDocument registrations in Chromium
+      this.swarmScriptIds.delete(targetId);
+      this.swarmScriptDigestByTarget.delete(targetId);
+    }
   }
 
   pruneStaleTargets(targets) {
@@ -229,6 +286,9 @@ export class AtelierInjector {
 
   pruneStaleSwarmTargets(targets) {
     const liveIds = new Set(Array.isArray(targets) ? targets.map((t) => t.id) : []);
+    for (const id of Array.from(this.persistentSwarmSessions.keys())) {
+      if (!liveIds.has(id)) this.dropSwarmTarget(id);
+    }
     for (const id of Array.from(this.swarmScriptIds.keys())) {
       if (!liveIds.has(id)) this.swarmScriptIds.delete(id);
     }
@@ -238,6 +298,94 @@ export class AtelierInjector {
     for (const id of Array.from(this.swarmDigestByTarget.keys())) {
       if (!liveIds.has(id)) this.swarmDigestByTarget.delete(id);
     }
+  }
+
+  _schedulePersistentSwarmVerify(targetId, delayMs = 25) {
+    const entry = this.persistentSwarmSessions.get(targetId);
+    if (!entry || !entry.session.isOpen()) return;
+    if (entry.verifyTimer) {
+      clearTimeout(entry.verifyTimer);
+    }
+    entry.verifyTimer = setTimeout(() => {
+      entry.verifyTimer = null;
+      this._verifyPersistentSwarmTarget(targetId).catch(() => {});
+    }, delayMs);
+    entry.verifyTimer.unref?.();
+  }
+
+  async _verifyPersistentSwarmTarget(targetId) {
+    const entry = this.persistentSwarmSessions.get(targetId);
+    if (!entry || !entry.session.isOpen()) return false;
+    const swarmCss = this._lastSwarmCss;
+    const swarmDigest = this._lastSwarmDigest;
+    if (!swarmCss) return false;
+    try {
+      const liveCheck = await entry.session
+        .send('Runtime.evaluate', {
+          expression: this.buildSwarmHealthCheckExpression(swarmCss, swarmDigest),
+          returnByValue: true,
+        })
+        .catch(() => null);
+      if (liveCheck?.result?.value === true) {
+        this.swarmDigestByTarget.set(targetId, swarmDigest);
+        return false;
+      }
+      await this.ensureSwarmScriptOnNewDocument(entry.session, targetId, swarmCss, swarmDigest);
+      await entry.session.send('Runtime.evaluate', {
+        expression: this.buildSwarmStyleSnippet(swarmCss, swarmDigest),
+        awaitPromise: false,
+        returnByValue: true,
+      });
+      this.swarmDigestByTarget.set(targetId, swarmDigest);
+      this.stats.swarmInjectCount++;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async _ensurePersistentSwarmSession(target) {
+    const existing = this.persistentSwarmSessions.get(target.id);
+    if (existing) {
+      if (existing.session.isOpen()) {
+        existing.target = target;
+        return existing.session;
+      }
+      this.dropSwarmTarget(target.id);
+    }
+
+    const session = new CdpSession(target.webSocketDebuggerUrl);
+    await session.connect();
+    const entry = { session, target, verifyTimer: null };
+    this.persistentSwarmSessions.set(target.id, entry);
+    this.stats.swarmGuardAttachCount++;
+
+    session.onClose(() => {
+      const current = this.persistentSwarmSessions.get(target.id);
+      if (current && current.session === session) {
+        this.persistentSwarmSessions.delete(target.id);
+        if (current.verifyTimer) {
+          clearTimeout(current.verifyTimer);
+          current.verifyTimer = null;
+        }
+        this.swarmScriptIds.delete(target.id);
+        this.swarmScriptDigestByTarget.delete(target.id);
+      }
+    });
+
+    session.onEvent((method) => {
+      if (
+        method === 'Page.domContentEventFired' ||
+        method === 'Page.loadEventFired' ||
+        method === 'Page.frameNavigated'
+      ) {
+        this._schedulePersistentSwarmVerify(target.id, 25);
+      }
+    });
+
+    // Enable Page lifecycle events so in-place reloads & stylesheet loads self-heal immediately
+    await session.send('Page.enable').catch(() => {});
+    return session;
   }
 
   async ensureSwarmScriptOnNewDocument(session, targetId, compiledSwarmCss, swarmDigest) {
@@ -276,71 +424,141 @@ export class AtelierInjector {
     return false;
   }
 
+  async _syncSwarmTargetNow(target, swarmCss, swarmDigest, options = {}) {
+    const reconcileOnly = options.reconcileOnly === true;
+    const persistGuard = (options.persistGuard ?? this.persistSwarmGuards) && Boolean(swarmCss);
+
+    if (
+      reconcileOnly &&
+      !swarmCss &&
+      !this.swarmDigestByTarget.has(target.id) &&
+      !this.swarmScriptIds.has(target.id) &&
+      !this.persistentSwarmSessions.has(target.id)
+    ) {
+      this.stats.swarmNoopReconcileCount++;
+      return { synced: true, mutated: false };
+    }
+
+    let session = null;
+    let ownsShortLivedSession = false;
+    let shouldClosePersistent = false;
+    try {
+      if (persistGuard) {
+        session = await this._ensurePersistentSwarmSession(target);
+      } else {
+        const existingEntry = this.persistentSwarmSessions.get(target.id);
+        if (existingEntry && existingEntry.session.isOpen()) {
+          session = existingEntry.session;
+          shouldClosePersistent = !swarmCss;
+        } else {
+          if (existingEntry) this.dropSwarmTarget(target.id);
+          session = await this.openSession(target.webSocketDebuggerUrl);
+          ownsShortLivedSession = true;
+        }
+      }
+
+      if (reconcileOnly) {
+        const liveCheck = await session
+          .send('Runtime.evaluate', {
+            expression: this.buildSwarmHealthCheckExpression(swarmCss, swarmDigest),
+            returnByValue: true,
+          })
+          .catch(() => null);
+
+        if (liveCheck?.result?.value === true) {
+          const digestMatches = this.swarmDigestByTarget.get(target.id) === swarmDigest;
+          const scriptMatches =
+            !swarmCss
+              ? !this.swarmScriptIds.has(target.id)
+              : this.swarmScriptIds.has(target.id) &&
+                this.swarmScriptDigestByTarget.get(target.id) === swarmDigest;
+
+          this.swarmDigestByTarget.set(target.id, swarmDigest);
+          if (!digestMatches || !scriptMatches) {
+            await this.ensureSwarmScriptOnNewDocument(session, target.id, swarmCss, swarmDigest);
+          }
+          if (shouldClosePersistent) {
+            this.dropSwarmTarget(target.id);
+            this.swarmDigestByTarget.set(target.id, swarmDigest);
+          }
+          this.stats.swarmNoopReconcileCount++;
+          return { synced: true, mutated: false };
+        }
+      }
+
+      await this.ensureSwarmScriptOnNewDocument(session, target.id, swarmCss, swarmDigest);
+      await session.send('Runtime.evaluate', {
+        expression: this.buildSwarmStyleSnippet(swarmCss, swarmDigest),
+        awaitPromise: false,
+        returnByValue: true,
+      });
+      this.swarmDigestByTarget.set(target.id, swarmDigest);
+      if (shouldClosePersistent) {
+        this.dropSwarmTarget(target.id);
+        this.swarmDigestByTarget.set(target.id, swarmDigest);
+      }
+      this.stats.swarmInjectCount++;
+      return { synced: true, mutated: true };
+    } catch {
+      // Non-fatal per-target: a closing/reloading Swarm iframe never breaks main Antigravity sync
+      return { synced: false, mutated: false };
+    } finally {
+      if (ownsShortLivedSession) {
+        this.closeSession(session);
+      }
+    }
+  }
+
+  async syncSingleSwarmTarget(target, payload, options = {}) {
+    if (!isEligibleSwarmTarget(target)) {
+      return { synced: false, mutated: false };
+    }
+    const swarmCss = typeof payload?.compiledSwarmCss === 'string' ? payload.compiledSwarmCss : '';
+    const swarmDigest = this.computeSwarmDigest(swarmCss);
+    this._lastSwarmCss = swarmCss;
+    this._lastSwarmDigest = swarmDigest;
+
+    const existing = this._swarmSyncInFlight.get(target.id);
+    if (existing) {
+      await existing.catch(() => {});
+    }
+
+    const run = (async () => {
+      const res = await this._syncSwarmTargetNow(target, swarmCss, swarmDigest, options);
+      if (options.fromEvent === true && res.synced) {
+        this.stats.swarmEventSyncCount++;
+      }
+      return res;
+    })();
+
+    this._swarmSyncInFlight.set(target.id, run);
+    try {
+      return await run;
+    } finally {
+      if (this._swarmSyncInFlight.get(target.id) === run) {
+        this._swarmSyncInFlight.delete(target.id);
+      }
+    }
+  }
+
   async syncSwarmTargets(swarmTargets, payload, options = {}) {
     this.pruneStaleSwarmTargets(swarmTargets);
+    const swarmCss = typeof payload?.compiledSwarmCss === 'string' ? payload.compiledSwarmCss : '';
+    const swarmDigest = this.computeSwarmDigest(swarmCss);
+    this._lastSwarmCss = swarmCss;
+    this._lastSwarmDigest = swarmDigest;
+
     if (!Array.isArray(swarmTargets) || swarmTargets.length === 0) {
       return { syncedCount: 0, mutatedCount: 0 };
     }
 
-    const swarmCss = typeof payload?.compiledSwarmCss === 'string' ? payload.compiledSwarmCss : '';
-    const swarmDigest = this.computeSwarmDigest(swarmCss);
-    const reconcileOnly = options.reconcileOnly === true;
     let syncedCount = 0;
     let mutatedCount = 0;
 
     for (const target of swarmTargets) {
-      if (reconcileOnly && !swarmCss && !this.swarmDigestByTarget.has(target.id) && !this.swarmScriptIds.has(target.id)) {
-        this.stats.swarmNoopReconcileCount++;
-        syncedCount++;
-        continue;
-      }
-      let session = null;
-      try {
-        session = await this.openSession(target.webSocketDebuggerUrl);
-
-        if (reconcileOnly) {
-          const liveCheck = await session
-            .send('Runtime.evaluate', {
-              expression: `window.__AG_ATELIER_SWARM_DIGEST__ === ${JSON.stringify(swarmDigest)}`,
-              returnByValue: true,
-            })
-            .catch(() => null);
-
-          if (liveCheck?.result?.value === true) {
-            if (this.swarmDigestByTarget.get(target.id) === swarmDigest) {
-              // Strict NO-OP: both cached digest and live iframe digest match
-              this.stats.swarmNoopReconcileCount++;
-              syncedCount++;
-              continue;
-            }
-            // Live iframe already carries the exact digest (e.g., daemon restarted)
-            this.swarmDigestByTarget.set(target.id, swarmDigest);
-            if (swarmCss && !this.swarmScriptIds.has(target.id)) {
-              await this.ensureSwarmScriptOnNewDocument(session, target.id, swarmCss, swarmDigest);
-            } else if (!swarmCss && this.swarmScriptIds.has(target.id)) {
-              await this.ensureSwarmScriptOnNewDocument(session, target.id, '', swarmDigest);
-            }
-            this.stats.swarmNoopReconcileCount++;
-            syncedCount++;
-            continue;
-          }
-        }
-
-        await this.ensureSwarmScriptOnNewDocument(session, target.id, swarmCss, swarmDigest);
-        await session.send('Runtime.evaluate', {
-          expression: this.buildSwarmStyleSnippet(swarmCss, swarmDigest),
-          awaitPromise: false,
-          returnByValue: true,
-        });
-        this.swarmDigestByTarget.set(target.id, swarmDigest);
-        this.stats.swarmInjectCount++;
-        mutatedCount++;
-        syncedCount++;
-      } catch {
-        // Non-fatal per-target: a closing/reloading Swarm iframe never breaks main Antigravity sync
-      } finally {
-        this.closeSession(session);
-      }
+      const res = await this.syncSingleSwarmTarget(target, payload, options);
+      if (res.synced) syncedCount++;
+      if (res.mutated) mutatedCount++;
     }
 
     return { syncedCount, mutatedCount };
@@ -348,7 +566,10 @@ export class AtelierInjector {
 
   async removeSwarmTargets(swarmTargets) {
     this.pruneStaleSwarmTargets(swarmTargets);
+    this._lastSwarmCss = '';
+    this._lastSwarmDigest = 'empty';
     if (!Array.isArray(swarmTargets) || swarmTargets.length === 0) {
+      this.closeAllPersistentSwarmSessions();
       return 0;
     }
 
@@ -357,8 +578,15 @@ export class AtelierInjector {
 
     for (const target of swarmTargets) {
       let session = null;
+      let ownsShortLivedSession = false;
+      const persisted = this.persistentSwarmSessions.get(target.id);
       try {
-        session = await this.openSession(target.webSocketDebuggerUrl);
+        if (persisted && persisted.session.isOpen()) {
+          session = persisted.session;
+        } else {
+          session = await this.openSession(target.webSocketDebuggerUrl);
+          ownsShortLivedSession = true;
+        }
         await session
           .send('Runtime.evaluate', {
             expression: removeExpr,
@@ -371,19 +599,19 @@ export class AtelierInjector {
           await session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: oldId }).catch(() => {});
           this.swarmScriptIds.delete(target.id);
         }
-        this.swarmScriptDigestByTarget.delete(target.id);
-        this.swarmDigestByTarget.delete(target.id);
+        this.dropSwarmTarget(target.id);
         removedCount++;
       } catch {
         // Non-fatal per-target cleanup error
-        this.swarmScriptIds.delete(target.id);
-        this.swarmScriptDigestByTarget.delete(target.id);
-        this.swarmDigestByTarget.delete(target.id);
+        this.dropSwarmTarget(target.id);
       } finally {
-        this.closeSession(session);
+        if (ownsShortLivedSession) {
+          this.closeSession(session);
+        }
       }
     }
 
+    this.closeAllPersistentSwarmSessions();
     return removedCount;
   }
 

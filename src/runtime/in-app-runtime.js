@@ -697,7 +697,15 @@
   const observedHoleTargets = new Set();
   let lastHasHole = false;
   let holeTrackUntil = 0;
+  let holeStableFrames = 0;
   let lastClipPath = '';
+  let auxAnimSplit = null;
+  let auxAnimMode = '';
+  let auxAnimTimer = null;
+  let auxAnimEndTarget = null;
+  let auxAnimEndHandler = null;
+  let auxSashDragSplit = null;
+  let lastDockedState = null;
   let lastCtxMeterSig = '';
   let wpSwapSeq = 0;
   const spriteControllers = new WeakMap();
@@ -1289,7 +1297,6 @@
   }
 
   function syncBrowserHoleCutout(refreshObservations = false) {
-    syncSidePanelStates();
     const html = G.document.documentElement;
     const body = G.document.body;
     const wpRoot = G.document.getElementById(WALLPAPER_ID);
@@ -1297,14 +1304,26 @@
       body &&
       (body.getAttribute('data-has-browser-hole') === 'true' ||
         body.getAttribute('data-has-drawer-browser-hole') === 'true');
+    const holeStateChanged = Boolean(hasHole) !== lastHasHole;
 
-    if (Boolean(hasHole) !== lastHasHole) {
+    if (holeStateChanged) {
       lastHasHole = Boolean(hasHole);
-      holeTrackUntil = Date.now() + 450;
-      refreshObservations = true;
+      holeTrackUntil = auxAnimMode ? 0 : Date.now() + (hasHole ? 420 : 120);
+      holeStableFrames = 0;
+      refreshObservations = !auxAnimMode;
     }
 
-    if (refreshObservations || hasHole || observedHoleTargets.size <= 1) {
+    // While side panel is actively sliding open/closed, avoid full querySelectorAll / getBoundingClientRect layout thrash
+    if (auxAnimMode) {
+      if (!hasHole && wpRoot && lastClipPath !== '') {
+        wpRoot.style.clipPath = '';
+        lastClipPath = '';
+      }
+      return;
+    }
+
+    if (refreshObservations || observedHoleTargets.size <= 1) {
+      syncSidePanelStates();
       refreshHoleResizeObservations();
     }
 
@@ -1315,9 +1334,15 @@
       }
       if (html) {
         if (html.hasAttribute('data-ag-atelier-browser-hole')) html.removeAttribute('data-ag-atelier-browser-hole');
-        if (html.hasAttribute('data-ag-atelier-hole-clipped')) html.removeAttribute('data-ag-atelier-hole-clipped');
+        // Defer removing data-ag-atelier-hole-clipped while side panel is closing to avoid a 2nd full-document style recalc on Frame 1
+        if (auxAnimMode !== 'closing' && html.hasAttribute('data-ag-atelier-hole-clipped')) {
+          html.removeAttribute('data-ag-atelier-hole-clipped');
+        }
       }
-      if (Date.now() < holeTrackUntil) scheduleSync(DIRTY_HOLE);
+      if (Date.now() < holeTrackUntil && holeStableFrames < 2) {
+        holeStableFrames += 1;
+        scheduleSync(DIRTY_HOLE);
+      }
       return;
     }
 
@@ -1341,6 +1366,9 @@
       if (lastClipPath !== nextClip) {
         wpRoot.style.clipPath = nextClip;
         lastClipPath = nextClip;
+        holeStableFrames = 0;
+      } else {
+        holeStableFrames += 1;
       }
       if (html) {
         if (html.getAttribute('data-ag-atelier-hole-clipped') !== '1') {
@@ -1350,7 +1378,7 @@
           html.removeAttribute('data-ag-atelier-browser-hole');
         }
       }
-      if (Date.now() < holeTrackUntil) scheduleSync(DIRTY_HOLE);
+      if (Date.now() < holeTrackUntil && holeStableFrames < 2) scheduleSync(DIRTY_HOLE);
       return;
     }
 
@@ -1364,7 +1392,10 @@
         html.setAttribute('data-ag-atelier-browser-hole', '1');
       }
     }
-    if (Date.now() < holeTrackUntil) scheduleSync(DIRTY_HOLE);
+    if (Date.now() < holeTrackUntil && holeStableFrames < 2) {
+      holeStableFrames += 1;
+      scheduleSync(DIRTY_HOLE);
+    }
   }
 
   function syncWallpaperHtmlAttr() {
@@ -4673,7 +4704,8 @@
         textContent: `
           :host {
             all: initial;
-            font-family: 'Google Sans Flex', 'Google Sans Text', 'Google Sans', 'Inter', system-ui, -apple-system, sans-serif;
+            font-family: 'Google Sans', 'Google Sans Text', 'Google Sans Flex', system-ui, sans-serif;
+            --m3-font-mono: 'Google Sans Code', ui-monospace, monospace;
             --m3-surface: rgba(20, 23, 31, 0.84);
             --m3-surface-2: rgba(255, 255, 255, 0.068);
             --m3-surface-hover: rgba(255, 255, 255, 0.12);
@@ -5752,6 +5784,143 @@
     closeContextPopover();
   }
 
+  function prefersReducedMotion() {
+    try {
+      return Boolean(G.matchMedia && G.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch {
+      return false;
+    }
+  }
+
+  function clearAuxPanelAnim(notifyBrowser = true) {
+    const prevMode = auxAnimMode;
+    const prevSplit = auxAnimSplit;
+    auxAnimMode = '';
+    auxAnimSplit = null;
+    if (auxAnimTimer) {
+      clearManagedTimer(auxAnimTimer);
+      auxAnimTimer = null;
+    }
+    if (auxAnimEndTarget && auxAnimEndHandler) {
+      try {
+        auxAnimEndTarget.removeEventListener('transitionend', auxAnimEndHandler);
+      } catch {
+        // Ignore
+      }
+    }
+    auxAnimEndTarget = null;
+    auxAnimEndHandler = null;
+    if (prevSplit && prevSplit.hasAttribute('data-ag-atelier-aux-anim')) {
+      prevSplit.removeAttribute('data-ag-atelier-aux-anim');
+    }
+    if (notifyBrowser && !isDestroyed) {
+      if (prevMode === 'opening') {
+        // Nudge Electron's WCV proxy MutationObserver (watches class/style) so WebContentsView mounts cleanly at final settled bounds
+        const ph = G.document.querySelector('[data-testid="builtin-browser-placeholder"]');
+        if (ph && ph.classList) {
+          ph.classList.add('ag-atelier-wcv-ready');
+          rafSchedule(() => {
+            if (!isDestroyed && ph.isConnected) ph.classList.remove('ag-atelier-wcv-ready');
+          });
+        }
+        holeTrackUntil = Date.now() + 260;
+        holeStableFrames = 0;
+        scheduleSync(DIRTY_HOLE);
+      } else if (prevMode === 'closing') {
+        syncBrowserHoleCutout(true);
+      }
+    }
+  }
+
+  function startAuxPanelAnim(split, mode) {
+    if (isDestroyed || !split || prefersReducedMotion() || auxSashDragSplit === split) return;
+    if (mode !== 'opening' && mode !== 'closing') return;
+    if (auxAnimSplit === split && auxAnimMode === mode) return;
+    clearAuxPanelAnim(false);
+    auxAnimSplit = split;
+    auxAnimMode = mode;
+    split.setAttribute('data-ag-atelier-aux-anim', mode);
+
+    const pane = split.children && split.children.length > 0 ? split.children[split.children.length - 1] : null;
+    if (pane && typeof pane.addEventListener === 'function') {
+      const onEnd = (ev) => {
+        if (ev && ev.target !== pane) return;
+        if (ev && ev.propertyName && ev.propertyName !== 'width') return;
+        clearAuxPanelAnim(true);
+      };
+      auxAnimEndTarget = pane;
+      auxAnimEndHandler = onEnd;
+      pane.addEventListener('transitionend', onEnd);
+    }
+    auxAnimTimer = setManagedTimeout(() => {
+      auxAnimTimer = null;
+      clearAuxPanelAnim(true);
+    }, mode === 'opening' ? 420 : 400);
+  }
+
+  function isAuxPaneCurrentlyOpen(split) {
+    if (!split) return false;
+    const sheet = split.closest ? split.closest('.agy-sheet') : null;
+    if (sheet && sheet.hasAttribute('data-side-panel-docked')) return true;
+    const pane = split.children && split.children.length > 0 ? split.children[split.children.length - 1] : null;
+    if (pane && pane.style) {
+      const w = pane.style.width;
+      const v = pane.style.visibility;
+      if (w === '0px' || w === '0' || v === 'hidden') return false;
+      if (w) return true;
+    }
+    if (pane && typeof pane.getBoundingClientRect === 'function') {
+      const r = pane.getBoundingClientRect();
+      return Boolean(r && r.width > 4);
+    }
+    return false;
+  }
+
+  function onAuxCapturePointerDown(ev) {
+    const t = ev?.target;
+    if (!t || !t.closest) return;
+    const sash = t.closest('[data-sash-handle], [data-split-sash="true"]');
+    if (sash) {
+      const split = sash.closest('[data-testid="aux-pane-split"]');
+      if (split) {
+        clearAuxPanelAnim(false);
+        auxSashDragSplit = split;
+        split.setAttribute('data-ag-atelier-sash-drag', '1');
+      }
+      return;
+    }
+  }
+
+  function onAuxSashPointerUp() {
+    if (!auxSashDragSplit) return;
+    const split = auxSashDragSplit;
+    auxSashDragSplit = null;
+    if (split && split.hasAttribute('data-ag-atelier-sash-drag')) {
+      split.removeAttribute('data-ag-atelier-sash-drag');
+    }
+  }
+
+  function onAuxCaptureClick(ev) {
+    const t = ev?.target;
+    if (!t || !t.closest) return;
+    if (!t.closest('[data-testid="toggle-aux-sidebar"]')) return;
+    const split = G.document.querySelector('[data-testid="aux-pane-split"]');
+    if (!split) return;
+    const wasOpen = isAuxPaneCurrentlyOpen(split);
+    startAuxPanelAnim(split, wasOpen ? 'closing' : 'opening');
+  }
+
+  function onHoleResize() {
+    if (auxAnimMode) return;
+    const body = G.document.body;
+    const hasHole =
+      body &&
+      (body.getAttribute('data-has-browser-hole') === 'true' ||
+        body.getAttribute('data-has-drawer-browser-hole') === 'true');
+    if (!hasHole) return;
+    scheduleSync(DIRTY_HOLE);
+  }
+
   function onWindowResize() {
     const flags = G.document.querySelector('[data-ag-atelier-env-bar="1"]')
       ? DIRTY_HOLE | DIRTY_FRAMING | DIRTY_COMPOSER
@@ -5951,6 +6120,22 @@
         const m = mutations[i];
         if (m.type === 'characterData') continue;
         if (m.type === 'attributes') {
+          if (m.attributeName === 'data-side-panel-docked') {
+            const docked = m.target?.hasAttribute?.('data-side-panel-docked');
+            if (lastDockedState !== null && docked !== lastDockedState && !auxAnimMode) {
+              const split = G.document.querySelector('[data-testid="aux-pane-split"]');
+              if (split) startAuxPanelAnim(split, docked ? 'opening' : 'closing');
+            }
+            lastDockedState = Boolean(docked);
+            continue;
+          }
+          if (m.attributeName === 'data-split-transition' && m.target?.getAttribute?.('data-testid') === 'aux-pane-split') {
+            const trVal = m.target.getAttribute('data-split-transition');
+            if ((trVal === 'opening' || trVal === 'closing') && !auxAnimMode) {
+              startAuxPanelAnim(m.target, trVal);
+            }
+            continue;
+          }
           dirty |= DIRTY_HOLE;
           continue;
         }
@@ -6064,11 +6249,20 @@
 
       if (dirty) scheduleSync(dirty);
     });
+    const initSheet = G.document.querySelector('.agy-sheet');
+    if (initSheet) lastDockedState = initSheet.hasAttribute('data-side-panel-docked');
+
     domObserver.observe(body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-has-browser-hole', 'data-has-drawer-browser-hole', 'data-browser-hole'],
+      attributeFilter: [
+        'data-has-browser-hole',
+        'data-has-drawer-browser-hole',
+        'data-browser-hole',
+        'data-side-panel-docked',
+        'data-split-transition',
+      ],
     });
     refreshHoleResizeObservations();
   }
@@ -6082,14 +6276,24 @@
     const html = G.document.documentElement;
 
     if (typeof G.MutationObserver === 'function') {
-      styleObserver = new G.MutationObserver(() => scheduleSync(DIRTY_HOST | DIRTY_HOLE));
+      styleObserver = new G.MutationObserver((muts) => {
+        let needsHost = false;
+        let needsHole = false;
+        for (let i = 0; i < muts.length; i++) {
+          const attr = muts[i].attributeName;
+          if (attr === 'data-has-browser-hole' || attr === 'data-has-drawer-browser-hole') needsHole = true;
+          else needsHost = true;
+        }
+        const flags = (needsHost ? DIRTY_HOST | DIRTY_HOLE : 0) | (needsHole ? DIRTY_HOLE : 0);
+        if (flags) scheduleSync(flags);
+      });
       if (html) {
         styleObserver.observe(html, { attributes: true, attributeFilter: ['class', 'data-theme'] });
       }
     }
 
     if (typeof G.ResizeObserver === 'function') {
-      holeResizeObserver = new G.ResizeObserver(onWindowResize);
+      holeResizeObserver = new G.ResizeObserver(onHoleResize);
       if (html) {
         observedHoleTargets.add(html);
         holeResizeObserver.observe(html);
@@ -6106,6 +6310,10 @@
     G.addEventListener('resize', onWindowResize);
     G.addEventListener('keydown', onKeyDown);
     G.addEventListener('pointerdown', onGlobalPointerDown);
+    G.addEventListener('pointerdown', onAuxCapturePointerDown, true);
+    G.addEventListener('pointerup', onAuxSashPointerUp, true);
+    G.addEventListener('pointercancel', onAuxSashPointerUp, true);
+    G.addEventListener('click', onAuxCaptureClick, true);
     G.addEventListener('focus', syncVideoPlayback);
     G.addEventListener('blur', syncVideoPlayback);
     G.document.addEventListener('visibilitychange', onVisibilityChange);
@@ -6224,7 +6432,11 @@
     observedHoleTargets.clear();
     lastHasHole = false;
     holeTrackUntil = 0;
+    holeStableFrames = 0;
     lastClipPath = '';
+    clearAuxPanelAnim(false);
+    onAuxSashPointerUp();
+    lastDockedState = null;
     lastCtxMeterSig = '';
     pendingDirtyFlags = 0;
     deferredWhileHidden = 0;
@@ -6268,6 +6480,10 @@
     G.removeEventListener('resize', onWindowResize);
     G.removeEventListener('keydown', onKeyDown);
     G.removeEventListener('pointerdown', onGlobalPointerDown);
+    G.removeEventListener('pointerdown', onAuxCapturePointerDown, true);
+    G.removeEventListener('pointerup', onAuxSashPointerUp, true);
+    G.removeEventListener('pointercancel', onAuxSashPointerUp, true);
+    G.removeEventListener('click', onAuxCaptureClick, true);
     if (pointerMoveAttached) {
       G.removeEventListener('pointermove', onGlobalPointerMove);
       pointerMoveAttached = false;
@@ -6304,7 +6520,7 @@
       node.remove();
     }
     for (const node of G.document.querySelectorAll(
-      '[data-ag-atelier-effort-row], [data-ag-atelier-model-base], [data-ag-atelier-drawer-open], [data-ag-atelier-stealth-submenu], [data-ag-atelier-stealth-usage], [data-ag-atelier-model-menu], [data-ag-atelier-hidden-usage-row], [data-ag-atelier-usage-footer]'
+      '[data-ag-atelier-effort-row], [data-ag-atelier-model-base], [data-ag-atelier-drawer-open], [data-ag-atelier-stealth-submenu], [data-ag-atelier-stealth-usage], [data-ag-atelier-model-menu], [data-ag-atelier-hidden-usage-row], [data-ag-atelier-usage-footer], [data-ag-atelier-aux-anim], [data-ag-atelier-sash-drag]'
     )) {
       node.removeAttribute('data-ag-atelier-effort-row');
       node.removeAttribute('data-ag-atelier-model-base');
@@ -6314,6 +6530,8 @@
       node.removeAttribute('data-ag-atelier-model-menu');
       node.removeAttribute('data-ag-atelier-hidden-usage-row');
       node.removeAttribute('data-ag-atelier-usage-footer');
+      node.removeAttribute('data-ag-atelier-aux-anim');
+      node.removeAttribute('data-ag-atelier-sash-drag');
     }
     const wpNode = G.document.getElementById(WALLPAPER_ID);
     if (wpNode) disposeWallpaperNodes(Array.from(wpNode.children));

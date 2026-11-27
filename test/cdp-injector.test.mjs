@@ -7,7 +7,16 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { AtelierInjector, getRuntimeBundle } from '../src/cdp/injector.mjs';
-import { CdpSession, isEligibleSwarmTarget, isEligibleTarget, listAllEligibleTargets, listSwarmTargets } from '../src/cdp/transport.mjs';
+import {
+  ALLOWED_CDP_METHODS,
+  CdpSession,
+  isEligibleSwarmTarget,
+  isEligibleTarget,
+  isSwarmTargetInfo,
+  listAllEligibleTargets,
+  listSwarmTargets,
+  watchCdpTargets,
+} from '../src/cdp/transport.mjs';
 import { startAtelierDaemon } from '../sidecars/daemon/main.mjs';
 
 function encodeWsTextFrame(text) {
@@ -1070,5 +1079,804 @@ test('AtelierInjector injects Swarm iframe style, no-ops on reconcileOnly, updat
     }
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('AtelierInjector reconcileOnly detects missing or out-of-order Swarm <style> even with cached target ID and digest', async () => {
+  let scriptSeq = 0;
+
+  function createOrderedFakeDom() {
+    const children = [];
+    const byId = new Map();
+    const head = {
+      children,
+      get lastElementChild() {
+        return children.length ? children[children.length - 1] : null;
+      },
+      appendChild(node) {
+        const prevIdx = children.indexOf(node);
+        if (prevIdx >= 0) children.splice(prevIdx, 1);
+        node.parentNode = head;
+        children.push(node);
+        if (node.id) byId.set(node.id, node);
+        return node;
+      },
+      removeChild(node) {
+        const idx = children.indexOf(node);
+        if (idx >= 0) children.splice(idx, 1);
+        node.parentNode = null;
+        if (node.id && byId.get(node.id) === node) byId.delete(node.id);
+        return node;
+      },
+    };
+    const doc = {
+      readyState: 'complete',
+      head,
+      documentElement: head,
+      getElementById(id) {
+        return byId.get(id) || null;
+      },
+      createElement(tag) {
+        let _id = '';
+        let _text = '';
+        const el = {
+          tagName: String(tag).toUpperCase(),
+          parentNode: null,
+          get nextElementSibling() {
+            const idx = children.indexOf(el);
+            return idx >= 0 && idx + 1 < children.length ? children[idx + 1] : null;
+          },
+          get id() {
+            return _id;
+          },
+          set id(v) {
+            if (_id && byId.get(_id) === el) byId.delete(_id);
+            _id = String(v);
+            if (el.parentNode) byId.set(_id, el);
+          },
+          get textContent() {
+            return _text;
+          },
+          set textContent(v) {
+            _text = String(v);
+          },
+        };
+        return el;
+      },
+      addEventListener() {},
+    };
+    return { win: {}, doc };
+  }
+
+  let swarmEnv = createOrderedFakeDom();
+  let mainVersion = null;
+  let mainDigest = null;
+
+  const server = http.createServer((req, res) => {
+    const addr = server.address();
+    if (req.url === '/json/list') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify([
+          {
+            id: 'win-1',
+            type: 'page',
+            title: 'Antigravity',
+            url: 'app://antigravity/index.html',
+            webSocketDebuggerUrl: `ws://127.0.0.1:${addr.port}/devtools/page/win-1`,
+          },
+          {
+            id: 'swarm-same',
+            type: 'iframe',
+            title: 'Swarm Board',
+            url: 'plugin://swarm--swarm_board-58001/?token=tok&conversationId=conv-1',
+            webSocketDebuggerUrl: `ws://127.0.0.1:${addr.port}/devtools/page/swarm-same`,
+          },
+        ])
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  const wsSockets = new Set();
+  server.on('upgrade', (req, socket) => {
+    const targetId = String(req.url || '').split('/').pop();
+    wsSockets.add(socket);
+    socket.on('close', () => wsSockets.delete(socket));
+    const key = req.headers['sec-websocket-key'];
+    const accept = crypto
+      .createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+      'Upgrade: websocket\r\n' +
+      'Connection: Upgrade\r\n' +
+      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+    );
+    const decode = createWsFrameDecoder(
+      (text) => {
+        const msg = JSON.parse(text);
+        let result = {};
+        if (msg.method === 'Page.addScriptToEvaluateOnNewDocument') {
+          result = { identifier: `${targetId}-s-${++scriptSeq}` };
+        } else if (msg.method === 'Runtime.evaluate') {
+          const expr = String(msg.params?.expression || '');
+          if (targetId === 'win-1') {
+            if (expr.includes('Boolean(window.__AG_ATELIER__ && typeof')) {
+              const verMatch = /window\.__AG_ATELIER_VERSION__ === "([^"]+)"/.exec(expr);
+              result = { result: { value: Boolean(mainVersion && verMatch && mainVersion === verMatch[1]) } };
+            } else if (expr.startsWith('window.__AG_ATELIER_DIGEST__ ===')) {
+              const digMatch = /=== "([^"]+)"/.exec(expr);
+              result = { result: { value: Boolean(mainDigest && digMatch && mainDigest === digMatch[1]) } };
+            } else {
+              const setVer = /window\.__AG_ATELIER_VERSION__ = "([^"]+)"/.exec(expr);
+              if (setVer) mainVersion = setVer[1];
+              const setDig = /window\.__AG_ATELIER_DIGEST__ = "([^"]+)"/.exec(expr);
+              if (setDig) mainDigest = setDig[1];
+              result = { result: { value: true } };
+            }
+          } else if (targetId === 'swarm-same') {
+            const evalVal = vm.runInNewContext(expr, { window: swarmEnv.win, document: swarmEnv.doc });
+            result = { result: { value: evalVal } };
+          }
+        }
+        socket.write(encodeWsTextFrame(JSON.stringify({ id: msg.id, result })));
+      },
+      () => {
+        try {
+          socket.write(Buffer.from([0x88, 0x00]));
+          socket.end();
+        } catch {
+          // Ignore
+        }
+      }
+    );
+    socket.on('data', decode);
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  try {
+    const injector = new AtelierInjector({
+      runtimeSource: 'window.__AG_ATELIER__={applyUpdate:()=>{},destroy:()=>{}};',
+    });
+    const css = 'html,body{background:transparent!important;}';
+    const payload = {
+      config: { theme: { enabled: true }, wallpaper: { enabled: false, activeId: '' } },
+      compiledCss: 'html{}',
+      compiledSwarmCss: css,
+      vault: [],
+      studioUrl: 'http://127.0.0.1:19420',
+    };
+
+    // 1. Initial inject
+    await injector.pushUpdate(port, payload, { reconcileOnly: true });
+    assert.equal(swarmEnv.doc.getElementById('ag-atelier-swarm-css')?.textContent, css);
+    assert.equal(injector.stats.swarmInjectCount, 1);
+
+    // 2. Style element removed from DOM while window digest STILL matches -> reconcileOnly MUST re-inject!
+    const styleEl = swarmEnv.doc.getElementById('ag-atelier-swarm-css');
+    swarmEnv.doc.head.removeChild(styleEl);
+    assert.equal(swarmEnv.doc.getElementById('ag-atelier-swarm-css'), null);
+    assert.equal(typeof swarmEnv.win.__AG_ATELIER_SWARM_DIGEST__, 'string');
+
+    await injector.pushUpdate(port, payload, { reconcileOnly: true });
+    assert.equal(swarmEnv.doc.getElementById('ag-atelier-swarm-css')?.textContent, css);
+    assert.equal(injector.stats.swarmInjectCount, 2);
+
+    // 3. A host stylesheet (<LINK>) is appended AFTER #ag-atelier-swarm-css -> reconcileOnly moves our <style> to the end!
+    const lateLink = swarmEnv.doc.createElement('link');
+    swarmEnv.doc.head.appendChild(lateLink);
+    assert.equal(swarmEnv.doc.head.lastElementChild, lateLink);
+
+    await injector.pushUpdate(port, payload, { reconcileOnly: true });
+    assert.equal(swarmEnv.doc.head.lastElementChild, swarmEnv.doc.getElementById('ag-atelier-swarm-css'));
+    assert.equal(injector.stats.swarmInjectCount, 3);
+
+    // 4. Full in-place reload with SAME target.id (DOM + window globals wiped) -> reconcileOnly immediately re-injects!
+    swarmEnv = createOrderedFakeDom();
+    await injector.pushUpdate(port, payload, { reconcileOnly: true });
+    assert.equal(swarmEnv.doc.getElementById('ag-atelier-swarm-css')?.textContent, css);
+    assert.equal(injector.stats.swarmInjectCount, 4);
+
+    // 5. Healthy steady state stays strict 0-churn no-op
+    const noopsBefore = injector.stats.swarmNoopReconcileCount;
+    await injector.pushUpdate(port, payload, { reconcileOnly: true });
+    assert.equal(injector.stats.swarmInjectCount, 4);
+    assert.equal(injector.stats.swarmNoopReconcileCount, noopsBefore + 1);
+  } finally {
+    for (const sock of wsSockets) {
+      try {
+        sock.destroy();
+      } catch {
+        // Ignore
+      }
+    }
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('AtelierInjector persistSwarmGuards keeps Page.addScriptToEvaluateOnNewDocument alive across in-place reloads and heals on Page events', async () => {
+  // Simulate Chromium real session semantics: addScriptToEvaluateOnNewDocument scripts exist ONLY while that WS stays open!
+  const sessionScripts = new Map(); // socket -> Map<id, source>
+  const activeSwarmSockets = new Set();
+  const removeErrors = [];
+  let scriptSeq = 0;
+
+  function createFakeDom() {
+    const children = [];
+    const byId = new Map();
+    const head = {
+      children,
+      get lastElementChild() {
+        return children.length ? children[children.length - 1] : null;
+      },
+      appendChild(node) {
+        const prevIdx = children.indexOf(node);
+        if (prevIdx >= 0) children.splice(prevIdx, 1);
+        node.parentNode = head;
+        children.push(node);
+        if (node.id) byId.set(node.id, node);
+        return node;
+      },
+      removeChild(node) {
+        const idx = children.indexOf(node);
+        if (idx >= 0) children.splice(idx, 1);
+        node.parentNode = null;
+        if (node.id && byId.get(node.id) === node) byId.delete(node.id);
+        return node;
+      },
+    };
+    const doc = {
+      readyState: 'complete',
+      head,
+      documentElement: head,
+      getElementById(id) {
+        return byId.get(id) || null;
+      },
+      createElement(tag) {
+        let _id = '';
+        let _text = '';
+        const el = {
+          tagName: String(tag).toUpperCase(),
+          parentNode: null,
+          get nextElementSibling() {
+            const idx = children.indexOf(el);
+            return idx >= 0 && idx + 1 < children.length ? children[idx + 1] : null;
+          },
+          get id() {
+            return _id;
+          },
+          set id(v) {
+            if (_id && byId.get(_id) === el) byId.delete(_id);
+            _id = String(v);
+            if (el.parentNode) byId.set(_id, el);
+          },
+          get textContent() {
+            return _text;
+          },
+          set textContent(v) {
+            _text = String(v);
+          },
+        };
+        return el;
+      },
+      addEventListener() {},
+    };
+    return { win: {}, doc };
+  }
+
+  let swarmEnv = createFakeDom();
+  let pageEnableCount = 0;
+
+  const server = http.createServer((req, res) => {
+    const addr = server.address();
+    if (req.url === '/json/list') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify([
+          {
+            id: 'win-1',
+            type: 'page',
+            title: 'Antigravity',
+            url: 'app://antigravity/index.html',
+            webSocketDebuggerUrl: `ws://127.0.0.1:${addr.port}/devtools/page/win-1`,
+          },
+          {
+            id: 'swarm-guard-1',
+            type: 'iframe',
+            title: 'Swarm Board',
+            url: 'plugin://swarm--swarm_board-58001/?token=tok&conversationId=conv-1',
+            webSocketDebuggerUrl: `ws://127.0.0.1:${addr.port}/devtools/page/swarm-guard-1`,
+          },
+        ])
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  const wsSockets = new Set();
+  server.on('upgrade', (req, socket) => {
+    const targetId = String(req.url || '').split('/').pop();
+    wsSockets.add(socket);
+    const ownedScripts = new Map();
+    sessionScripts.set(socket, ownedScripts);
+    if (targetId === 'swarm-guard-1') activeSwarmSockets.add(socket);
+
+    socket.on('close', () => {
+      wsSockets.delete(socket);
+      activeSwarmSockets.delete(socket);
+      // Real Chromium behavior: closing WS immediately discards all session scripts
+      sessionScripts.delete(socket);
+    });
+
+    const key = req.headers['sec-websocket-key'];
+    const accept = crypto
+      .createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+      'Upgrade: websocket\r\n' +
+      'Connection: Upgrade\r\n' +
+      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+    );
+
+    const decode = createWsFrameDecoder(
+      (text) => {
+        const msg = JSON.parse(text);
+        if (msg.method === 'Page.enable') {
+          if (targetId === 'swarm-guard-1') pageEnableCount++;
+          socket.write(encodeWsTextFrame(JSON.stringify({ id: msg.id, result: {} })));
+          return;
+        }
+        if (msg.method === 'Page.addScriptToEvaluateOnNewDocument') {
+          const id = `${targetId}-live-${++scriptSeq}`;
+          ownedScripts.set(id, String(msg.params?.source || ''));
+          socket.write(encodeWsTextFrame(JSON.stringify({ id: msg.id, result: { identifier: id } })));
+          return;
+        }
+        if (msg.method === 'Page.removeScriptToEvaluateOnNewDocument') {
+          const id = msg.params?.identifier;
+          if (!ownedScripts.has(id)) {
+            if (targetId === 'swarm-guard-1') removeErrors.push(id);
+            socket.write(
+              encodeWsTextFrame(
+                JSON.stringify({ id: msg.id, error: { code: -32000, message: 'Script not found' } })
+              )
+            );
+          } else {
+            ownedScripts.delete(id);
+            socket.write(encodeWsTextFrame(JSON.stringify({ id: msg.id, result: {} })));
+          }
+          return;
+        }
+        let result = {};
+        if (msg.method === 'Runtime.evaluate') {
+          if (targetId === 'swarm-guard-1') {
+            const evalVal = vm.runInNewContext(String(msg.params?.expression || ''), {
+              window: swarmEnv.win,
+              document: swarmEnv.doc,
+            });
+            result = { result: { value: evalVal } };
+          } else {
+            result = { result: { value: true } };
+          }
+        }
+        socket.write(encodeWsTextFrame(JSON.stringify({ id: msg.id, result })));
+      },
+      () => {
+        try {
+          socket.write(Buffer.from([0x88, 0x00]));
+          socket.end();
+        } catch {
+          // Ignore
+        }
+      }
+    );
+    socket.on('data', decode);
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  const injector = new AtelierInjector({
+    runtimeSource: 'window.__AG_ATELIER__={applyUpdate:()=>{},destroy:()=>{}};',
+    persistSwarmGuards: true,
+  });
+
+  try {
+    const cssV1 = 'html,body{background:transparent!important;}.v1{}';
+    const cssV2 = 'html,body{background:transparent!important;}.v2{}';
+    const payloadV1 = {
+      config: { theme: { enabled: true }, wallpaper: { enabled: false, activeId: '' } },
+      compiledCss: 'html{}',
+      compiledSwarmCss: cssV1,
+      vault: [],
+      studioUrl: 'http://127.0.0.1:19420',
+    };
+
+    // 1. Initial sync attaches a persistent Swarm guard session with Page.enable + addScriptToEvaluateOnNewDocument
+    await injector.pushUpdate(port, payloadV1, { reconcileOnly: true });
+    assert.equal(injector.activeSessions.size, 0);
+    assert.equal(injector.persistentSwarmSessions.size, 1);
+    assert.equal(activeSwarmSockets.size, 1);
+    assert.equal(pageEnableCount, 1);
+    const guardSock = Array.from(activeSwarmSockets)[0];
+    assert.equal(sessionScripts.get(guardSock).size, 1);
+    assert.equal(swarmEnv.doc.getElementById('ag-atelier-swarm-css')?.textContent, cssV1);
+
+    // 2. Simulate real Chromium in-place reload: wipe DOM, execute the LIVE open session's addScriptToEvaluateOnNewDocument!
+    swarmEnv = createFakeDom();
+    for (const src of sessionScripts.get(guardSock).values()) {
+      vm.runInNewContext(src, { window: swarmEnv.win, document: swarmEnv.doc });
+    }
+    assert.equal(swarmEnv.doc.getElementById('ag-atelier-swarm-css')?.textContent, cssV1);
+
+    // 3. Simulate Page.domContentEventFired after an unstyled navigation (no addScript ran): guard self-heals immediately!
+    swarmEnv = createFakeDom();
+    guardSock.write(encodeWsTextFrame(JSON.stringify({ method: 'Page.domContentEventFired', params: { timestamp: 1 } })));
+    const healDeadline = Date.now() + 800;
+    while (!swarmEnv.doc.getElementById('ag-atelier-swarm-css') && Date.now() < healDeadline) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    assert.equal(swarmEnv.doc.getElementById('ag-atelier-swarm-css')?.textContent, cssV1);
+
+    // 4. Updating CSS replaces the live script on the SAME open session with zero -32000 Script not found errors!
+    await injector.pushUpdate(port, { ...payloadV1, compiledSwarmCss: cssV2 }, { reconcileOnly: true });
+    assert.equal(removeErrors.length, 0);
+    assert.equal(sessionScripts.get(guardSock).size, 1);
+    assert.equal(swarmEnv.doc.getElementById('ag-atelier-swarm-css')?.textContent, cssV2);
+
+    // 5. removeFromPort cleanly removes DOM style, removes live script, and closes persistent guard session
+    await injector.removeFromPort(port);
+    assert.equal(removeErrors.length, 0);
+    assert.equal(injector.persistentSwarmSessions.size, 0);
+    assert.equal(swarmEnv.doc.getElementById('ag-atelier-swarm-css'), null);
+  } finally {
+    injector.closeAllSessions();
+    for (const sock of wsSockets) {
+      try {
+        sock.destroy();
+      } catch {
+        // Ignore
+      }
+    }
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Daemon Target.setDiscoverTargets immediately re-styles recreated Swarm iframe ("Open the Swarm UI") despite 15s steady backoff', async () => {
+  assert.equal(ALLOWED_CDP_METHODS.has('Target.setDiscoverTargets'), true);
+  assert.equal(ALLOWED_CDP_METHODS.has('Page.enable'), true);
+  assert.equal(isSwarmTargetInfo({ type: 'iframe', url: 'plugin://swarm--swarm_board-58001/?auto_open=false' }), true);
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-swarm-event-'));
+  const dataDir = path.join(tempDir, 'data');
+  const agDir = path.join(tempDir, 'AppData', 'Antigravity');
+  fs.mkdirSync(agDir, { recursive: true });
+  const portFile = path.join(agDir, 'DevToolsActivePort');
+
+  function createFakeSwarmDom() {
+    const children = [];
+    const byId = new Map();
+    const head = {
+      children,
+      get lastElementChild() {
+        return children.length ? children[children.length - 1] : null;
+      },
+      appendChild(node) {
+        const prevIdx = children.indexOf(node);
+        if (prevIdx >= 0) children.splice(prevIdx, 1);
+        node.parentNode = head;
+        children.push(node);
+        if (node.id) byId.set(node.id, node);
+        return node;
+      },
+      removeChild(node) {
+        const idx = children.indexOf(node);
+        if (idx >= 0) children.splice(idx, 1);
+        node.parentNode = null;
+        if (node.id && byId.get(node.id) === node) byId.delete(node.id);
+        return node;
+      },
+    };
+    const doc = {
+      readyState: 'complete',
+      head,
+      documentElement: head,
+      getElementById(id) {
+        return byId.get(id) || null;
+      },
+      createElement(tag) {
+        let _id = '';
+        let _text = '';
+        const el = {
+          tagName: String(tag).toUpperCase(),
+          parentNode: null,
+          get nextElementSibling() {
+            const idx = children.indexOf(el);
+            return idx >= 0 && idx + 1 < children.length ? children[idx + 1] : null;
+          },
+          get id() {
+            return _id;
+          },
+          set id(v) {
+            if (_id && byId.get(_id) === el) byId.delete(_id);
+            _id = String(v);
+            if (el.parentNode) byId.set(_id, el);
+          },
+          get textContent() {
+            return _text;
+          },
+          set textContent(v) {
+            _text = String(v);
+          },
+        };
+        return el;
+      },
+      addEventListener() {},
+    };
+    return { win: {}, doc };
+  }
+
+  const swarmDoms = new Map([
+    ['swarm-old', createFakeSwarmDom()],
+    ['swarm-recreated', createFakeSwarmDom()],
+  ]);
+  let activeSwarmId = 'swarm-old';
+  let browserSocket = null;
+  let discoverSubscribed = false;
+  let mainMounted = false;
+  let scriptSeq = 0;
+  const addScriptTargets = [];
+  const wsSockets = new Set();
+
+  const cdpServer = http.createServer((req, res) => {
+    const addr = cdpServer.address();
+    if (req.url === '/json/version') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          Browser: 'Chrome/152.0.0.0',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${addr.port}/devtools/browser/mock-browser`,
+        })
+      );
+      return;
+    }
+    if (req.url === '/json/list') {
+      const list = [
+        {
+          id: 'ag-win-1',
+          type: 'page',
+          title: 'Antigravity',
+          url: 'app://antigravity/index.html',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${addr.port}/devtools/page/ag-win-1`,
+        },
+        {
+          id: activeSwarmId,
+          type: 'iframe',
+          title: 'Swarm Board',
+          url: `plugin://swarm--swarm_board-58001/?token=abc&conversationId=conv-1${activeSwarmId === 'swarm-recreated' ? '&auto_open=false' : ''}`,
+          webSocketDebuggerUrl: `ws://127.0.0.1:${addr.port}/devtools/page/${activeSwarmId}`,
+        },
+      ];
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(list));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  cdpServer.on('upgrade', (req, socket) => {
+    const reqUrl = String(req.url || '');
+    const isBrowser = reqUrl.includes('/devtools/browser/');
+    const targetId = reqUrl.split('/').pop();
+    wsSockets.add(socket);
+    if (isBrowser) browserSocket = socket;
+    socket.on('close', () => {
+      wsSockets.delete(socket);
+      if (browserSocket === socket) browserSocket = null;
+    });
+
+    const key = req.headers['sec-websocket-key'];
+    const accept = crypto
+      .createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+      'Upgrade: websocket\r\n' +
+      'Connection: Upgrade\r\n' +
+      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+    );
+
+    const decode = createWsFrameDecoder(
+      (text) => {
+        const msg = JSON.parse(text);
+        if (isBrowser && msg.method === 'Target.setDiscoverTargets') {
+          discoverSubscribed = true;
+          // Emit existing targetCreated before resolving setDiscoverTargets (matching real Chromium)
+          socket.write(
+            encodeWsTextFrame(
+              JSON.stringify({
+                method: 'Target.targetCreated',
+                params: {
+                  targetInfo: {
+                    targetId: 'swarm-old',
+                    type: 'iframe',
+                    title: 'Swarm Board',
+                    url: 'plugin://swarm--swarm_board-58001/?token=abc&conversationId=conv-1',
+                  },
+                },
+              })
+            )
+          );
+          socket.write(encodeWsTextFrame(JSON.stringify({ id: msg.id, result: {} })));
+          return;
+        }
+        let result = {};
+        if (msg.method === 'Page.enable') {
+          result = {};
+        } else if (msg.method === 'Page.addScriptToEvaluateOnNewDocument') {
+          addScriptTargets.push(targetId);
+          result = { identifier: `${targetId}-s-${++scriptSeq}` };
+        } else if (msg.method === 'Runtime.evaluate') {
+          const expr = String(msg.params?.expression || '');
+          if (targetId === 'ag-win-1') {
+            if (expr.includes('Boolean(window.__AG_ATELIER__ && typeof')) {
+              result = { result: { value: mainMounted } };
+            } else {
+              mainMounted = true;
+              result = { result: { value: true } };
+            }
+          } else if (swarmDoms.has(targetId)) {
+            const env = swarmDoms.get(targetId);
+            const val = vm.runInNewContext(expr, { window: env.win, document: env.doc });
+            result = { result: { value: val } };
+          }
+        }
+        socket.write(encodeWsTextFrame(JSON.stringify({ id: msg.id, result })));
+      },
+      () => {
+        try {
+          socket.write(Buffer.from([0x88, 0x00]));
+          socket.end();
+        } catch {
+          // Ignore
+        }
+      }
+    );
+    socket.on('data', decode);
+  });
+
+  await new Promise((resolve) => cdpServer.listen(0, '127.0.0.1', resolve));
+  const cdpPort = cdpServer.address().port;
+  fs.writeFileSync(portFile, `${cdpPort}\n/devtools/browser/mock-browser\n`);
+
+  let daemon = null;
+  try {
+    // Deliberately long 15s connected/steady reconcile so ONLY Target.setDiscoverTargets can style swarm-recreated fast!
+    daemon = await startAtelierDaemon({
+      dataDir,
+      port: 0,
+      defaultSteamRoots: [],
+      activePortPaths: [portFile],
+      reconcileConnectedMs: 15000,
+      reconcileSteadyMs: 15000,
+      burstIntervalMs: 40,
+      burstDurationMs: 1500,
+    });
+
+    // Wait for initial attach + Target.setDiscoverTargets subscription
+    const attachDeadline = Date.now() + 2000;
+    while (
+      (!daemon.injector.getStatus().connected ||
+        !discoverSubscribed ||
+        !swarmDoms.get('swarm-old').doc.getElementById('ag-atelier-swarm-css')) &&
+      Date.now() < attachDeadline
+    ) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    assert.equal(daemon.injector.getStatus().connected, true);
+    assert.equal(discoverSubscribed, true);
+    assert.ok(swarmDoms.get('swarm-old').doc.getElementById('ag-atelier-swarm-css'));
+    assert.equal(daemon.injector.persistentSwarmSessions.has('swarm-old'), true);
+
+    // Simulate clicking "Open the Swarm UI" (Antigravity yNc destroys old iframe & spawns brand-new iframe with ?auto_open=false)
+    activeSwarmId = 'swarm-recreated';
+    const tClick = performance.now();
+    browserSocket.write(
+      encodeWsTextFrame(
+        JSON.stringify({
+          method: 'Target.targetDestroyed',
+          params: { targetId: 'swarm-old' },
+        })
+      )
+    );
+    // Real Chromium first creates iframe with empty URL, then emits targetInfoChanged with plugin://swarm--swarm_board-...
+    browserSocket.write(
+      encodeWsTextFrame(
+        JSON.stringify({
+          method: 'Target.targetCreated',
+          params: {
+            targetInfo: {
+              targetId: 'swarm-recreated',
+              type: 'iframe',
+              title: '',
+              url: '',
+            },
+          },
+        })
+      )
+    );
+    setTimeout(() => {
+      browserSocket?.write(
+        encodeWsTextFrame(
+          JSON.stringify({
+            method: 'Target.targetInfoChanged',
+            params: {
+              targetInfo: {
+                targetId: 'swarm-recreated',
+                type: 'iframe',
+                title: 'Swarm Board',
+                url: 'plugin://swarm--swarm_board-58001/?token=abc&conversationId=conv-1&auto_open=false',
+              },
+            },
+          })
+        )
+      );
+    }, 10);
+
+    const styleDeadline = Date.now() + 1500;
+    while (!swarmDoms.get('swarm-recreated').doc.getElementById('ag-atelier-swarm-css') && Date.now() < styleDeadline) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    const latencyMs = performance.now() - tClick;
+
+    assert.ok(
+      swarmDoms.get('swarm-recreated').doc.getElementById('ag-atelier-swarm-css'),
+      'Recreated Swarm iframe must receive #ag-atelier-swarm-css immediately via Target.setDiscoverTargets'
+    );
+    assert.equal(
+      latencyMs < 500,
+      true,
+      `Expected < 500ms event-driven Swarm re-style (not 15s poll), got ${latencyMs.toFixed(1)}ms`
+    );
+    assert.equal(daemon.injector.persistentSwarmSessions.has('swarm-old'), false);
+    assert.equal(daemon.injector.persistentSwarmSessions.has('swarm-recreated'), true);
+    assert.equal(addScriptTargets.includes('swarm-recreated'), true);
+    assert.equal(daemon.injector.stats.swarmEventSyncCount >= 1, true);
+
+    // Also confirm direct watchCdpTargets returns connected: false cleanly on unavailable port
+    const deadWatcher = await watchCdpTargets(1, () => {}, {
+      fetchImpl: async () => {
+        throw new Error('ECONNREFUSED');
+      },
+    });
+    assert.equal(deadWatcher.connected, false);
+    deadWatcher.close();
+  } finally {
+    if (daemon) await daemon.stop();
+    assert.equal(daemon?.injector?.persistentSwarmSessions?.size ?? 0, 0);
+    for (const sock of wsSockets) {
+      try {
+        sock.destroy();
+      } catch {
+        // Ignore
+      }
+    }
+    cdpServer.closeAllConnections?.();
+    await new Promise((resolve) => cdpServer.close(resolve));
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });

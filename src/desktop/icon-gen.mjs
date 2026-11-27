@@ -4,7 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 export const ICON_SIZES = Object.freeze([16, 32, 48, 256]);
-export const ICON_DESIGN_VERSION = 'v1-prismatic-a';
+export const ICON_DESIGN_VERSION = 'v2-prismatic-a-frameless';
 
 // Standard IEEE 802.3 CRC-32 lookup table for PNG chunks
 const CRC_TABLE = (() => {
@@ -126,8 +126,8 @@ export function encodeIcoFromPngs(frames) {
   return Buffer.concat([header, ...dirEntries, ...payloads]);
 }
 
-// Official Antigravity Enhanced "A" silhouette cubic Bezier segments in 0..180 viewBox space,
-// centered vertically inside the dark squircle card for maximum legibility at 16..256px.
+// Official Antigravity Enhanced bare Prismatic "A" silhouette cubic Bezier segments
+// in 0..180 viewBox space, scaled generously to fill the frameless transparent canvas.
 const A_PATH_SEGMENTS = (() => {
   const raw = [
     // [x0, y0, cx1, cy1, cx2, cy2, x1, y1]
@@ -138,10 +138,10 @@ const A_PATH_SEGMENTS = (() => {
     [35.4977, 149.062, 64.5602, 129.375, 62.6852, 94.6875, 89.8727, 94.6875],
     [89.8727, 94.6875, 117.06, 94.6875, 115.185, 129.375, 144.248, 149.062],
   ];
-  // Scale slightly up and center inside the 180x180 squircle (bounds: x ~22..158, y ~28..152)
-  const scale = 0.84;
+  // Scale generously (~87% width, ~80% height) centered in 180x180 with zero square frame
+  const scale = 1.16;
   const cx = 90;
-  const cy = 90;
+  const cy = 91;
   const srcCx = 89.8727;
   const srcCy = 90.2;
   const tx = (x) => (x - srcCx) * scale + cx;
@@ -233,21 +233,12 @@ function samplePrismColor(t) {
   return [last[1], last[2], last[3]];
 }
 
-// Signed distance function for a rounded rectangle centered at (90, 90)
-function sdfRoundedRect(x, y, halfW, halfH, radius) {
-  const qx = Math.abs(x - 90) - halfW + radius;
-  const qy = Math.abs(y - 90) - halfH + radius;
-  const outDist = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
-  const inDist = Math.min(Math.max(qx, qy), 0);
-  return outDist + inDist - radius;
-}
-
 function clampByte(v) {
   return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
 }
 
 /**
- * Renders the Antigravity Enhanced 4-color prismatic A logo on a dark rounded squircle
+ * Renders the frameless 4-color Prismatic "A" logo on a transparent canvas
  * into a raw RGBA buffer (size x size x 4).
  */
 export function renderLogoRgba(size) {
@@ -257,15 +248,13 @@ export function renderLogoRgba(size) {
   }
 
   const out = Buffer.alloc(s * s * 4);
-  const sub = s <= 48 ? 4 : 2;
+  const sub = s <= 64 ? 4 : 2;
   const invSub = 1 / sub;
   const invSub2 = invSub * invSub;
   const scaleTo180 = 180 / s;
 
-  // Squircle parameters in 180x180 viewBox (generous fill for taskbar clarity)
-  const halfExtent = 83;
-  const cornerRadius = 38;
-  const borderWidth = s <= 24 ? 7.5 : 4.6;
+  const spanX = Math.max(1, A_POLY_BOUNDS.maxX - A_POLY_BOUNDS.minX);
+  const spanY = Math.max(1, A_POLY_BOUNDS.maxY - A_POLY_BOUNDS.minY);
 
   for (let py = 0; py < s; py++) {
     for (let px = 0; px < s; px++) {
@@ -278,55 +267,22 @@ export function renderLogoRgba(size) {
         const y = (py + (sy + 0.5) * invSub) * scaleTo180;
         for (let sx = 0; sx < sub; sx++) {
           const x = (px + (sx + 0.5) * invSub) * scaleTo180;
-          const dist = sdfRoundedRect(x, y, halfExtent, halfExtent, cornerRadius);
-          if (dist > 0.75) {
+          if (!pointInAPolygon(x, y)) {
             continue;
           }
 
-          // Outer edge coverage
-          const cardAlpha = dist <= -0.75 ? 1 : Math.max(0, Math.min(1, (0.75 - dist) / 1.5));
+          // Smooth diagonal 4-color Prismatic gradient across the bare A silhouette
+          const nx = (x - A_POLY_BOUNDS.minX) / spanX;
+          const ny = (y - A_POLY_BOUNDS.minY) / spanY;
+          const gradT = nx * 0.62 + ny * 0.38;
+          const [ar, ag, ab] = samplePrismColor(gradT);
 
-          // Base dark obsidian squircle with soft blue/violet top-center ambient glow
-          const gx = (x - 90) / 86;
-          const gy = (y - 72) / 86;
-          const glow = Math.max(0, 1 - (gx * gx + gy * gy));
-          const glow2 = glow * glow;
-          let r = 11 + glow2 * 22;
-          let g = 14 + glow2 * 30;
-          let b = 22 + glow2 * 52;
-
-          // Prismatic diagonal gradient coordinate (top-left -> bottom-right)
-          const diagT = ((x - 16) * 0.56 + (y - 22) * 0.44) / 146;
-          const [pr, pg, pb] = samplePrismColor(diagT);
-
-          // Subtle prismatic outer border ring
-          if (dist > -borderWidth) {
-            const borderMix = 0.62;
-            r = r * (1 - borderMix) + pr * borderMix;
-            g = g * (1 - borderMix) + pg * borderMix;
-            b = b * (1 - borderMix) + pb * borderMix;
-          } else if (dist > -(borderWidth + 2.2)) {
-            // Subtle inner glass hairline highlight
-            r += 10;
-            g += 12;
-            b += 16;
-          }
-
-          // Foreground 4-color prismatic "A" logo
-          if (pointInAPolygon(x, y)) {
-            const aGradT = ((x - 28) * 0.62 + (y - 32) * 0.38) / 120;
-            const [ar, ag, ab] = samplePrismColor(aGradT);
-            // Slight luminous specular boost near apex for crispness at 16px
-            const apexLift = Math.max(0, 1 - Math.hypot(x - 90, y - 54) / 68) * 18;
-            r = Math.min(255, ar + apexLift);
-            g = Math.min(255, ag + apexLift);
-            b = Math.min(255, ab + apexLift);
-          }
-
-          accR += r * cardAlpha;
-          accG += g * cardAlpha;
-          accB += b * cardAlpha;
-          accA += cardAlpha;
+          // Subtle luminous specular lift near apex for crispness at 16px..48px
+          const apexLift = Math.max(0, 1 - Math.hypot(x - 90, y - 42) / 76) * 20;
+          accR += Math.min(255, ar + apexLift);
+          accG += Math.min(255, ag + apexLift);
+          accB += Math.min(255, ab + apexLift);
+          accA += 1;
         }
       }
 

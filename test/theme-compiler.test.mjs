@@ -1323,3 +1323,125 @@ test('built-in browser pane preserves frosted chrome, single-layer omnibox, disj
   vm.runInNewContext(RUNTIME_SRC, studioCtx);
   assert.equal(studioCtx.__AG_ATELIER__, undefined);
 });
+
+test('Google Sans default typography, Side Panel browser-hole smooth animation, sticky header progressive fade, and Swarm reload anti-flash', async () => {
+  const css = compileThemeCss({
+    theme: { enabled: true, preset: 'midnight-glass', mode: 'auto', glassEnabled: true, glassBlur: 22 },
+  });
+  const swarmCss = compileSwarmCss({
+    theme: { enabled: true, preset: 'midnight-glass', mode: 'auto', glassEnabled: true, glassBlur: 22 },
+  });
+
+  // 1. Compiled CSS strictly under 64,000-byte boot cache limit
+  assert.equal(Buffer.byteLength(css, 'utf8') < 64000, true, `CSS too large: ${Buffer.byteLength(css, 'utf8')} bytes`);
+
+  // 2. Google Fonts defaults in compiled theme CSS, Swarm CSS, and Quick Panel Shadow DOM
+  assert.equal(css.includes('--font-sans: "Google Sans", "Google Sans Text", "Google Sans Flex", system-ui, sans-serif;'), true);
+  assert.equal(css.includes('--font-mono: "Google Sans Code", ui-monospace, monospace;'), true);
+  assert.equal(css.includes('html[data-ag-atelier="on"] body[data-agy-font]'), true);
+  assert.equal(swarmCss.includes('"Google Sans"'), true);
+  assert.equal(swarmCss.includes('"Google Sans Code"'), true);
+
+  // 3. Side Panel smooth animation + browser-hole transition override + per-frame backdrop-filter suspension + zero duplicate blur on browser flex-1
+  assert.equal(css.includes('[data-testid="builtin-browser-pane"] > .flex-1'), true);
+  assert.equal(css.includes('[data-ag-atelier-aux-anim="closing"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-aux-anim="opening"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-aux-anim="opening"] [data-testid="builtin-browser-placeholder"]'), true);
+  assert.equal(css.includes(':not([data-ag-atelier-sash-drag="1"])'), true);
+  assert.equal(css.includes(':is([data-split-transition], [data-ag-atelier-aux-anim])'), true);
+
+  // 4. Progressive frosted fade-out on Customizations / Automations sticky headers (dark & light)
+  assert.equal(css.includes('.sticky.top-0'), true);
+  assert.equal(css.includes('inset: 0 0 -28px 0;'), true);
+  assert.equal(css.includes('mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);'), true);
+
+  // 5. Swarm reload anti-flash selectors
+  assert.equal(css.includes('[data-testid="sidecar-iframe-slot"][data-sidecar-id="swarm/swarm_board"]'), true);
+  assert.equal(swarmCss.includes('#loading,\n.loading,\n#board,\n.board,'), true);
+
+  // 6. Runtime Quick Panel font + aux-panel open/close animation lifecycle + sash drag exclusion + destroy cleanup
+  const env = createMockBrowserEnv({ withHead: true, withBody: true });
+  const { doc, win } = env;
+  const winListeners = new Map();
+  win.addEventListener = (type, fn, capture) => {
+    const key = `${type}:${Boolean(capture)}`;
+    if (!winListeners.has(key)) winListeners.set(key, []);
+    winListeners.get(key).push(fn);
+  };
+  win.removeEventListener = (type, fn, capture) => {
+    const key = `${type}:${Boolean(capture)}`;
+    if (winListeners.has(key)) winListeners.set(key, winListeners.get(key).filter((f) => f !== fn));
+  };
+
+  const sheet = doc.createElement('div');
+  sheet.className = 'agy-sheet';
+  sheet.setAttribute('data-side-panel-docked', 'true');
+  const split = doc.createElement('div');
+  split.setAttribute('data-testid', 'aux-pane-split');
+  split.setAttribute('data-split-root', 'true');
+  const pane0 = doc.createElement('div');
+  const sash = doc.createElement('div');
+  sash.setAttribute('data-split-sash', 'true');
+  const sashHandle = doc.createElement('div');
+  sashHandle.setAttribute('data-sash-handle', 'true');
+  sash.appendChild(sashHandle);
+  const pane2 = doc.createElement('div');
+  pane2.style.width = '532px';
+  const ph = doc.createElement('div');
+  ph.setAttribute('data-testid', 'builtin-browser-placeholder');
+  pane2.appendChild(ph);
+  split.appendChild(pane0);
+  split.appendChild(sash);
+  split.appendChild(pane2);
+  sheet.appendChild(split);
+  const toggleBtn = doc.createElement('button');
+  toggleBtn.setAttribute('data-testid', 'toggle-aux-sidebar');
+  doc.body.appendChild(toggleBtn);
+  doc.body.appendChild(sheet);
+
+  vm.runInNewContext(RUNTIME_SRC, win);
+  win.__AG_ATELIER__.applyUpdate({
+    config: {
+      theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' },
+      wallpaper: { enabled: false, activeId: '' },
+      composer: { showContextMeter: false, showModelLogos: false },
+      ui: { language: 'en', showQuickLauncher: true },
+    },
+    compiledCss: css,
+    vault: [],
+    studioUrl: 'http://127.0.0.1:19420',
+  });
+
+  // Quick Panel Shadow DOM uses Google Sans primary + Google Sans Code monospace token
+  const qpStyle = doc.getElementById('ag-atelier-panel-host')?.shadowRoot?.querySelector('style')?.textContent || '';
+  assert.equal(qpStyle.includes("font-family: 'Google Sans', 'Google Sans Text', 'Google Sans Flex', system-ui, sans-serif;"), true);
+  assert.equal(qpStyle.includes("'Google Sans Code'"), true);
+
+  // Clicking toggle while docked starts closing animation, transitionend clears it cleanly
+  for (const fn of winListeners.get('click:true') || []) fn({ target: toggleBtn });
+  assert.equal(split.getAttribute('data-ag-atelier-aux-anim'), 'closing');
+  pane2.dispatch('transitionend', { target: pane2, propertyName: 'width' });
+  assert.equal(split.getAttribute('data-ag-atelier-aux-anim'), null);
+
+  // Clicking toggle while closed starts opening animation and nudges placeholder on finish
+  sheet.removeAttribute('data-side-panel-docked');
+  pane2.style.width = '0px';
+  pane2.style.visibility = 'hidden';
+  for (const fn of winListeners.get('click:true') || []) fn({ target: toggleBtn });
+  assert.equal(split.getAttribute('data-ag-atelier-aux-anim'), 'opening');
+  pane2.dispatch('transitionend', { target: pane2, propertyName: 'width' });
+  assert.equal(split.getAttribute('data-ag-atelier-aux-anim'), null);
+
+  // Sash drag sets & clears data-ag-atelier-sash-drag so manual resizing stays instant
+  for (const fn of winListeners.get('pointerdown:true') || []) fn({ target: sashHandle });
+  assert.equal(split.getAttribute('data-ag-atelier-sash-drag'), '1');
+  for (const fn of winListeners.get('pointerup:true') || []) fn({});
+  assert.equal(split.getAttribute('data-ag-atelier-sash-drag'), null);
+
+  // destroy() clears any active aux animation & sash drag markers
+  for (const fn of winListeners.get('click:true') || []) fn({ target: toggleBtn });
+  assert.equal(split.getAttribute('data-ag-atelier-aux-anim'), 'opening');
+  win.__AG_ATELIER__.destroy();
+  assert.equal(split.getAttribute('data-ag-atelier-aux-anim'), null);
+  assert.equal(split.getAttribute('data-ag-atelier-sash-drag'), null);
+});

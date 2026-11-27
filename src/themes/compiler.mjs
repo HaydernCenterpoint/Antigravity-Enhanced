@@ -32,6 +32,8 @@ function resolveModePresets(theme) {
 
 const COMPILED_CSS_CACHE_MAX = 16;
 const compiledCssCache = new Map();
+const DEFAULT_FONT_SANS = '"Google Sans", "Google Sans Text", "Google Sans Flex", system-ui, sans-serif';
+const DEFAULT_FONT_MONO = '"Google Sans Code", ui-monospace, monospace';
 
 function compactBuiltInCss(css) {
   return String(css || '')
@@ -381,7 +383,7 @@ html[data-ag-atelier-host-theme="light"] #ag-atelier-context-meter .ag-atelier-c
   border-radius: 16px;
   box-sizing: border-box;
   contain: layout style;
-  font-family: "Google Sans Flex", "Google Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans, ${DEFAULT_FONT_SANS});
   background: color-mix(in srgb, var(--card, #141824) var(--atelier-surface-alpha, 42%), transparent);
   border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.16));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 22px 52px -12px rgba(0, 0, 0, 0.56);
@@ -769,20 +771,23 @@ ${buildTokenDeclarations(modePresets.light, theme.accentColor)}
 }`);
     }
 
-    const fontLines = [`  font-size: ${theme.fontSize}px;`];
-    if (theme.fontSans) {
-      fontLines.push(`  --font-sans: ${theme.fontSans};`);
-    }
-    if (theme.fontMono) {
-      fontLines.push(`  --editor-font-family: ${theme.fontMono};`);
-      fontLines.push(`  --font-mono: ${theme.fontMono};`);
-    }
+    const resolvedFontSans = theme.fontSans || DEFAULT_FONT_SANS;
+    const resolvedFontMono = theme.fontMono || DEFAULT_FONT_MONO;
+    const fontLines = [
+      `  font-size: ${theme.fontSize}px;`,
+      `  --font-sans: ${resolvedFontSans};`,
+      `  --editor-font-family: ${resolvedFontMono};`,
+      `  --font-mono: ${resolvedFontMono};`,
+    ];
 
     const glassBlurDecl = theme.glassEnabled
       ? '  backdrop-filter: blur(var(--atelier-glass-blur)) saturate(165%) !important;\n  -webkit-backdrop-filter: blur(var(--atelier-glass-blur)) saturate(165%) !important;'
       : '';
     const menuGlassDecl = theme.glassEnabled
       ? '  backdrop-filter: blur(var(--atelier-glass-blur)) saturate(170%) !important;\n  -webkit-backdrop-filter: blur(var(--atelier-glass-blur)) saturate(170%) !important;'
+      : '';
+    const stickyFadeBlurDecl = theme.glassEnabled
+      ? '  backdrop-filter: blur(min(var(--atelier-glass-blur, 18px), 20px)) saturate(160%);\n  -webkit-backdrop-filter: blur(min(var(--atelier-glass-blur, 18px), 20px)) saturate(160%);'
       : '';
     const envBarSel = '[data-ag-atelier-env-bar="1"]';
 
@@ -799,9 +804,11 @@ html[data-ag-atelier="on"]:not([data-ag-atelier-wallpaper="on"]) {
   color: var(--foreground);
 }
 
-html[data-ag-atelier="on"] body {
+html[data-ag-atelier="on"] body,
+html[data-ag-atelier="on"] body[data-agy-font] {
+  --font-sans: ${resolvedFontSans} !important;
   color: var(--foreground) !important;
-  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+  font-family: var(--font-sans, ${DEFAULT_FONT_SANS}) !important;
 }
 
 html[data-ag-atelier="on"]:not([data-ag-atelier-wallpaper="on"]) body:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]) {
@@ -814,7 +821,7 @@ html[data-ag-atelier="on"] body:is([data-has-browser-hole="true"], [data-has-dra
 
 html[data-ag-atelier="on"] pre,
 html[data-ag-atelier="on"] code {
-  font-family: var(--font-mono, var(--editor-font-family, ui-monospace, monospace));
+  font-family: var(--font-mono, var(--editor-font-family, ${DEFAULT_FONT_MONO}));
 }
 
 html[data-ag-atelier="on"] [data-testid="agent-input-box"][data-ag-atelier-has-composer-card="1"],
@@ -1014,6 +1021,25 @@ ${glassBlurDecl}
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
     }
+    & .sticky.top-0 {
+      isolation: isolate;
+      &::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 -28px 0;
+        z-index: -1;
+        pointer-events: none;
+        background: linear-gradient(
+          to bottom,
+          color-mix(in srgb, var(--card, #0F1420) 86%, transparent) 0%,
+          color-mix(in srgb, var(--card, #0F1420) 74%, transparent) 66%,
+          transparent 100%
+        );
+${stickyFadeBlurDecl}
+        -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+        mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+      }
+    }
     & :is(.overflow-y-auto, .overflow-auto, .custom-scrollbar) { scrollbar-width: none !important; }
     & :is(.overflow-y-auto, .overflow-auto, .custom-scrollbar)::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
     & :is(.agy-spotlight-card, .bg-card, [data-testid="customization-card"]) { background: rgba(255, 255, 255, 0.07) !important; border: 1px solid rgba(255, 255, 255, 0.12) !important; }
@@ -1029,14 +1055,23 @@ ${glassBlurDecl}
     --muted-foreground: rgba(255, 255, 255, 0.84) !important;
     --placeholder: rgba(255, 255, 255, 0.72) !important;
     color: #FFFFFF !important;
-    & :is(h1, h2, h3, h4, strong, a, button, input, [data-testid="featured-carousel-headline"]) { color: #FFFFFF !important; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28); }
-    & :is(p, span, .text-muted-foreground, .text-secondary-foreground, [data-testid="featured-carousel-description"], [data-testid="featured-carousel-eyebrow"]) { color: rgba(255, 255, 255, 0.88) !important; }
-    & svg { color: rgba(255, 255, 255, 0.92) !important; }
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+    & [data-testid="featured-carousel-headline"] { color: #FFFFFF !important; }
+    & :is([data-testid="featured-carousel-description"], [data-testid="featured-carousel-eyebrow"]) { color: rgba(255, 255, 255, 0.88) !important; }
   }
   &[data-ag-atelier-host-theme="light"] :is([data-testid="sidecars-view"], [data-main-content-body] > div > .bg-background) {
     background: color-mix(in srgb, var(--card, #FFFFFF) var(--atelier-surface-alpha, 56%), transparent) !important;
     border: 0 !important;
     color: #0F172A !important;
+    text-shadow: none;
+    & .sticky.top-0::before {
+      background: linear-gradient(
+        to bottom,
+        color-mix(in srgb, var(--card, #FFFFFF) 90%, transparent) 0%,
+        color-mix(in srgb, var(--card, #FFFFFF) 78%, transparent) 66%,
+        transparent 100%
+      );
+    }
     & :is(.agy-spotlight-card, .bg-card, [data-testid="customization-card"], .agy-field, [data-testid="plugins-tabs"]) { background: rgba(15, 23, 42, 0.05) !important; border-color: rgba(15, 23, 42, 0.12) !important; }
   }
 }
@@ -1047,6 +1082,10 @@ html[data-ag-atelier="on"] {
     border: 0 !important;
     box-shadow: none !important;
 ${glassBlurDecl}
+  }
+  & [data-testid="builtin-browser-pane"] > .flex-1 {
+    background: transparent !important;
+    backdrop-filter: none !important;
   }
   & :is(.agy-inset-shell [data-side-panel-body="true"], [data-side-panel-body="true"]) {
     --card-gap: 0px !important; --card-gap-right: 0px !important; margin-right: 0 !important; margin-bottom: 0 !important; border-radius: 0 !important;
@@ -1080,7 +1119,37 @@ ${glassBlurDecl}
   & [data-testid="sidecar-iframe-slot"] { border-radius: 0 !important; }
   & [data-hoisted-slot-rim="side"] { display: none !important; }
   & [data-testid="sidecar-iframe-slot"]:has(iframe[src*="swarm"]),
-  & [data-testid="sidecar-iframe-slot"] iframe[src*="swarm"] { background: transparent !important; background-color: transparent !important; }
+  & [data-testid="sidecar-iframe-slot"] iframe[src*="swarm"],
+  & [data-testid="sidecar-iframe-slot"][data-sidecar-id="swarm/swarm_board"],
+  & [data-testid="sidecar-iframe-slot"][data-sidecar-id="swarm/swarm_board"] .bg-background { background: transparent !important; background-color: transparent !important; }
+}
+
+/* Smooth Side Panel open/close animations (including active built-in browser tabs on Windows) + zero per-frame backdrop-filter stutter */
+html[data-ag-atelier="on"] body[data-has-browser-hole="true"] [data-split-root="true"][data-testid="aux-pane-split"][data-has-browser-hole="true"]:not([data-ag-atelier-sash-drag="1"]):not([data-ag-atelier-aux-anim="opening"]) > :is(:first-child, :last-child),
+html[data-ag-atelier="on"] body [data-split-root="true"][data-testid="aux-pane-split"][data-ag-atelier-aux-anim="closing"]:not([data-ag-atelier-sash-drag="1"]) > :is(:first-child, :last-child) {
+  transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1), visibility 360ms step-end !important;
+}
+html[data-ag-atelier="on"] body [data-split-root="true"][data-testid="aux-pane-split"][data-ag-atelier-aux-anim="opening"]:not([data-ag-atelier-sash-drag="1"]) > :is(:first-child, :last-child) {
+  transition: width 380ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0ms step-start !important;
+}
+html[data-ag-atelier="on"] [data-testid="aux-pane-split"][data-ag-atelier-aux-anim="opening"] [data-testid="builtin-browser-placeholder"] {
+  visibility: hidden !important;
+}
+html[data-ag-atelier="on"] body .agy-sheet [data-split-root="true"][data-testid="aux-pane-split"]:is([data-split-transition], [data-ag-atelier-aux-anim]) :is(
+  [data-side-panel-body="true"],
+  [data-side-panel-strip="true"],
+  [data-testid="builtin-browser-pane"] > :first-child,
+  [data-testid="user-message-bubble"],
+  .surface-composer-card,
+  [data-main-content-header],
+  [data-main-content-header] > div
+) {
+  backdrop-filter: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-ag-atelier="on"] body [data-split-root="true"][data-testid="aux-pane-split"] > :is(:first-child, :last-child) {
+    transition: none !important;
+  }
 }
 
 html[data-ag-atelier="on"] {
@@ -1140,16 +1209,14 @@ html[data-ag-atelier="on"] {
       --muted-foreground: rgba(255, 255, 255, 0.90) !important;
       --placeholder: rgba(255, 255, 255, 0.88) !important;
       color: rgba(255, 255, 255, 0.96) !important;
-      & :is(h1, h2, h3, h4, h5, h6, p, span, a, button, label, li, input, textarea:not(.xterm-helper-textarea), .agy-aux-tab-title, [class*="text-muted"], [class*="text-secondary-foreground"], [class*="text-foreground/"], [data-testid="side-panel-new-tab-view"] div):not(.text-transparent):not(.monaco-editor):not(.monaco-editor *):not(.xterm):not(.xterm *):not(pre):not(pre *):not(.bg-foreground):not(.bg-foreground *):not(.text-background):not(.text-background *):not([data-testid="voice-live-pill"]):not([data-testid="voice-live-pill"] *):not([data-ag-atelier-turbo="1"] *):not([data-ag-atelier-turbo-label="1"]) {
-        color: rgba(255, 255, 255, 0.96) !important;
-        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.30);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.30);
+      & :is(.agy-aux-tab-title, .text-muted-foreground, .text-secondary-foreground):not(.text-transparent) {
+        color: rgba(255, 255, 255, 0.94) !important;
+      }
+      & :is(.monaco-editor, .xterm, pre, .bg-foreground, .text-background, [data-testid="voice-live-pill"]) {
+        text-shadow: none;
       }
       & :is(input, textarea:not(.xterm-helper-textarea))::placeholder { color: rgba(255, 255, 255, 0.88) !important; opacity: 1 !important; }
-      & :is(.opacity-40, .opacity-50, .opacity-60, .opacity-70, .opacity-75, .opacity-80):not(.monaco-editor):not(.monaco-editor *):not(.xterm):not(.xterm *):not(:disabled):not([aria-disabled="true"]):not([data-disabled="true"]) { opacity: 0.92 !important; }
-      & svg:not(.monaco-editor *):not(.xterm *):not(.bg-foreground *):not(.text-background *):not([data-testid="voice-live-pill"] *):not(.ag-atelier-model-logo svg) {
-        color: #FFFFFF !important;
-        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.32));
-      }
     }
   }
   &[data-ag-atelier-host-theme="light"] {
@@ -1210,26 +1277,19 @@ html[data-ag-atelier="on"] :is([role="menu"], [role="listbox"], [data-testid="ov
   }
 }
 
-/* Bright crisp white text & icons across dropdown menus, popovers, & Overview panel (preserving brand logos, max-effort gradient, & destructive red) */
+/* Bright crisp white text & icons across dropdown menus, popovers, & Overview panel (inherited vars/text-shadow — zero universal descendant selector storms) */
 html[data-ag-atelier="on"]:not([data-ag-atelier-host-theme="light"]) :is([data-radix-popper-content-wrapper] > *, [role="menu"], [role="listbox"], [data-testid="overview-panel"]) {
   --foreground: #FFFFFF !important;
   --secondary-foreground: rgba(255, 255, 255, 0.96) !important;
   --muted-foreground: rgba(255, 255, 255, 0.92) !important;
   color: #FFFFFF !important;
-  & :is(h1, h2, h3, h4, p, span, a, button, div, label, li, [role="menuitem"], [role="menuitemradio"], [role="option"], .text-muted-foreground, .text-secondary-foreground, [class*="text-muted"], [class*="text-foreground/"]):not([data-ag-atelier-max-effort="1"]):not(.ag-atelier-max-effort-text):not([class*="destructive"]):not([class*="text-red"]):not([class*="text-green"]):not([class*="text-emerald"]):not(.ag-atelier-effort-label-btn) {
-    color: rgba(255, 255, 255, 0.96) !important;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.30);
-  }
-  & :is(.opacity-40, .opacity-50, .opacity-60, .opacity-70, .opacity-75, .opacity-80):not(:disabled):not([aria-disabled="true"]):not([data-ag-atelier-max-effort="1"]) {
-    opacity: 0.94 !important;
-  }
-  & svg:not(.ag-atelier-model-logo svg):not(.ag-atelier-quota-tab-logo svg):not([class*="destructive"] svg):not([class*="text-red"] svg) {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.30);
+  & :is(.text-muted-foreground, .text-secondary-foreground) {
     color: rgba(255, 255, 255, 0.94) !important;
-    opacity: 0.96 !important;
   }
 }
 
-/* Frosted glass + crisp high-contrast text on ALL Antigravity hover tooltips & info bubbles (zero global has selectors) */
+/* Frosted glass + crisp high-contrast text on ALL Antigravity hover tooltips & info bubbles (inherited cascade — zero descendant selector storms) */
 html[data-ag-atelier="on"] :is(
   [role="tooltip"],
   .compact-tooltip,
@@ -1250,9 +1310,6 @@ ${menuGlassDecl}
     --muted-foreground: rgba(255, 255, 255, 0.90) !important;
     color: #FFFFFF !important;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.36);
-    & :is(span, div, p, kbd, code, small, time, strong, b, a, .text-muted-foreground, .text-secondary-foreground, [class*="text-muted"], [class*="text-secondary-foreground"], [class*="text-foreground/"]) { color: rgba(255, 255, 255, 0.94) !important; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.34); }
-    & :is(.opacity-40, .opacity-50, .opacity-60, .opacity-70, .opacity-75, .opacity-80) { opacity: 0.92 !important; color: rgba(255, 255, 255, 0.90) !important; }
-    & svg { color: rgba(255, 255, 255, 0.92) !important; opacity: 0.94 !important; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.34)); }
   }
   html[data-ag-atelier="on"][data-ag-atelier-host-theme="light"] & {
     background: color-mix(in srgb, var(--card, #FFFFFF) var(--atelier-surface-alpha, 56%), transparent) !important;
@@ -1260,7 +1317,6 @@ ${menuGlassDecl}
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 14px 36px -10px rgba(15, 23, 42, 0.18) !important;
     color: #0F172A !important;
     text-shadow: none;
-    & :is(span, div, p, kbd, code, small, time, svg, .text-muted-foreground, .text-secondary-foreground) { color: #0F172A !important; text-shadow: none; filter: none; }
   }
 }
 
@@ -1283,15 +1339,14 @@ ${menuGlassDecl}
     --secondary-foreground: rgba(255, 255, 255, 0.92) !important;
     --muted-foreground: rgba(255, 255, 255, 0.84) !important;
     color: #FFFFFF !important;
-    & :is(h1, h2, h3, h4, strong, b) { color: #FFFFFF !important; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.30); }
-    & :is(p, span, .text-muted-foreground, .text-secondary-foreground) { color: rgba(255, 255, 255, 0.90) !important; }
-    & svg { color: rgba(255, 255, 255, 0.90) !important; }
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.30);
   }
   html[data-ag-atelier="on"][data-ag-atelier-host-theme="light"] & {
     background: color-mix(in srgb, var(--card, #FFFFFF) var(--atelier-surface-alpha, 58%), transparent) !important;
     border-color: rgba(15, 23, 42, 0.14) !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 20px 48px -12px rgba(15, 23, 42, 0.22) !important;
     color: #0F172A !important;
+    text-shadow: none;
     & .agy-button.bg-secondary { background: rgba(15, 23, 42, 0.06) !important; border-color: rgba(15, 23, 42, 0.14) !important; }
   }
 }
@@ -1366,7 +1421,7 @@ html[data-ag-atelier="on"] {
 .ag-atelier-inline-drawer-inner {
   min-height: 0;
   overflow: hidden;
-  font-family: "Google Sans Flex", "Google Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans, ${DEFAULT_FONT_SANS});
 }
 
 .ag-atelier-effort-wrap {
@@ -1586,7 +1641,7 @@ html[data-ag-atelier="on"]:not([data-ag-atelier-host-theme="light"]) [data-testi
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-family: "Google Sans Flex", "Google Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans, ${DEFAULT_FONT_SANS});
   font-size: 11.5px;
   user-select: none;
 }
@@ -1760,6 +1815,8 @@ export function compileSwarmCss(rawConfig) {
   const stickyGlassDecl = theme.glassEnabled
     ? '  backdrop-filter: blur(min(var(--atelier-glass-blur, 18px), 16px)) saturate(160%) !important;\n  -webkit-backdrop-filter: blur(min(var(--atelier-glass-blur, 18px), 16px)) saturate(160%) !important;'
     : '';
+  const resolvedFontSans = theme.fontSans || DEFAULT_FONT_SANS;
+  const resolvedFontMono = theme.fontMono || DEFAULT_FONT_MONO;
 
   const output = `/* Antigravity Atelier Swarm UI Stylesheet */
 @property --ag-swarm-angle {
@@ -1781,11 +1838,26 @@ html {
   --atelier-surface-alpha: ${surfacePct}%;
   --atelier-glass-blur: ${glassBlurVal};
   --atelier-logo-dur: ${logoDur};
+  --font-sans: ${resolvedFontSans};
+  --font-mono: ${resolvedFontMono};
+}
+
+body {
+  font-family: var(--font-sans, ${DEFAULT_FONT_SANS});
+}
+
+pre,
+code {
+  font-family: var(--font-mono, ${DEFAULT_FONT_MONO});
 }
 
 html,
 body,
 #root,
+#loading,
+.loading,
+#board,
+.board,
 .main,
 .ov-plain,
 .ov-frame,

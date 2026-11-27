@@ -21,6 +21,7 @@ export function parseDesktopCliArgs(argv = process.argv.slice(2)) {
     shortcut: false,
     noDesktopShortcut: false,
     force: false,
+    json: false,
     help: false,
     port: null,
     dataDir: null,
@@ -32,6 +33,7 @@ export function parseDesktopCliArgs(argv = process.argv.slice(2)) {
     else if (cur === '--shortcut') args.shortcut = true;
     else if (cur === '--no-desktop-shortcut') args.noDesktopShortcut = true;
     else if (cur === '--force') args.force = true;
+    else if (cur === '--json') args.json = true;
     else if (cur === '--help' || cur === '-h') args.help = true;
     else if (cur === '--port' && argv[i + 1]) args.port = Number(argv[++i]);
     else if (cur.startsWith('--port=')) args.port = Number(cur.slice(7));
@@ -102,17 +104,18 @@ export async function ensureDaemonRunning(options = {}) {
 }
 
 function printHelp() {
-  console.log('Antigravity Enhanced — Native Desktop Studio App');
+  console.log('Antigravity Enhanced — Native Windows Desktop App');
   console.log('');
   console.log('Usage:');
   console.log('  node cli/desktop-app.mjs [options]');
   console.log('');
   console.log('Options:');
-  console.log('  --build-only          Generate .ico and compile native .exe without opening GUI');
+  console.log('  --build-only          Generate .ico and compile dist/Antigravity Enhanced.exe without opening GUI');
   console.log('  --status              Print JSON capability and binary status');
   console.log('  --shortcut            Create/update Start Menu & Desktop shortcuts');
   console.log('  --no-desktop-shortcut With --shortcut, create Start Menu shortcut only');
   console.log('  --force               Force rebuild of native .exe even if cache hash matches');
+  console.log('  --json                Emit raw JSON output for --build-only / --shortcut');
   console.log('  --port <n>            Studio daemon port (default: config studioPort or 19420)');
   console.log('  --data-dir <path>     Override persistent .atelier-data directory');
   console.log('  --help                Show this help');
@@ -134,8 +137,36 @@ export async function runDesktopCli(argv = process.argv.slice(2)) {
   if (args.buildOnly) {
     const build = buildNativeStudioBinary({ dataDir: args.dataDir, force: args.force });
     const status = getDesktopStatus({ dataDir: args.dataDir });
-    const out = { ok: true, ...build, status };
-    console.log(JSON.stringify(out, null, 2));
+    const exePath = build.distBinaryPath || build.binaryPath;
+    const out = {
+      ok: true,
+      ...build,
+      exePath,
+      shortcutCommand: 'npm run app -- --shortcut',
+      launchCommand: 'npm run app',
+      status,
+    };
+    if (args.json) {
+      console.log(JSON.stringify(out, null, 2));
+    } else {
+      const kb = (Number(build.sizeBytes || 0) / 1024).toFixed(1);
+      console.log('');
+      console.log('Antigravity Enhanced — Native Windows Desktop App Built');
+      console.log('--------------------------------------------------------');
+      console.log(`  Executable : ${exePath}`);
+      if (build.distBinaryPath && build.binaryPath && build.distBinaryPath !== build.binaryPath) {
+        console.log(`  Cache Bin  : ${build.binaryPath}`);
+      }
+      console.log(`  Icon (.ico): ${build.iconPath}`);
+      console.log(`  Size / Hash: ${kb} KB (${build.hash})${build.cached ? ' [cached]' : ''}`);
+      if (build.distLockedInUse || build.lockedInUse) {
+        console.log('  Note       : Existing app window is open (close it and rebuild to overwrite the locked .exe).');
+      }
+      console.log(`  WebView2   : ${status.webView2Available ? status.webView2Version : 'not detected'}`);
+      console.log(`  Launch     : Double-click the .exe or run "npm run app"`);
+      console.log(`  Shortcut   : npm run app -- --shortcut`);
+      console.log('');
+    }
     return out;
   }
 
@@ -151,7 +182,20 @@ export async function runDesktopCli(argv = process.argv.slice(2)) {
       includeDesktop: !args.noDesktopShortcut,
     });
     const out = { ok: shortcuts.ok, build, ...shortcuts };
-    console.log(JSON.stringify(out, null, 2));
+    if (args.json) {
+      console.log(JSON.stringify(out, null, 2));
+    } else {
+      console.log('');
+      console.log('Antigravity Enhanced — Windows Shortcuts Created');
+      console.log('------------------------------------------------');
+      for (const sc of shortcuts.shortcuts || []) {
+        console.log(`  Shortcut : ${sc}`);
+      }
+      if (build?.distBinaryPath || build?.binaryPath) {
+        console.log(`  Target   : ${build.distBinaryPath || build.binaryPath}`);
+      }
+      console.log('');
+    }
     return out;
   }
 
@@ -169,8 +213,15 @@ export async function runDesktopCli(argv = process.argv.slice(2)) {
     force: args.force,
   });
 
+  if (launch.ok === false) {
+    console.error(
+      `[Antigravity Enhanced] Could not open Desktop App (${launch.code || 'ERROR'}): ${launch.fallbackHint || launch.fallbackReason || 'Unavailable'}`
+    );
+    return { ok: false, daemon, launch };
+  }
+
   console.log(
-    `[Antigravity Enhanced] Desktop Studio (${launch.mode}) ${launch.focused ? 'focused' : 'launched'}: ${launch.url}`
+    `[Antigravity Enhanced] Desktop App (${launch.mode}) ${launch.focused ? 'focused' : 'launched'}: ${launch.binaryPath || launch.url}`
   );
   return { ok: true, daemon, launch };
 }
