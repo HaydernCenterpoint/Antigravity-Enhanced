@@ -895,6 +895,9 @@ test('Quick Panel renders crisp white Settings Gear SVG (no rainbow FAB ring), u
     fetchCalls.push({ url, method: init?.method || 'GET' });
     if (fetchMode === 'throw') throw new Error('network error');
     if (fetchMode === 'fail') return { ok: false, status: 500 };
+    if (fetchMode === 'non-interactive') {
+      return { ok: true, status: 200, json: async () => ({ ok: false, code: 'NON_INTERACTIVE_DESKTOP' }) };
+    }
     return { ok: true, status: 200, json: async () => ({ ok: true, mode: 'native-webview2' }) };
   };
   win.open = (...args) => openCalls.push(args);
@@ -976,9 +979,10 @@ test('Quick Panel renders crisp white Settings Gear SVG (no rainbow FAB ring), u
     'Selecting a language in Quick Panel must PUT /api/config so Desktop Studio syncs immediately'
   );
 
-  // Verify footer studio button calls POST /api/studio/open without window.open when ok
+  // Verify footer studio button displays "Open Setting ↗" and calls POST /api/studio/open without window.open when ok
   const studioBtn = host.shadowRoot.querySelector('.studio-btn');
   assert.ok(studioBtn);
+  assert.equal(studioBtn.textContent, 'Open Setting ↗');
   const callsBeforeStudio = fetchCalls.length;
   studioBtn.dispatch('click');
   await new Promise((r) => setTimeout(r, 20));
@@ -987,19 +991,26 @@ test('Quick Panel renders crisp white Settings Gear SVG (no rainbow FAB ring), u
   assert.equal(openCalls.length, 0, 'must not call window.open when POST /api/studio/open succeeds');
   assert.equal(studioBtn.getAttribute('data-launch-state'), 'opened');
 
-  // Verify fallback to window.open when POST /api/studio/open fails
-  fetchMode = 'fail';
+  // Verify fallback to window.open when POST /api/studio/open returns ok:false (e.g. NON_INTERACTIVE_DESKTOP)
+  fetchMode = 'non-interactive';
   studioBtn.dispatch('click');
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(fetchCalls.length, callsBeforeStudio + 2);
   assert.equal(openCalls.length, 1);
   assert.deepEqual(openCalls[0], ['http://127.0.0.1:19420', '_blank', 'noopener']);
 
+  // Verify fallback to window.open when POST /api/studio/open fails with HTTP 500
+  fetchMode = 'fail';
+  studioBtn.dispatch('click');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetchCalls.length, callsBeforeStudio + 3);
+  assert.equal(openCalls.length, 2);
+
   // Verify fallback when fetch throws
   fetchMode = 'throw';
   studioBtn.dispatch('click');
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(openCalls.length, 2);
+  assert.equal(openCalls.length, 3);
 
   // Verify Model Selector Gemini brand icon STILL uses Gemini sparkle (not replaced by gear)
   try {
@@ -1093,6 +1104,7 @@ test('Eco mode default, hidden-document GPU pause, strict video VRAM teardown, f
   assert.equal(css.includes('[data-base-ui-portal] [data-open][data-side]'), true);
   assert.equal(css.includes('.agy-dialog'), true);
   assert.equal(css.includes('[role="alertdialog"]'), true);
+  assert.equal(css.includes('[data-testid="overview-panel"]){--foreground: #FFFFFF !important;'), true);
   assert.equal(css.includes(':is(.agy-row-actions, .agy-row-shortcut-badge)::before{display: none !important;content: none !important;'), true);
   assert.equal(css.includes(':is(.agy-sidebar-row, [data-testid="conversation-row-history"]):is(:hover, :focus-within) > div:first-of-type'), true);
   assert.equal(css.includes('[data-testid="sidecars-view"]'), true);

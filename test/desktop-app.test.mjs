@@ -168,6 +168,19 @@ test('desktop capability detector, CLI arg builders, and fallback launch modes w
     assert.equal(spawned.length, 1);
     assert.ok(spawned[0].args.includes('--class=AntigravityEnhancedStudio'));
 
+    // 6. Non-interactive/hidden desktop session refuses to spawn an invisible ghost window
+    const hiddenLaunch = await launchNativeDesktopStudio({
+      platform: 'win32',
+      dataDir: tempDir,
+      studioUrl: 'http://127.0.0.1:19420',
+      interactiveDesktop: false,
+      spawnImpl: mockSpawn,
+    });
+    assert.equal(hiddenLaunch.ok, false);
+    assert.equal(hiddenLaunch.code, 'NON_INTERACTIVE_DESKTOP');
+    assert.equal(hiddenLaunch.interactiveDesktop, false);
+    assert.equal(spawned.length, 1, 'must not spawn invisible GUI process on non-interactive desktop');
+
     // 6. CLI arg parser
     const parsedCli = parseDesktopCliArgs(['--build-only', '--status', '--shortcut', '--port', '19421', '--force']);
     assert.equal(parsedCli.buildOnly, true);

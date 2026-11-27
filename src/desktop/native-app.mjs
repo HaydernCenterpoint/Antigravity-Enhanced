@@ -1494,11 +1494,62 @@ export function detectDesktopCapabilities(options = {}) {
   };
 }
 
+let cachedDesktopSession = null;
+
+/**
+ * Checks whether the current Windows process is attached to the user's visible interactive desktop
+ * (WinSta0\Default) rather than a hidden/isolated desktop (e.g. Session 0 service or sandboxed exebox).
+ */
+export function detectVisibleDesktopSession(options = {}) {
+  const platform = options.platform ?? process.platform;
+  if (platform !== 'win32') {
+    return { interactiveDesktop: true, windowStation: '', desktopName: '' };
+  }
+  if (typeof options.interactiveDesktop === 'boolean') {
+    return {
+      interactiveDesktop: options.interactiveDesktop,
+      windowStation: options.interactiveDesktop ? 'WinSta0' : 'WinSta0',
+      desktopName: options.interactiveDesktop ? 'Default' : 'hidden',
+    };
+  }
+  if (!options.forceRefresh && cachedDesktopSession) {
+    return cachedDesktopSession;
+  }
+  try {
+    const ps = [
+      'Add-Type -TypeDefinition "using System;using System.Runtime.InteropServices;using System.Text;public class AgDeskProbe{[DllImport(\\"user32.dll\\")]public static extern IntPtr GetProcessWindowStation();[DllImport(\\"user32.dll\\")]public static extern IntPtr GetThreadDesktop(uint id);[DllImport(\\"kernel32.dll\\")]public static extern uint GetCurrentThreadId();[DllImport(\\"user32.dll\\",CharSet=CharSet.Unicode)]public static extern bool GetUserObjectInformation(IntPtr h,int idx,StringBuilder sb,int len,out int need);public static string N(IntPtr h){var s=new StringBuilder(256);int n;return GetUserObjectInformation(h,2,s,256,out n)?s.ToString():\\"\\";}}"',
+      '$ws=[AgDeskProbe]::N([AgDeskProbe]::GetProcessWindowStation())',
+      '$dk=[AgDeskProbe]::N([AgDeskProbe]::GetThreadDesktop([AgDeskProbe]::GetCurrentThreadId()))',
+      'Write-Output "$ws|$dk"',
+    ].join('; ');
+    const out = String(
+      execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 3500,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }) || ''
+    ).trim();
+    const [windowStation = '', desktopName = ''] = out.split('|');
+    const interactiveDesktop =
+      /^winsta0$/i.test(windowStation.trim()) && /^default$/i.test(desktopName.trim());
+    cachedDesktopSession = {
+      interactiveDesktop,
+      windowStation: windowStation.trim(),
+      desktopName: desktopName.trim(),
+    };
+    return cachedDesktopSession;
+  } catch {
+    return { interactiveDesktop: true, windowStation: '', desktopName: '' };
+  }
+}
+
 /**
  * Returns the concise status payload for GET /api/studio/desktop-status and CLI --status.
  */
 export function getDesktopStatus(options = {}) {
   const cap = detectDesktopCapabilities(options);
+  const desk = detectVisibleDesktopSession(options);
   return {
     supported: cap.supported,
     mode: cap.mode,
@@ -1508,6 +1559,8 @@ export function getDesktopStatus(options = {}) {
     webView2Available: cap.webView2Available,
     webView2Version: cap.webView2Version,
     cscAvailable: cap.cscAvailable,
+    interactiveDesktop: desk.interactiveDesktop,
+    desktopName: desk.desktopName,
     edgeAvailable: cap.edgeAvailable,
     binaryPath: cap.binaryPath,
     iconPath: cap.iconPath,
@@ -1754,6 +1807,32 @@ export async function launchNativeDesktopStudio(options = {}) {
   const studioUrl = buildDesktopStudioUrl(options.studioUrl || 'http://127.0.0.1:19420');
   const cap = detectDesktopCapabilities(options);
   const spawnImpl = options.spawnImpl || spawn;
+
+  // Never spawn an invisible GUI window onto a hidden/isolated desktop (e.g. non-interactive sandbox or service).
+  if (cap.platform === 'win32' && !options.allowHiddenDesktop) {
+    const desk =
+      typeof options.interactiveDesktop === 'boolean'
+        ? detectVisibleDesktopSession({ platform: 'win32', interactiveDesktop: options.interactiveDesktop })
+        : options.spawnImpl
+          ? { interactiveDesktop: true, windowStation: 'WinSta0', desktopName: 'Default' }
+          : detectVisibleDesktopSession({ platform: 'win32' });
+    if (!desk.interactiveDesktop) {
+      return {
+        ok: false,
+        code: 'NON_INTERACTIVE_DESKTOP',
+        mode: cap.mode,
+        pid: null,
+        focused: false,
+        binaryPath: cap.binaryExists ? cap.binaryPath : null,
+        iconPath: cap.iconExists ? cap.iconPath : null,
+        url: studioUrl,
+        interactiveDesktop: false,
+        desktopName: desk.desktopName || '',
+        fallbackHint:
+          'Daemon is running in a non-interactive desktop session; launch launch-studio-app.vbs or npm run app from your Windows desktop for the native window.',
+      };
+    }
+  }
 
   if (cap.mode === 'native-webview2') {
     let binaryPath = cap.binaryPath;

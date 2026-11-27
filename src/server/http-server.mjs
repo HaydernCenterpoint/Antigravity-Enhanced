@@ -1026,6 +1026,9 @@ export class AtelierServer {
           pid: result?.pid ?? null,
           focused: Boolean(result?.focused),
           binaryPath: result?.binaryPath ?? null,
+          ...(result?.code ? { code: result.code } : {}),
+          ...(typeof result?.interactiveDesktop === 'boolean' ? { interactiveDesktop: result.interactiveDesktop } : {}),
+          ...(result?.fallbackHint ? { fallbackHint: result.fallbackHint } : {}),
           ...(result?.url ? { url: result.url } : {}),
         }, origin);
       }

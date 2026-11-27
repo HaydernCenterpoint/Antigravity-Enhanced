@@ -76,9 +76,9 @@
         'preview-fallback': 'Ảnh xem trước',
         error: 'Lỗi tải nền',
       },
-      openStudio: 'Mở Config Studio',
-      openingStudio: 'Đang mở Studio…',
-      studioOpened: 'Đã mở Studio',
+      openStudio: 'Mở cài đặt',
+      openingStudio: 'Đang mở…',
+      studioOpened: 'Đã mở cài đặt',
       close: 'Đóng',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: 'Quota tài khoản',
@@ -124,9 +124,9 @@
         'preview-fallback': 'Preview fallback',
         error: 'Load failed',
       },
-      openStudio: 'Open Desktop Studio',
-      openingStudio: 'Opening Studio…',
-      studioOpened: 'Studio Opened',
+      openStudio: 'Open Setting',
+      openingStudio: 'Opening…',
+      studioOpened: 'Settings Opened',
       close: 'Close',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: 'Account quota',
@@ -172,9 +172,9 @@
         'preview-fallback': '预览图',
         error: '加载失败',
       },
-      openStudio: '打开桌面 Studio',
+      openStudio: '打开设置',
       openingStudio: '正在打开…',
-      studioOpened: '已打开 Studio',
+      studioOpened: '已打开设置',
       close: '关闭',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: '账号配额',
@@ -220,9 +220,9 @@
         'preview-fallback': 'Vista previa',
         error: 'Error de carga',
       },
-      openStudio: 'Abrir Studio de escritorio',
+      openStudio: 'Abrir ajustes',
       openingStudio: 'Abriendo…',
-      studioOpened: 'Studio abierto',
+      studioOpened: 'Ajustes abiertos',
       close: 'Cerrar',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: 'Cuota de cuenta',
@@ -268,9 +268,9 @@
         'preview-fallback': 'Aperçu',
         error: 'Échec',
       },
-      openStudio: 'Ouvrir Studio bureau',
+      openStudio: 'Ouvrir les paramètres',
       openingStudio: 'Ouverture…',
-      studioOpened: 'Studio ouvert',
+      studioOpened: 'Paramètres ouverts',
       close: 'Fermer',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: 'Quota du compte',
@@ -316,9 +316,9 @@
         'preview-fallback': 'प्रीव्यू',
         error: 'लोड विफल',
       },
-      openStudio: 'डेस्कटॉप Studio खोलें',
+      openStudio: 'सेटिंग्स खोलें',
       openingStudio: 'खुल रहा है…',
-      studioOpened: 'Studio खुल गया',
+      studioOpened: 'सेटिंग्स खुलीं',
       close: 'बंद करें',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: 'अकाउंट कोटा',
@@ -4597,7 +4597,17 @@
       if (typeof G.fetch === 'function') {
         const res = await G.fetch(`${state.studioUrl}/api/studio/open`, { method: 'POST' });
         if (res && res.ok) {
-          openedNatively = true;
+          let data = null;
+          if (typeof res.json === 'function') {
+            try {
+              data = await res.json();
+            } catch {
+              data = null;
+            }
+          }
+          if (!data || data.ok !== false) {
+            openedNatively = true;
+          }
         }
       }
     } catch {
