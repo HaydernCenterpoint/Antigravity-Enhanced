@@ -13,6 +13,8 @@
     "node": ">=22.0.0"
   },
   "scripts": {
+    "app": "node cli/desktop-app.mjs",
+    "desktop": "node cli/desktop-app.mjs",
     "studio": "node cli/studio.mjs",
     "daemon": "node sidecars/daemon/main.mjs",
     "inject": "node cli/inject.mjs",

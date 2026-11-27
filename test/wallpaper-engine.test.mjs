@@ -12,11 +12,13 @@ import {
   decodePngToRgba,
   decodeR8,
   decodeRg88,
+  decodeTexToRgba,
   decompressLz4Block,
   downscaleRgbaBilinear,
   encodeRgbaToPng,
   extractSceneBackground,
   extractSceneBundle,
+  parseMdlPuppet,
   parsePkgEntries,
   parseTexAndExtractImage,
   parseTexsBlock,
@@ -30,6 +32,7 @@ import {
   detectCaptureTools,
   encodeBgraProcessToMp4,
   ensureCaptureHelper,
+  resolveSceneEntryFile,
 } from '../src/wallpaper/we-capture.mjs';
 import { extractSteamLibraryPaths, parseVdf } from '../src/wallpaper/vdf-parser.mjs';
 import { fetchWorkshopMetadata, parseWorkshopInput } from '../src/wallpaper/workshop-lookup.mjs';
@@ -807,15 +810,15 @@ test('v4 exact-only extraction replaces v3 synthetic scene-bundle, preserves cap
       previewPath: path.join(sceneDir, 'preview.gif'),
     };
 
-    // 1. Fresh v4 install emits exact scene-image (NOT synthetic scene-bundle!)
+    // 1. Fresh v5 install emits exact scene-image (NOT synthetic scene-bundle!)
     const record = vault.installFromWallpaperEngine(weItem);
     assert.equal(record.kind, 'scene-image');
     assert.equal(record.extractorVersion, SCENE_EXTRACTOR_VERSION);
-    assert.equal(record.extractorVersion, 4);
+    assert.equal(record.extractorVersion, 5);
     assert.equal(record.bundlePath, undefined);
     assert.equal(record.sourceDir, sceneDir);
 
-    // 2. Simulate a legacy v3 scene-bundle entry -> v4 upgradeScenePreviews() converts it back to scene-image and cleans leftovers
+    // 2. Simulate a legacy v3 scene-bundle entry -> v5 upgradeScenePreviews() converts it back to scene-image and cleans leftovers
     const itemDir = path.join(vault.wallpapersDir, record.id);
     const fakeBundle = path.join(itemDir, 'scene-bundle.json');
     const fakeAssets = path.join(itemDir, 'assets');
@@ -833,7 +836,7 @@ test('v4 exact-only extraction replaces v3 synthetic scene-bundle, preserves cap
     assert.equal(upgCount, 1);
     const cleaned = vault.get(record.id);
     assert.equal(cleaned.kind, 'scene-image');
-    assert.equal(cleaned.extractorVersion, 4);
+    assert.equal(cleaned.extractorVersion, 5);
     assert.equal(cleaned.bundlePath, undefined);
     assert.equal(cleaned.assetDir, undefined);
     assert.equal(cleaned.sceneStats, undefined);
@@ -931,25 +934,354 @@ test('we-capture builds valid WE -playInWindow CLI args, compiles C# helper via 
   }
 });
 
-test('real Workshop v4 exact fixture check (Lonely Cat -> scene-image, Bonfire -> scene-spritesheet, grass -> video)', () => {
+test('v5 multi-layer compositor handles BG + foreground alpha, additive blend, conditional visibility, TEXS frame-0, opacity masks, puppet skinning, and v4->v5 upgrade', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-v5-comp-'));
+  try {
+    const makeSolidRgba = (w, h, r, g, b, a) => {
+      const buf = Buffer.alloc(w * h * 4);
+      for (let i = 0; i < buf.length; i += 4) {
+        buf[i] = r;
+        buf[i + 1] = g;
+        buf[i + 2] = b;
+        buf[i + 3] = a;
+      }
+      return buf;
+    };
+    const wrapRgbaTex = (w, h, rgba, texsTail = null) => {
+      const parts = [
+        buildTexHeader({ format: 0, flags: texsTail ? 7 : 2, texW: w, texH: h, imgW: w, imgH: h, texbVer: 'TEXB0003' }),
+        buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: w, height: h, data: rgba }] }),
+      ];
+      if (texsTail) parts.push(texsTail);
+      return Buffer.concat(parts);
+    };
+
+    // 1. Multi-layer scene (64x64 ortho):
+    // - BG: dark blue (20, 40, 80, 255)
+    // - Foreground default suit (suit == "1"): red square (220, 30, 30, 255) at center (32, 32), size 20x20, with R8 opacity mask (left half 255, right half 0)
+    // - Hidden alt suit (suit == "2"): bright yellow (255, 255, 0, 255) — MUST NOT render!
+    // - Additive glow layer (colorBlendMode: 9): green (0, 100, 0, 255) at top-left (8, 56 in WE Y-up => top-left 0..16, 0..16 in Y-down)
+    // - TEXS spritesheet overlay (2 frames: frame 0 = cyan (0, 200, 200), frame 1 = magenta (200, 0, 200)) at bottom-right (56, 8 in WE Y-up => x=48..64, y=48..64 in Y-down)
+    // - UI widget layer ("Clock") — MUST be skipped!
+    const sceneDir = path.join(tempDir, 'multi-scene');
+    fs.mkdirSync(sceneDir, { recursive: true });
+    fs.writeFileSync(path.join(sceneDir, 'preview.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    fs.writeFileSync(
+      path.join(sceneDir, 'project.json'),
+      JSON.stringify({
+        title: 'Multi-Layer Test Scene',
+        type: 'scene',
+        file: 'scene.json',
+        preview: 'preview.jpg',
+        general: {
+          properties: {
+            suit: { type: 'combo', value: '1' },
+            enableglow: { type: 'bool', value: true },
+          },
+        },
+      })
+    );
+
+    const bgTex = wrapRgbaTex(64, 64, makeSolidRgba(64, 64, 20, 40, 80, 255));
+    const suit1Tex = wrapRgbaTex(20, 20, makeSolidRgba(20, 20, 220, 30, 30, 255));
+    const suit2Tex = wrapRgbaTex(20, 20, makeSolidRgba(20, 20, 255, 255, 0, 255));
+    const glowTex = wrapRgbaTex(16, 16, makeSolidRgba(16, 16, 0, 100, 0, 255));
+    const clockTex = wrapRgbaTex(16, 16, makeSolidRgba(16, 16, 255, 255, 255, 255));
+
+    // R8 opacity mask (20x20): left half = 255, right half = 0
+    const maskR8 = Buffer.alloc(20 * 20);
+    for (let y = 0; y < 20; y++) {
+      for (let x = 0; x < 20; x++) {
+        maskR8[y * 20 + x] = x < 10 ? 255 : 0;
+      }
+    }
+    const maskTex = Buffer.concat([
+      buildTexHeader({ format: 9, flags: 2, texW: 20, texH: 20, imgW: 20, imgH: 20, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 20, height: 20, data: maskR8 }] }),
+    ]);
+
+    // 32x16 TEXS spritesheet: frame 0 (0..16) = cyan (0, 200, 200), frame 1 (16..32) = magenta (200, 0, 200)
+    const spriteRgba = Buffer.alloc(32 * 16 * 4);
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 32; x++) {
+        const off = (y * 32 + x) * 4;
+        if (x < 16) {
+          spriteRgba[off] = 0;
+          spriteRgba[off + 1] = 200;
+          spriteRgba[off + 2] = 200;
+          spriteRgba[off + 3] = 255;
+        } else {
+          spriteRgba[off] = 200;
+          spriteRgba[off + 1] = 0;
+          spriteRgba[off + 2] = 200;
+          spriteRgba[off + 3] = 255;
+        }
+      }
+    }
+    const spriteTex = wrapRgbaTex(
+      32,
+      16,
+      spriteRgba,
+      buildTexsTail({
+        version: 'TEXS0003',
+        gifW: 16,
+        gifH: 16,
+        frames: [
+          { x: 0, y: 0, width: 16, height: 16, duration: 0.1 },
+          { x: 16, y: 0, width: 16, height: 16, duration: 0.1 },
+        ],
+      })
+    );
+
+    const sceneJson = {
+      general: { orthogonalprojection: { width: 64, height: 64 }, clearcolor: '0 0 0' },
+      objects: [
+        { id: 1, name: 'Background', visible: true, image: 'models/bg.json', origin: '32 32 0', size: '64 64' },
+        {
+          id: 2,
+          name: 'HeroGroup',
+          visible: true,
+          origin: '32 32 0',
+          scale: '1 1 1',
+        },
+        {
+          id: 3,
+          parent: 2,
+          name: 'Suit1',
+          visible: { user: { name: 'suit', condition: '1' }, value: true },
+          image: 'models/suit1.json',
+          origin: '0 0 0',
+          size: '20 20',
+          effects: [{ file: 'effects/opacity/effect.json', visible: true, passes: [{ constantshadervalues: { alpha: 1 }, textures: [null, 'masks/half_mask'] }] }],
+        },
+        {
+          id: 4,
+          parent: 2,
+          name: 'Suit2Hidden',
+          visible: { user: { name: 'suit', condition: '2' }, value: false },
+          image: 'models/suit2.json',
+          origin: '0 0 0',
+          size: '20 20',
+        },
+        {
+          id: 5,
+          name: 'GlowAdditive',
+          visible: { user: 'enableglow', value: true },
+          colorBlendMode: 9,
+          image: 'models/glow.json',
+          origin: '8 56 0',
+          size: '16 16',
+        },
+        {
+          id: 6,
+          name: 'NeonSignSprite',
+          visible: true,
+          image: 'models/sign.json',
+          origin: '56 8 0',
+          size: '16 16',
+        },
+        {
+          id: 7,
+          name: 'Clock',
+          visible: true,
+          image: 'models/clock.json',
+          origin: '32 56 0',
+          size: '16 16',
+        },
+      ],
+    };
+
+    const mkModel = (m) => Buffer.from(JSON.stringify({ material: `materials/${m}.json` }));
+    const mkMat = (t) => Buffer.from(JSON.stringify({ passes: [{ blending: 'translucent', textures: [t] }] }));
+
+    const pkg = buildSyntheticPkg([
+      { name: 'scene.json', data: Buffer.from(JSON.stringify(sceneJson)) },
+      { name: 'models/bg.json', data: mkModel('bg') },
+      { name: 'materials/bg.json', data: mkMat('bg') },
+      { name: 'materials/bg.tex', data: bgTex },
+      { name: 'models/suit1.json', data: mkModel('suit1') },
+      { name: 'materials/suit1.json', data: mkMat('suit1') },
+      { name: 'materials/suit1.tex', data: suit1Tex },
+      { name: 'models/suit2.json', data: mkModel('suit2') },
+      { name: 'materials/suit2.json', data: mkMat('suit2') },
+      { name: 'materials/suit2.tex', data: suit2Tex },
+      { name: 'models/glow.json', data: mkModel('glow') },
+      { name: 'materials/glow.json', data: mkMat('glow') },
+      { name: 'materials/glow.tex', data: glowTex },
+      { name: 'models/sign.json', data: mkModel('sign') },
+      { name: 'materials/sign.json', data: mkMat('sign') },
+      { name: 'materials/sign.tex', data: spriteTex },
+      { name: 'models/clock.json', data: mkModel('clock') },
+      { name: 'materials/clock.json', data: mkMat('clock') },
+      { name: 'materials/clock.tex', data: clockTex },
+      { name: 'materials/masks/half_mask.tex', data: maskTex },
+    ]);
+    fs.writeFileSync(path.join(sceneDir, 'scene.pkg'), pkg);
+
+    // Direct decodeTexToRgba frame-0 check on spritesheet
+    const decSprite = decodeTexToRgba(spriteTex, { firstFrameOnly: true });
+    assert.equal(decSprite.width, 16);
+    assert.equal(decSprite.height, 16);
+    assert.deepEqual([...decSprite.rgba.subarray(0, 4)], [0, 200, 200, 255]);
+
+    const res = extractSceneBackground(sceneDir);
+    assert.ok(res);
+    assert.equal(res.ext, '.png');
+    assert.equal(res.width, 64);
+    assert.equal(res.height, 64);
+    assert.equal(res.spritesheet, undefined);
+    assert.equal(res.compositedLayers, 4); // BG + Suit1 + GlowAdditive + NeonSignSprite (Suit2 hidden, Clock skipped)
+
+    const dec = decodePngToRgba(res.data);
+    const pxAt = (x, y) => {
+      const o = (y * dec.width + x) * 4;
+      return [dec.rgba[o], dec.rgba[o + 1], dec.rgba[o + 2], dec.rgba[o + 3]];
+    };
+
+    // Suit1 left half (x=26, y=32): opaque red (220, 30, 30, 255) — NOT yellow Suit2!
+    assert.deepEqual(pxAt(26, 32), [220, 30, 30, 255]);
+    // Suit1 right half (x=37, y=32): masked out by R8 opacity mask -> BG dark blue (20, 40, 80, 255)!
+    assert.deepEqual(pxAt(37, 32), [20, 40, 80, 255]);
+    // Additive glow at top-left (x=8, y=8): BG (20,40,80) + (0,100,0) = (20, 140, 80, 255)!
+    assert.deepEqual(pxAt(8, 8), [20, 140, 80, 255]);
+    // Spritesheet overlay at bottom-right (x=56, y=56): frame 0 cyan (0, 200, 200, 255) — NOT frame 1 magenta!
+    assert.deepEqual(pxAt(56, 56), [0, 200, 200, 255]);
+    // Clock area at top-center (x=32, y=8): skipped -> BG dark blue (20, 40, 80, 255)!
+    assert.deepEqual(pxAt(32, 8), [20, 40, 80, 255]);
+
+    // 2. Verify synthetic MDLV + MDLS + MDLA puppet parser (52B stride 0x01800009, 1 quad = 4 verts / 2 tris, 1 bone animated +20px X)
+    const matStr = Buffer.from('materials/p.json\0', 'utf8');
+    const mdlHead = Buffer.alloc(21 + matStr.length + 8);
+    Buffer.from('MDLV0016\0', 'ascii').copy(mdlHead, 0);
+    matStr.copy(mdlHead, 21);
+    const vFmtPos = 21 + matStr.length;
+    mdlHead.writeUInt32LE(0x01800009, vFmtPos);
+    mdlHead.writeUInt32LE(4 * 52, vFmtPos + 4);
+    const vBuf = Buffer.alloc(4 * 52);
+    const quadVerts = [
+      [-10, -10, 0, 1],
+      [10, -10, 1, 1],
+      [10, 10, 1, 0],
+      [-10, 10, 0, 0],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const o = i * 52;
+      vBuf.writeFloatLE(quadVerts[i][0], o);
+      vBuf.writeFloatLE(quadVerts[i][1], o + 4);
+      vBuf.writeInt32LE(0, o + 12); // bone 0
+      vBuf.writeFloatLE(1.0, o + 28); // weight 1.0
+      vBuf.writeFloatLE(quadVerts[i][2], o + 44);
+      vBuf.writeFloatLE(quadVerts[i][3], o + 48);
+    }
+    const idxBuf = Buffer.alloc(4 + 12);
+    idxBuf.writeUInt32LE(12, 0);
+    [0, 1, 2, 0, 2, 3].forEach((vi, k) => idxBuf.writeUInt16LE(vi, 4 + k * 2));
+    const mdlsBuf = Buffer.alloc(9 + 4 + 4 + 1 + 4 + 4 + 4 + 64 + 1);
+    Buffer.from('MDLS0002\0', 'ascii').copy(mdlsBuf, 0);
+    mdlsBuf.writeUInt32LE(1, 13); // boneCount = 1
+    mdlsBuf.writeInt32LE(-1, 22); // parent = -1
+    mdlsBuf.writeUInt32LE(64, 26); // matBytes = 64
+    const idMat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    idMat.forEach((mv, k) => mdlsBuf.writeFloatLE(mv, 30 + k * 4));
+    const parsedMdl = parseMdlPuppet(Buffer.concat([mdlHead, vBuf, idxBuf, mdlsBuf]));
+    assert.ok(parsedMdl);
+    assert.equal(parsedMdl.vCount, 4);
+    assert.equal(parsedMdl.indices.length, 6);
+    assert.equal(parsedMdl.bones.length, 1);
+
+    // 3. v4 -> v5 upgrade upgrades v4 scene-image while preserving capturedFromWe & native video
+    const vaultDir = path.join(tempDir, 'vault-v5');
+    const vault = new WallpaperVault(vaultDir);
+    vault.load();
+    const weItem = {
+      sourceKey: 'we-ws-555001',
+      workshopId: '555001',
+      title: 'Multi-Layer Test Scene',
+      type: 'scene',
+      folderDir: sceneDir,
+      previewPath: path.join(sceneDir, 'preview.jpg'),
+    };
+    const v4ItemDir = path.join(vaultDir, 'we-ws-555001');
+    const capItemDir = path.join(vaultDir, 'we-ws-555002');
+    fs.mkdirSync(v4ItemDir, { recursive: true });
+    fs.mkdirSync(capItemDir, { recursive: true });
+    fs.writeFileSync(path.join(v4ItemDir, 'scene-bg.png'), encodeRgbaToPng(makeSolidRgba(64, 64, 20, 40, 80, 255), 64, 64, 64));
+    fs.writeFileSync(path.join(capItemDir, 'we-capture.mp4'), Buffer.from('CAPTURED_MP4'));
+    vault.items = [
+      {
+        id: 'we-ws-555001',
+        sourceKey: 'we-ws-555001',
+        workshopId: '555001',
+        title: 'Multi-Layer Test Scene',
+        kind: 'scene-image',
+        originalType: 'scene',
+        mediaRel: 'scene-bg.png',
+        previewRel: 'preview.jpg',
+        sizeBytes: 100,
+        width: 64,
+        height: 64,
+        extractorVersion: 4,
+      },
+      {
+        id: 'we-ws-555002',
+        sourceKey: 'we-ws-555002',
+        workshopId: '555002',
+        title: 'Captured Scene',
+        kind: 'video',
+        originalType: 'scene',
+        mediaRel: 'we-capture.mp4',
+        previewRel: 'preview.jpg',
+        capturedFromWe: true,
+        extractorVersion: 4,
+      },
+    ];
+    vault.save();
+
+    const upgradedCount = vault.upgradeScenePreviews([weItem, { ...weItem, sourceKey: 'we-ws-555002', workshopId: '555002' }]);
+    assert.equal(upgradedCount, 1);
+    assert.equal(vault.get('we-ws-555001').extractorVersion, 5);
+    assert.equal(vault.get('we-ws-555002').kind, 'video');
+    assert.equal(vault.get('we-ws-555002').capturedFromWe, true);
+    assert.equal(vault.upgradeScenePreviews([weItem]), 0); // Idempotent
+
+    // 4. resolveSceneEntryFile prefers project.json over scene.pkg
+    assert.equal(path.basename(resolveSceneEntryFile(sceneDir)), 'project.json');
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('real Workshop v5 exact fixture check (Lonely Cat -> 2K composited scene-image, Bonfire -> scene-spritesheet, Hero X -> composited scene-image, grass -> video)', () => {
   const scan = scanWallpaperEngineLibrary();
   const lonely = scan.items.find((i) => i.workshopId === '3299228616');
   const bonfire = scan.items.find((i) => i.workshopId === '2325500626');
+  const heroX = scan.items.find((i) => i.workshopId === '3465847096');
   const grass = scan.items.find((i) => i.workshopId === '3232161614');
   if (!lonely || !bonfire) return;
 
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-real-v4-'));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-real-v5-'));
   try {
     const lonelyRes = extractSceneBundle(lonely.folderDir, path.join(tempDir, 'lonely'));
     assert.equal(lonelyRes.kind, 'scene-image');
-    assert.equal(lonelyRes.width, 1920);
-    assert.equal(lonelyRes.height, 1080);
+    assert.equal(lonelyRes.width, 2560);
+    assert.equal(lonelyRes.height, 1440);
 
     const bonfireRes = extractSceneBundle(bonfire.folderDir, path.join(tempDir, 'bonfire'));
     assert.equal(bonfireRes.kind, 'scene-spritesheet');
     assert.equal(bonfireRes.width, 770);
     assert.equal(bonfireRes.height, 370);
     assert.equal(bonfireRes.spritesheet.frames.length, 16);
+
+    if (heroX) {
+      const heroRes = extractSceneBundle(heroX.folderDir, path.join(tempDir, 'herox'));
+      assert.equal(heroRes.kind, 'scene-image');
+      assert.equal(heroRes.width, 1366);
+      assert.equal(heroRes.height, 768);
+      const dec = decodePngToRgba(fs.readFileSync(heroRes.filePath));
+      // Center chest/tie region (x=660, y=220) must be opaque non-transparent composited artwork
+      const o = (220 * dec.width + 660) * 4;
+      assert.equal(dec.rgba[o + 3], 255);
+    }
 
     if (grass) {
       const grassRes = extractSceneBundle(grass.folderDir, path.join(tempDir, 'grass'));

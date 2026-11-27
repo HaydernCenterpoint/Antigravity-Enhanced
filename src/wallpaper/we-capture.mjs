@@ -32,6 +32,10 @@ namespace AtelierWeCapture {
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr dpiContext);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    private static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
 
     private const uint PW_RENDERFULLCONTENT = 0x00000002;
     private const uint WM_CLOSE = 0x0010;
@@ -99,8 +103,25 @@ namespace AtelierWeCapture {
       return 0;
     }
 
+    private static bool IsWallpaperEngineProcess(IntPtr hWnd) {
+      try {
+        uint pid = 0;
+        GetWindowThreadProcessId(hWnd, out pid);
+        if (pid == 0) return false;
+        using (var proc = Process.GetProcessById((int)pid)) {
+          string name = proc.ProcessName ?? "";
+          return name.IndexOf("wallpaper", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+      } catch {
+        return false;
+      }
+    }
+
     private static IntPtr FindWindowByTitle(string title) {
-      IntPtr match = IntPtr.Zero;
+      IntPtr exactWe = IntPtr.Zero;
+      IntPtr exactAny = IntPtr.Zero;
+      IntPtr subWe = IntPtr.Zero;
+      IntPtr subAny = IntPtr.Zero;
       EnumWindows((h, l) => {
         if (!IsWindowVisible(h)) return true;
         int len = GetWindowTextLength(h);
@@ -108,21 +129,32 @@ namespace AtelierWeCapture {
         var sb = new StringBuilder(len + 2);
         GetWindowText(h, sb, sb.Capacity);
         string text = sb.ToString();
-        if (string.Equals(text, title, StringComparison.OrdinalIgnoreCase) ||
-            text.IndexOf(title, StringComparison.OrdinalIgnoreCase) >= 0) {
-          RECT r;
-          if (GetWindowRect(h, out r) && (r.Right - r.Left) >= 64 && (r.Bottom - r.Top) >= 64) {
-            match = h;
-            return false;
-          }
-        }
+        bool isExact = string.Equals(text, title, StringComparison.OrdinalIgnoreCase);
+        bool isSub = !isExact && text.IndexOf(title, StringComparison.OrdinalIgnoreCase) >= 0;
+        if (!isExact && !isSub) return true;
+        RECT r;
+        if (!GetWindowRect(h, out r) || (r.Right - r.Left) < 64 || (r.Bottom - r.Top) < 64) return true;
+        bool isWe = IsWallpaperEngineProcess(h);
+        if (isExact && isWe) { exactWe = h; return false; }
+        if (isExact && exactAny == IntPtr.Zero) exactAny = h;
+        else if (isSub && isWe && subWe == IntPtr.Zero) subWe = h;
+        else if (isSub && subAny == IntPtr.Zero) subAny = h;
         return true;
       }, IntPtr.Zero);
-      return match;
+      if (exactWe != IntPtr.Zero) return exactWe;
+      if (exactAny != IntPtr.Zero) return exactAny;
+      if (subWe != IntPtr.Zero) return subWe;
+      return subAny;
     }
 
     private static int CaptureWindow(string title, int outW, int outH, int fps, double durationSec, int warmupMs, int timeoutMs, bool closeOnExit) {
-      try { SetProcessDPIAware(); } catch { }
+      try {
+        if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
+          SetProcessDPIAware();
+        }
+      } catch {
+        try { SetProcessDPIAware(); } catch { }
+      }
 
       IntPtr target = IntPtr.Zero;
       var findSw = Stopwatch.StartNew();
@@ -146,6 +178,7 @@ namespace AtelierWeCapture {
         double frameIntervalMs = 1000.0 / Math.Max(1, fps);
         int byteCount = outW * outH * 4;
         byte[] rawBuf = new byte[byteCount];
+        bool hasLastGoodFrame = false;
         int captured = 0;
 
         using (Stream stdout = Console.OpenStandardOutput())
@@ -186,6 +219,10 @@ namespace AtelierWeCapture {
 
               if (!ok) {
                 Console.Error.WriteLine("WARN: PrintWindow returned false on frame " + f);
+                if (hasLastGoodFrame) {
+                  stdout.Write(rawBuf, 0, byteCount);
+                  captured++;
+                }
                 continue;
               }
 
@@ -211,6 +248,7 @@ namespace AtelierWeCapture {
               }
 
               stdout.Write(rawBuf, 0, byteCount);
+              hasLastGoodFrame = true;
               captured++;
             }
             stdout.Flush();
@@ -514,7 +552,12 @@ export function encodeBgraProcessToMp4({ sourceProc, ffmpegPath, width, height, 
         return;
       }
       try {
-        fs.renameSync(tmpOut, outputPath);
+        try {
+          fs.renameSync(tmpOut, outputPath);
+        } catch {
+          fs.copyFileSync(tmpOut, outputPath);
+          cleanupTmp();
+        }
         const stat = fs.statSync(outputPath);
         settled = true;
         resolve({ outputPath, sizeBytes: stat.size, width, height, fps });

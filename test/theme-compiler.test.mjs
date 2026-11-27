@@ -70,6 +70,9 @@ test('auto mode emits both dark and light host selectors and applies accent + ch
   assert.equal(css.includes('[data-testid="model-selector-panel"] :is([role="separator"], hr)'), true);
   assert.equal(css.includes('[role="menu"] [data-testid="model-selector-panel"]'), true);
   assert.equal(css.includes('[data-ag-atelier-stealth-submenu="1"]'), true);
+  assert.equal(css.includes('[data-testid="model-selector-view-usage"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-hidden-usage-row="1"]'), true);
+  assert.equal(css.includes('[data-ag-atelier-usage-footer="1"]'), true);
   assert.equal(css.includes('.ag-atelier-inline-drawer'), true);
   assert.equal(css.includes('@keyframes ag-atelier-effort-flow'), true);
   assert.equal(css.includes('[role="menu"]'), true);
@@ -116,6 +119,8 @@ test('auto mode emits both dark and light host selectors and applies accent + ch
   assert.equal(css.includes('[data-side-panel-strip="true"]'), true);
   assert.equal(css.includes('[data-side-panel-body="true"]'), true);
   assert.equal(css.includes('scrollbar-width: none !important;'), true);
+  assert.equal(css.includes('[data-testid="overlay-scrollbar"]'), true);
+  assert.equal(css.includes('[data-testid="overlay-scrollbar-thumb"]'), true);
   assert.equal(css.includes('[class*="@container/titlebar"]'), true);
   assert.equal(css.includes('data-ag-atelier-hole-clipped="1"'), true);
   assert.equal(css.includes('[data-pane-id]:not([data-has-browser-hole="true"])'), true);
@@ -360,9 +365,13 @@ function createMockBrowserEnv({ storageMap = new Map(), withHead = false, withBo
         }
         if (p.startsWith('#')) return this.id === p.slice(1);
         if (p.startsWith('.')) return this.classList.contains(p.slice(1));
-        if (p === 'video') return this.tagName === 'VIDEO';
-        if (p === 'img') return this.tagName === 'IMG';
-        const tagAttrM = /^([a-z]+)\[([^=\]]+)(?:="([^"]*)")?\]$/i.exec(p);
+        if (/^[a-z][a-z0-9-]*$/i.test(p)) return this.tagName === p.toUpperCase();
+        const attrOpM = /^\[([^=\^*~|\]]+)(\*|\^)="([^"]*)"\]$/.exec(p);
+        if (attrOpM) {
+          const val = String(this.getAttribute(attrOpM[1]) || '');
+          return attrOpM[2] === '*' ? val.includes(attrOpM[3]) : val.startsWith(attrOpM[3]);
+        }
+        const tagAttrM = /^([a-z][a-z0-9-]*)\[([^=\]]+)(?:="([^"]*)")?\]$/i.exec(p);
         if (tagAttrM) {
           if (this.tagName !== tagAttrM[1].toUpperCase()) return false;
           return tagAttrM[3] !== undefined ? this.getAttribute(tagAttrM[2]) === tagAttrM[3] : this.hasAttribute(tagAttrM[2]);
@@ -441,6 +450,25 @@ function createMockBrowserEnv({ storageMap = new Map(), withHead = false, withBo
     createElement: (tag) => new MockElement(tag),
     createElementNS: (_ns, tag) => new MockElement(tag),
     createTextNode: (t) => ({ nodeType: 3, nodeValue: String(t), remove() {}, parentNode: null }),
+    createTreeWalker(rootNode) {
+      const nodes = [];
+      const collect = (n) => {
+        if (!n) return;
+        for (const ch of n.children || []) {
+          if (ch.nodeType === 3) {
+            nodes.push(ch);
+          } else if (ch.nodeType === 1) {
+            if (ch._textContent && (!ch.children || ch.children.length === 0)) {
+              nodes.push({ nodeType: 3, nodeValue: ch._textContent, parentNode: ch, parentElement: ch });
+            }
+            collect(ch);
+          }
+        }
+      };
+      collect(rootNode);
+      let idx = 0;
+      return { nextNode: () => (idx < nodes.length ? nodes[idx++] : null) };
+    },
     getElementById(id) {
       const walk = (node) => {
         if (!node) return null;
@@ -737,4 +765,274 @@ test('in-app runtime tags docked environment selector bar, wrapper, and composer
   assert.equal(gridWrap.getAttribute('data-ag-atelier-env-bar-wrap'), null);
   assert.equal(dockedCard.getAttribute('data-ag-atelier-env-docked'), null);
   assert.equal(dockedCard.getAttribute('data-ag-atelier-env-full'), null);
+});
+
+test('compiler isolates active Side Panel terminals from backdrop-filter, textarea overrides, universal scrollbars, and global :has() storms', () => {
+  const css = compileThemeCss({
+    theme: { enabled: true, preset: 'midnight-glass', mode: 'dark', glassEnabled: true, glassBlur: 22 },
+  });
+
+  // Active terminal gets clean GPU-isolated backing without backdrop-filter blur repaints
+  assert.equal(css.includes('[data-side-panel-body="true"][data-ag-atelier-has-terminal="1"]'), true);
+  assert.equal(css.includes('[data-testid="terminal-tab-surface"]'), true);
+  assert.equal(css.includes('isolation: isolate;'), true);
+  assert.equal(css.includes('.xterm .xterm-helper-textarea'), true);
+
+  // Generic side-panel textarea rules MUST exclude .xterm-helper-textarea
+  assert.equal(css.includes('textarea:not(.xterm-helper-textarea)'), true);
+
+  // Universal side-panel wildcard scrollbar rule and expensive global/side-panel :has() rules must be eliminated
+  assert.equal(css.includes('[data-side-panel-body="true"] *'), false);
+  assert.equal(css.includes(':has([data-browser-hole="true"])'), false);
+  assert.equal(css.includes('div:has(> div > button[aria-label="Good response"])'), false);
+  assert.equal(css.includes('div:has(> [data-testid="toggle-aux-sidebar"])'), false);
+  assert.equal(css.includes('.surface-composer:has('), false);
+
+  // Non-terminal side panel views still preserve frosted glass
+  assert.equal(
+    css.includes(
+      '[data-side-panel-body="true"]:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]):not([data-ag-atelier-side-hole="1"]):not([data-ag-atelier-has-terminal="1"])'
+    ),
+    true
+  );
+});
+
+test('in-app runtime tags active Side Panel terminal without stealing focus and excludes .xterm DOM churn from observer rescans', () => {
+  const env = createMockBrowserEnv({ withHead: true, withBody: true });
+  const { doc, win } = env;
+
+  const sideBody = doc.createElement('div');
+  sideBody.setAttribute('data-side-panel-body', 'true');
+  const termSurface = doc.createElement('div');
+  termSurface.setAttribute('data-testid', 'terminal-tab-surface');
+  const xterm = doc.createElement('div');
+  xterm.className = 'terminal xterm xterm-dom-renderer-owner-1';
+  const rows = doc.createElement('div');
+  rows.className = 'xterm-rows';
+  const helper = doc.createElement('textarea');
+  helper.className = 'xterm-helper-textarea';
+  xterm.appendChild(rows);
+  xterm.appendChild(helper);
+  termSurface.appendChild(xterm);
+  sideBody.appendChild(termSurface);
+  doc.body.appendChild(sideBody);
+
+  // Track focus stability
+  doc.activeElement = helper;
+  let focusSteals = 0;
+  helper.blur = () => {
+    focusSteals += 1;
+  };
+
+  const payload = {
+    config: {
+      theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' },
+      wallpaper: { enabled: true, activeId: 'wp-1' },
+      composer: { showContextMeter: false, showModelLogos: false },
+      ui: { language: 'en', showQuickLauncher: false },
+    },
+    compiledCss: compileThemeCss({ theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' } }),
+    vault: [{ id: 'wp-1', kind: 'scene-image', mediaRel: 'bg.png', sizeBytes: 100 }],
+    studioUrl: 'http://127.0.0.1:19420',
+  };
+
+  vm.runInNewContext(RUNTIME_SRC, win);
+  win.__AG_ATELIER__.applyUpdate(payload);
+
+  // Terminal presence detected cleanly on side panel body
+  assert.equal(sideBody.getAttribute('data-ag-atelier-has-terminal'), '1');
+  assert.equal(doc.activeElement, helper);
+  assert.equal(focusSteals, 0);
+  assert.equal(helper.parentNode, xterm);
+
+  // Instrument querySelectorAll to prove xterm row churn schedules ZERO observer rescans
+  let qsaCallsDuringChurn = 0;
+  const origQsa = doc.querySelectorAll;
+  doc.querySelectorAll = (sel) => {
+    qsaCallsDuringChurn += 1;
+    return origQsa.call(doc, sel);
+  };
+
+  for (let i = 0; i < 40; i++) {
+    const row = doc.createElement('div');
+    const span = doc.createElement('span');
+    span.textContent = `output line ${i}`;
+    row.appendChild(span);
+    rows.appendChild(row);
+  }
+  doc.querySelectorAll = origQsa;
+  assert.equal(qsaCallsDuringChurn, 0, 'mutations inside .xterm must trigger zero document querySelectorAll rescans');
+  assert.equal(doc.activeElement, helper);
+
+  // Removing terminal surface clears data-ag-atelier-has-terminal so frosted glass resumes on non-terminal tabs
+  termSurface.remove();
+  assert.equal(sideBody.getAttribute('data-ag-atelier-has-terminal'), null);
+
+  win.__AG_ATELIER__.destroy();
+});
+
+test('Quick Panel renders animated 4-color Settings Gear SVG (not Gemini star), uses adaptive non-clipping sizing, and launches via POST /api/studio/open with fallback', async () => {
+  const env = createMockBrowserEnv({ withHead: true, withBody: true });
+  const { doc, win } = env;
+
+  const fetchCalls = [];
+  const openCalls = [];
+  let fetchMode = 'ok';
+  win.fetch = async (url, init) => {
+    fetchCalls.push({ url, method: init?.method || 'GET' });
+    if (fetchMode === 'throw') throw new Error('network error');
+    if (fetchMode === 'fail') return { ok: false, status: 500 };
+    return { ok: true, status: 200, json: async () => ({ ok: true, mode: 'native-webview2' }) };
+  };
+  win.open = (...args) => openCalls.push(args);
+
+  const payload = {
+    config: {
+      theme: { enabled: true, preset: 'midnight-glass', mode: 'dark', glassBlur: 22, customCssEnabled: false },
+      wallpaper: { enabled: false, activeId: '', opacity: 0.72, blur: 0, dim: 0.3 },
+      composer: { showContextMeter: true, showModelLogos: true },
+      ui: { language: 'en', showQuickLauncher: true },
+    },
+    compiledCss: compileThemeCss({ theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' } }),
+    vault: [],
+    studioUrl: 'http://127.0.0.1:19420',
+  };
+
+  vm.runInNewContext(RUNTIME_SRC, win);
+  win.__AG_ATELIER__.applyUpdate(payload);
+
+  const host = doc.getElementById('ag-atelier-panel-host');
+  assert.ok(host && host.shadowRoot, 'Quick Panel Shadow DOM must mount');
+
+  // Verify adaptive non-clipping Quick Panel CSS
+  const shadowStyle = host.shadowRoot.querySelectorAll('style')[0];
+  assert.ok(shadowStyle);
+  const css = shadowStyle.textContent;
+  assert.equal(css.includes('height: auto;'), true);
+  assert.equal(css.includes('max-height: min(472px, calc(100vh - 96px));'), true);
+  assert.equal(css.includes('width: 304px;'), true);
+  assert.equal(css.includes('height: 372px'), false, 'cramped fixed height: 372px must be removed');
+  assert.equal(css.includes('tabular-nums'), true);
+  assert.equal(css.includes('prefers-reduced-motion: reduce'), true);
+  assert.equal(css.includes('#4285F4, #EA4335, #FBBC05, #34A853, #4285F4'), true);
+
+  // Verify FAB (.launcher) renders animated 4-color Settings Gear SVG (NOT Gemini sparkle)
+  const launcher = host.shadowRoot.querySelector('.launcher');
+  assert.ok(launcher);
+  const fabSvg = launcher.querySelector('svg[data-icon="settings-gear"]');
+  assert.ok(fabSvg, 'FAB must render settings-gear SVG');
+  assert.equal(fabSvg.getAttribute('viewBox'), '0 0 24 24');
+  const fabStops = fabSvg.querySelectorAll('stop').map((s) => s.getAttribute('stop-color'));
+  assert.deepEqual(fabStops, ['#4285F4', '#EA4335', '#FBBC05', '#34A853', '#4285F4']);
+  assert.equal(fabSvg.querySelectorAll('animateTransform').length, 1);
+  const fabPath = fabSvg.querySelector('path')?.getAttribute('d') || '';
+  assert.equal(fabPath.includes('M12 2L14.6'), false, 'FAB must not render Gemini star path');
+
+  // Open Quick Panel drawer and check header icon + footer button
+  launcher.dispatch('click');
+  assert.equal(launcher.getAttribute('aria-expanded'), 'true');
+  const headBrand = host.shadowRoot.querySelector('.head-brand');
+  assert.ok(headBrand);
+  const headSvg = headBrand.querySelector('svg[data-icon="settings-gear"]');
+  assert.ok(headSvg, 'Quick Panel header must render settings-gear SVG');
+  assert.equal(headSvg.querySelectorAll('animateTransform').length, 1);
+  const headPath = headSvg.querySelector('path')?.getAttribute('d') || '';
+  assert.equal(headPath.includes('M12 2L14.6'), false, 'header must not render Gemini star path');
+
+  // Verify footer studio button calls POST /api/studio/open without window.open when ok
+  const studioBtn = host.shadowRoot.querySelector('.studio-btn');
+  assert.ok(studioBtn);
+  studioBtn.dispatch('click');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetchCalls.length, 1);
+  assert.deepEqual(fetchCalls[0], { url: 'http://127.0.0.1:19420/api/studio/open', method: 'POST' });
+  assert.equal(openCalls.length, 0, 'must not call window.open when POST /api/studio/open succeeds');
+  assert.equal(studioBtn.getAttribute('data-launch-state'), 'opened');
+
+  // Verify fallback to window.open when POST /api/studio/open fails
+  fetchMode = 'fail';
+  studioBtn.dispatch('click');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetchCalls.length, 2);
+  assert.equal(openCalls.length, 1);
+  assert.deepEqual(openCalls[0], ['http://127.0.0.1:19420', '_blank', 'noopener']);
+
+  // Verify fallback when fetch throws
+  fetchMode = 'throw';
+  studioBtn.dispatch('click');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(openCalls.length, 2);
+
+  // Verify Model Selector Gemini brand icon STILL uses Gemini sparkle (not replaced by gear)
+  try {
+    const triggerBtn = doc.createElement('button');
+    triggerBtn.setAttribute('data-testid', 'model-selector-trigger');
+    const spanLabel = doc.createElement('span');
+    spanLabel.textContent = 'Gemini 4 Neon';
+    triggerBtn.appendChild(spanLabel);
+    doc.body.appendChild(triggerBtn);
+    win.__AG_ATELIER__.applyUpdate(payload);
+    const modelLogoSvg = triggerBtn.querySelector('.ag-atelier-model-logo')?.querySelector('svg');
+    assert.ok(modelLogoSvg, 'Model Selector Gemini logo must remain present');
+    assert.equal(modelLogoSvg.getAttribute('data-icon'), null, 'Model Selector Gemini icon must not become settings-gear');
+  } finally {
+    win.__AG_ATELIER__?.destroy();
+  }
+});
+
+test('in-app runtime visually collapses native View Usage row via attributes while keeping it attached in DOM for stealth quota sync', () => {
+  const env = createMockBrowserEnv({ withHead: true, withBody: true });
+  const { doc, win } = env;
+
+  const menu = doc.createElement('div');
+  menu.setAttribute('role', 'menu');
+  const panel = doc.createElement('div');
+  panel.setAttribute('data-testid', 'model-selector-panel');
+  const footerWrap = doc.createElement('div');
+  footerWrap.className = 'flex flex-col gap-0.5';
+  const viewUsage = doc.createElement('div');
+  viewUsage.setAttribute('role', 'menuitem');
+  viewUsage.setAttribute('aria-haspopup', 'menu');
+  viewUsage.setAttribute('data-testid', 'model-selector-view-usage');
+  viewUsage.textContent = 'View Usage';
+  footerWrap.appendChild(viewUsage);
+  panel.appendChild(footerWrap);
+  menu.appendChild(panel);
+  doc.body.appendChild(menu);
+
+  const compiledCss = compileThemeCss({ theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' } });
+  const viewUsageRuleIdx = compiledCss.indexOf('[data-testid="model-selector-view-usage"]');
+  assert.ok(viewUsageRuleIdx > 0);
+  const viewUsageBlock = compiledCss.slice(viewUsageRuleIdx, viewUsageRuleIdx + 420);
+  assert.equal(viewUsageBlock.includes('height: 0 !important;'), true);
+  assert.equal(viewUsageBlock.includes('pointer-events: none !important;'), true);
+  assert.equal(viewUsageBlock.includes('display: none'), false, 'must NOT display:none View Usage so stealth quota sync still works');
+
+  const payload = {
+    config: {
+      theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' },
+      wallpaper: { enabled: false, activeId: '' },
+      composer: { showContextMeter: false, showModelLogos: true },
+      ui: { language: 'en', showQuickLauncher: false },
+    },
+    compiledCss,
+    vault: [],
+    studioUrl: 'http://127.0.0.1:19420',
+  };
+
+  try {
+    vm.runInNewContext(RUNTIME_SRC, win);
+    win.__AG_ATELIER__.applyUpdate(payload);
+
+    // Inline quota bar inserted before View Usage, and View Usage stays in DOM tagged for 0px collapse
+    assert.ok(panel.querySelector('#ag-atelier-model-quota-bar'));
+    assert.equal(viewUsage.parentNode, footerWrap, 'View Usage must stay attached in DOM for stealthSyncRealQuota');
+    assert.equal(viewUsage.getAttribute('data-ag-atelier-hidden-usage-row'), '1');
+    assert.equal(footerWrap.getAttribute('data-ag-atelier-usage-footer'), '1');
+  } finally {
+    win.__AG_ATELIER__?.destroy();
+  }
+
+  assert.equal(viewUsage.getAttribute('data-ag-atelier-hidden-usage-row'), null);
+  assert.equal(footerWrap.getAttribute('data-ag-atelier-usage-footer'), null);
 });

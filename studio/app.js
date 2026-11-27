@@ -113,6 +113,44 @@ export function makeCustomSelect({ value, options, onChange }) {
   return wrap;
 }
 
+function makeDesktopWindowSvg(className) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', className);
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const rect = document.createElementNS(SVG_NS, 'rect');
+  rect.setAttribute('x', '3');
+  rect.setAttribute('y', '4');
+  rect.setAttribute('width', '18');
+  rect.setAttribute('height', '14');
+  rect.setAttribute('rx', '2.5');
+  rect.setAttribute('fill', 'none');
+  rect.setAttribute('stroke', 'currentColor');
+  rect.setAttribute('stroke-width', '1.9');
+  const line = document.createElementNS(SVG_NS, 'path');
+  line.setAttribute('d', 'M8 21h8M12 18v3');
+  line.setAttribute('fill', 'none');
+  line.setAttribute('stroke', 'currentColor');
+  line.setAttribute('stroke-width', '1.9');
+  line.setAttribute('stroke-linecap', 'round');
+  svg.appendChild(rect);
+  svg.appendChild(line);
+  return svg;
+}
+
+function detectNativeDesktopMode() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('desktop') === '1') return true;
+  } catch {
+    // Ignore malformed query
+  }
+  return /AntigravityEnhancedDesktop\//i.test(navigator.userAgent || '');
+}
+
+const IS_NATIVE_DESKTOP = detectNativeDesktopMode();
+document.documentElement.dataset.desktopMode = IS_NATIVE_DESKTOP ? 'native' : 'browser';
+
 const state = {
   activeTab: 'theme',
   payload: null,
@@ -126,6 +164,9 @@ const state = {
   autostartLoading: false,
   autostartBusy: false,
   autostartError: '',
+  desktopMode: IS_NATIVE_DESKTOP,
+  desktopStatus: null,
+  openingDesktopApp: false,
 };
 
 const topbarActions = document.getElementById('topbar-actions');
@@ -190,6 +231,60 @@ function renderTopbar() {
   document.getElementById('brand-sub').textContent = tr.brandSub;
 
   while (topbarActions.firstChild) topbarActions.removeChild(topbarActions.firstChild);
+
+  if (state.desktopMode) {
+    topbarActions.appendChild(
+      el('span', { className: 'badge native-app-pill', title: 'Antigravity Enhanced Native Desktop App' }, [
+        makeDesktopWindowSvg('native-app-icon'),
+        el('span', { textContent: 'Native App' }),
+      ])
+    );
+  } else if (state.desktopStatus?.supported) {
+    const openBtn = el(
+      'button',
+      {
+        type: 'button',
+        className: 'btn sm tonal desktop-open-btn',
+        onClick: async () => {
+          if (state.openingDesktopApp) return;
+          state.openingDesktopApp = true;
+          renderTopbar();
+          try {
+            const res = await apiJson('/api/studio/open', { method: 'POST' });
+            showToast(
+              lang === 'en'
+                ? res.focused
+                  ? 'Focused Native Desktop App'
+                  : 'Opened Native Desktop App'
+                : res.focused
+                  ? 'Đã chuyển tới App Desktop'
+                  : 'Đã mở App Desktop'
+            );
+          } catch (err) {
+            showToast(err.message);
+          } finally {
+            state.openingDesktopApp = false;
+            renderTopbar();
+          }
+        },
+      },
+      [
+        makeDesktopWindowSvg('desktop-open-icon'),
+        el('span', {
+          textContent:
+            state.openingDesktopApp
+              ? lang === 'en'
+                ? 'Opening…'
+                : 'Đang mở…'
+              : lang === 'en'
+                ? 'Open Desktop App'
+                : 'Mở App Desktop',
+        }),
+      ]
+    );
+    openBtn.disabled = state.openingDesktopApp;
+    topbarActions.appendChild(openBtn);
+  }
 
   topbarActions.appendChild(
     el('span', {
@@ -827,6 +922,16 @@ function connectEvents() {
   es.addEventListener('cdp-status', onUpdate);
 }
 
+async function refreshDesktopStatus() {
+  if (state.desktopMode) return;
+  try {
+    state.desktopStatus = await apiJson('/api/studio/desktop-status');
+    if (state.payload) renderTopbar();
+  } catch {
+    // Non-fatal
+  }
+}
+
 async function init() {
   const initial = await apiJson('/api/config');
   state.customCssDraft = initial.customCss || '';
@@ -834,6 +939,7 @@ async function init() {
   connectEvents();
   refreshWeScan();
   refreshAutostartStatus();
+  refreshDesktopStatus();
 }
 
 init().catch((err) => showToast(err.message));

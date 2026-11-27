@@ -9,6 +9,11 @@ import {
   enableAutostart,
   getAutostartStatus,
 } from '../autostart/windows-autostart.mjs';
+import {
+  getDesktopPaths,
+  getDesktopStatus,
+  launchNativeDesktopStudio,
+} from '../desktop/native-app.mjs';
 import * as themeCompiler from '../themes/compiler.mjs';
 import { detectModelBrand, estimateTokensFromText } from '../themes/model-brands.mjs';
 import { listPresets } from '../themes/presets.mjs';
@@ -416,6 +421,10 @@ export class AtelierServer {
     this.onBroadcast = options.onBroadcast || null;
     this.onTriggerCdpBurst = typeof options.onTriggerCdpBurst === 'function' ? options.onTriggerCdpBurst : null;
     this.autostartOptions = options.autostartOptions || {};
+    this.desktopLauncher =
+      typeof options.desktopLauncher === 'function' ? options.desktopLauncher : launchNativeDesktopStudio;
+    this.desktopStatusProvider =
+      typeof options.desktopStatusProvider === 'function' ? options.desktopStatusProvider : getDesktopStatus;
     this.weScanTtlMs = options.weScanTtlMs ?? WE_SCAN_CACHE_TTL_MS;
     this.maxHotMediaBytes = options.maxHotMediaBytes ?? MAX_HOT_MEDIA_CACHE_BYTES;
 
@@ -704,6 +713,25 @@ export class AtelierServer {
       if (req.method === 'GET' && pathname === '/assets/logo.svg') {
         return sendText(res, 200, fs.readFileSync(path.join(ASSETS_DIR, 'logo.svg'), 'utf8'), 'image/svg+xml');
       }
+      if (req.method === 'GET' && pathname === '/assets/antigravity-enhanced-logo.svg') {
+        const heroLogo = path.join(ASSETS_DIR, 'antigravity-enhanced-logo.svg');
+        if (fs.existsSync(heroLogo)) {
+          return sendText(res, 200, fs.readFileSync(heroLogo, 'utf8'), 'image/svg+xml');
+        }
+      }
+      if (req.method === 'GET' && pathname === '/favicon.ico') {
+        const { iconPath } = getDesktopPaths({ dataDir: this.store.paths.dataDir });
+        if (fs.existsSync(iconPath)) {
+          const icoBuf = fs.readFileSync(iconPath);
+          res.writeHead(200, {
+            'Content-Type': 'image/x-icon',
+            'Content-Length': String(icoBuf.length),
+            'Cache-Control': 'public, max-age=3600',
+          });
+          res.end(icoBuf);
+          return;
+        }
+      }
       if (req.method === 'GET' && /^\/[a-z0-9._-]+\.(?:js|css)$/i.test(pathname)) {
         const filePath = path.resolve(STUDIO_DIR, pathname.slice(1));
         if (isPathInside(STUDIO_DIR, filePath) && fs.existsSync(filePath)) {
@@ -731,6 +759,26 @@ export class AtelierServer {
           ok: true,
           studioUrl: this.getStudioUrl(),
           cdpStatus: this.injector ? this.injector.getStatus() : { connected: false },
+        }, origin);
+      }
+
+      // Native Desktop Studio App endpoints
+      if (req.method === 'GET' && pathname === '/api/studio/desktop-status') {
+        const status = await this.desktopStatusProvider({ dataDir: this.store.paths.dataDir });
+        return sendJson(res, 200, status, origin);
+      }
+      if (req.method === 'POST' && pathname === '/api/studio/open') {
+        const result = await this.desktopLauncher({
+          studioUrl: this.getStudioUrl(),
+          dataDir: this.store.paths.dataDir,
+        });
+        return sendJson(res, 200, {
+          ok: result?.ok !== false,
+          mode: result?.mode || 'browser',
+          pid: result?.pid ?? null,
+          focused: Boolean(result?.focused),
+          binaryPath: result?.binaryPath ?? null,
+          ...(result?.url ? { url: result.url } : {}),
         }, origin);
       }
 

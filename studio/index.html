@@ -3,78 +3,47 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
   <title>Antigravity Enhanced — Config Studio</title>
   <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico" type="image/x-icon">
   <link rel="stylesheet" href="/styles.css">
-  <style>
-    .autostart-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 10px;
-    }
-    .autostart-stat {
-      padding: 11px 13px;
-      border-radius: 12px;
-      border: 1px solid var(--st-border);
-      background: var(--st-card);
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .autostart-stat-label {
-      font-size: 11.5px;
-      color: var(--st-muted);
-    }
-    .autostart-stat-val {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--st-text);
-    }
-    .autostart-shortcuts {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .autostart-shortcut-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 7px 11px;
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid var(--st-border);
-      font-size: 12px;
-    }
-    .autostart-shortcut-name {
-      font-weight: 500;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .autostart-notes {
-      margin: 0;
-      padding-left: 18px;
-      font-size: 12px;
-      color: var(--st-muted);
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-    }
-    .btn:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
-  </style>
 </head>
 <body>
   <div id="atelier-app" class="studio-shell">
     <header class="topbar">
       <div class="brand">
-        <img src="/assets/logo.svg" alt="Antigravity Enhanced Logo" class="brand-logo">
-        <div>
+        <span class="brand-logo-wrap" aria-hidden="true">
+          <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" fill="none">
+            <defs>
+              <linearGradient id="studioPrismA" x1="22" y1="26" x2="158" y2="154" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#4285F4"/>
+                <stop offset="34%" stop-color="#EA4335"/>
+                <stop offset="68%" stop-color="#FBBC05"/>
+                <stop offset="100%" stop-color="#34A853"/>
+              </linearGradient>
+              <linearGradient id="studioCardStroke" x1="12" y1="12" x2="168" y2="168" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#4285F4" stop-opacity="0.72"/>
+                <stop offset="35%" stop-color="#EA4335" stop-opacity="0.58"/>
+                <stop offset="70%" stop-color="#FBBC05" stop-opacity="0.58"/>
+                <stop offset="100%" stop-color="#34A853" stop-opacity="0.72"/>
+              </linearGradient>
+              <radialGradient id="studioCardBg" cx="50%" cy="38%" r="58%">
+                <stop offset="0%" stop-color="#4285F4" stop-opacity="0.26"/>
+                <stop offset="56%" stop-color="#111726" stop-opacity="0.96"/>
+                <stop offset="100%" stop-color="#090D16" stop-opacity="1"/>
+              </radialGradient>
+            </defs>
+            <rect x="8" y="8" width="164" height="164" rx="40" fill="url(#studioCardBg)" stroke="url(#studioCardStroke)" stroke-width="4"/>
+            <rect x="12" y="12" width="156" height="156" rx="36" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5"/>
+            <g transform="translate(15.5, 16) scale(0.83)">
+              <path d="M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z" fill="url(#studioPrismA)"/>
+            </g>
+          </svg>
+        </span>
+        <div class="brand-copy">
           <div class="brand-title" id="brand-title">Antigravity Enhanced</div>
-          <div class="brand-sub" id="brand-sub">Config Studio &amp; Wallpaper Engine</div>
+          <div class="brand-sub" id="brand-sub">Config Studio &amp; Wallpaper Engine Connector</div>
         </div>
       </div>
 

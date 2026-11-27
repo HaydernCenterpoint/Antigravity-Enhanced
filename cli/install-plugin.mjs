@@ -15,6 +15,7 @@ const INSTALL_ITEMS = [
   'start-atelier.cmd',
   'start-atelier-silent.vbs',
   'launch-antigravity-with-atelier.vbs',
+  'launch-studio-app.vbs',
   'assets',
   'sidecars',
   'skills',
@@ -58,5 +59,6 @@ if (isDirectEntry) {
   console.log('[Antigravity Atelier] Next steps:');
   console.log('  1. Open Customizations in Antigravity and enable "antigravity-atelier".');
   console.log('  2. Run "npm run autostart:install" to enable silent instant dual-launcher auto-attach.');
-  console.log('  3. Open Config Studio anytime with: npm run studio -- --open');
+  console.log('  3. Launch the native Windows Config Studio app anytime with: npm run app');
+  console.log('     (Or create Start Menu / Desktop shortcuts with: npm run app -- --shortcut)');
 }

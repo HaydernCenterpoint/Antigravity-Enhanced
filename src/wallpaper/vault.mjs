@@ -6,7 +6,7 @@ import { isPathInside } from './discovery.mjs';
 import { extractSceneBackground } from './scene-pkg-extractor.mjs';
 import { captureWallpaperScene } from './we-capture.mjs';
 
-export const SCENE_EXTRACTOR_VERSION = 4;
+export const SCENE_EXTRACTOR_VERSION = 5;
 const MAX_SCENE_STATIC_WIDTH = 2560;
 const MAX_SCENE_STATIC_HEIGHT = 1440;
 
@@ -410,10 +410,11 @@ export class WallpaperVault {
   }
 
   /**
-   * Upgrades legacy scene-preview items and v1/v2/v3 synthetic scene-bundle entries
-   * to extractorVersion 4 exact-only media (`scene-spritesheet`, `video` for flags&32,
-   * or crisp `<= 2560x1440` `scene-image`). Never overwrites `capturedFromWe` or `hasCustomVideo`.
-   * Cleans leftover `scene-bundle.json` / `assets/` dirs and skips v4 items in O(1).
+   * Upgrades legacy scene-preview items, v1/v2/v3 synthetic scene-bundle entries, and v4 single-layer
+   * scene-image/scene-spritesheet entries to extractorVersion 5 (pure-JS multi-layer & puppet compositor,
+   * single-layer `scene-spritesheet`, or `video` for primary flags&32). Never overwrites `capturedFromWe`,
+   * `hasCustomVideo`, or native `video` entries. Cleans leftover `scene-bundle.json` / `assets/` dirs
+   * and skips v5 items in O(1).
    */
   upgradeScenePreviews(weItems) {
     if (!Array.isArray(weItems) || weItems.length === 0) return 0;

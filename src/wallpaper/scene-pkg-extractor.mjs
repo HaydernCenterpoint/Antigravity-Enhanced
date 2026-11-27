@@ -24,7 +24,10 @@ const UTILITY_TEX_RE =
   /(?:mask|depth|normal|bump|lightshaft|particle|smoke|cloud|fog|noise|lut|glow|flare|lens|bloom|water|ripple|rain|snow|spark|dust|shadow|alpha|vignette|cursor|font)/i;
 
 const UI_WIDGET_LAYER_RE =
-  /(?:^|[\s._/-])(?:clock(?:\s*layer|\s*12|\s*24|\d*)?|date|number\.am(?:\.pm)?|am\.pm|audio[\s_-]*bar|visualizer|spotify|song[\s_-]*title|artist[\s_-]*title|album[\s_-]*(?:art|border|shadow)|albuim[\s_-]*art|vinyl[\s_-]*(?:disc|cover|shadow)|playbutton|toggle|bar\s*\d+|d\s+a\s+y)(?:$|[\s._/-])/i;
+  /(?:^|[\s._/-])(?:(?:main|small)?clock(?:\s*layer|\s*12|\s*24|\d*)?|(?:main|small)?date|number\.am(?:\.pm)?|am\.pm|audio[\s_-]*bar|visualizer|spotify|song[\s_-]*(?:title|pos|duration)|artist[\s_-]*title|album[\s_-]*(?:art|cover|border|shadow)|albuim[\s_-]*art|vinyl[\s_-]*(?:disc|disccus|cover|shadow|dot)|duration[\s_-]*bar|playbutton|toggle|bar\s*\d+|d\s+a\s+y)(?:$|[\s._/-])/i;
+
+const UTIL_NON_ARTWORK_MODEL_RE =
+  /(?:^|\/)models\/util\/(?:composelayer|fullscreenlayer|projectlayer|solidlayer)\.json$/i;
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_IEND = Buffer.from([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
@@ -964,7 +967,7 @@ function tryExtractEmbeddedRasterFallback(texBuf, texbIdx, fallbackW, fallbackH)
   return null;
 }
 
-function decodeMipToRgba(format, texBuf, mip, particleGrayAlpha = false) {
+function decodeMipToRgba(format, texBuf, mip, particleGrayAlpha = false, maxDecodeH = 0) {
   const payload = texBuf.subarray(mip.offset, mip.offset + mip.length);
   if (isEmbeddedMp4Slice(payload)) return null;
 
@@ -981,29 +984,34 @@ function decodeMipToRgba(format, texBuf, mip, particleGrayAlpha = false) {
     raw = payload;
   }
 
-  if (mip.width * mip.height > MAX_DECODE_PIXELS) return null;
+  const decH = maxDecodeH > 0 && maxDecodeH < mip.height ? maxDecodeH : mip.height;
+  if (mip.width * decH > MAX_DECODE_PIXELS) return null;
 
   if (format === TEX_FMT_RGBA8888) {
-    if (raw.length < mip.width * mip.height * 4) return null;
-    return raw;
+    const needed = mip.width * decH * 4;
+    if (raw.length < needed) return null;
+    return decH < mip.height ? raw.subarray(0, needed) : raw;
   }
   if (format === TEX_FMT_DXT5) {
-    const minBytes = Math.ceil(mip.width / 4) * Math.ceil(mip.height / 4) * 16;
+    const dxtH = Math.min(mip.height, Math.ceil(decH / 4) * 4);
+    const minBytes = Math.ceil(mip.width / 4) * Math.ceil(dxtH / 4) * 16;
     if (raw.length < minBytes) return null;
-    return decodeDxt5(raw, mip.width, mip.height);
+    return decodeDxt5(raw, mip.width, dxtH);
   }
   if (format === TEX_FMT_DXT3) {
-    const minBytes = Math.ceil(mip.width / 4) * Math.ceil(mip.height / 4) * 16;
+    const dxtH = Math.min(mip.height, Math.ceil(decH / 4) * 4);
+    const minBytes = Math.ceil(mip.width / 4) * Math.ceil(dxtH / 4) * 16;
     if (raw.length < minBytes) return null;
-    return decodeDxt3(raw, mip.width, mip.height);
+    return decodeDxt3(raw, mip.width, dxtH);
   }
   if (format === TEX_FMT_DXT1) {
-    const minBytes = Math.ceil(mip.width / 4) * Math.ceil(mip.height / 4) * 8;
+    const dxtH = Math.min(mip.height, Math.ceil(decH / 4) * 4);
+    const minBytes = Math.ceil(mip.width / 4) * Math.ceil(dxtH / 4) * 8;
     if (raw.length < minBytes) return null;
-    return decodeDxt1(raw, mip.width, mip.height);
+    return decodeDxt1(raw, mip.width, dxtH);
   }
   if (format === TEX_FMT_RG88) {
-    const px = mip.width * mip.height;
+    const px = mip.width * decH;
     if (raw.length < px * 2) return null;
     if (particleGrayAlpha) {
       // Wallpaper Engine RG88 particle sprite: byte0 = luminance, byte1 = alpha
@@ -1017,10 +1025,10 @@ function decodeMipToRgba(format, texBuf, mip, particleGrayAlpha = false) {
       }
       return out;
     }
-    return decodeRg88(raw, mip.width, mip.height);
+    return decodeRg88(raw, mip.width, decH);
   }
   if (format === TEX_FMT_R8) {
-    const px = mip.width * mip.height;
+    const px = mip.width * decH;
     if (raw.length < px) return null;
     if (particleGrayAlpha) {
       // Wallpaper Engine R8 particle sprite: single byte = grayscale + alpha mask
@@ -1034,7 +1042,7 @@ function decodeMipToRgba(format, texBuf, mip, particleGrayAlpha = false) {
       }
       return out;
     }
-    return decodeR8(raw, mip.width, mip.height);
+    return decodeR8(raw, mip.width, decH);
   }
 
   return null;
@@ -1401,18 +1409,1644 @@ export function scenePkgHasSpritesheet(folderDir) {
   return false;
 }
 
+function cropRgbaRect(rgba, strideW, rx, ry, rw, rh) {
+  const safeX = Math.max(0, Math.min(strideW - 1, Math.round(rx)));
+  const maxH = Math.floor(rgba.length / (strideW * 4));
+  const safeY = Math.max(0, Math.min(Math.max(0, maxH - 1), Math.round(ry)));
+  const safeW = Math.max(1, Math.min(strideW - safeX, Math.round(rw)));
+  const safeH = Math.max(1, Math.min(Math.max(1, maxH - safeY), Math.round(rh)));
+  if (safeX === 0 && safeY === 0 && safeW === strideW && safeH === maxH) {
+    return { rgba: Buffer.from(rgba.subarray(0, safeW * safeH * 4)), width: safeW, height: safeH };
+  }
+  const out = Buffer.allocUnsafe(safeW * safeH * 4);
+  const srcStrideBytes = strideW * 4;
+  const rowBytes = safeW * 4;
+  for (let y = 0; y < safeH; y++) {
+    const sOff = (safeY + y) * srcStrideBytes + safeX * 4;
+    rgba.copy(out, y * rowBytes, sOff, sOff + rowBytes);
+  }
+  return { rgba: out, width: safeW, height: safeH };
+}
+
 /**
- * Extracts the primary background artwork (static image, animated spritesheet, or full-screen embedded MP4 video)
- * from a Wallpaper Engine scene folder's `scene.pkg` or `gifscene.pkg`.
+ * Decodes a Wallpaper Engine `.tex` buffer directly to a tightly-packed RGBA8888 buffer for
+ * pure-JS scene compositing. For `TEXS` spritesheets, extracts frame 0 (never the tiled atlas)
+ * when `firstFrameOnly !== false`.
+ */
+export function decodeTexToRgba(texBuf, options = {}) {
+  if (!Buffer.isBuffer(texBuf) || texBuf.length < 64) return null;
+  if (texBuf.subarray(0, 4).toString('latin1') !== 'TEXV') return null;
+
+  const maxW = options.maxWidth || MAX_STATIC_WIDTH;
+  const maxH = options.maxHeight || MAX_STATIC_HEIGHT;
+  const allowMasks = Boolean(options.allowMasks);
+  const firstFrameOnly = options.firstFrameOnly !== false;
+
+  const texiOff = texBuf.indexOf('TEXI');
+  if (texiOff < 8 || texiOff + 33 > texBuf.length) return null;
+
+  const format = texBuf.readInt32LE(texiOff + 9);
+  const flags = texBuf.readInt32LE(texiOff + 13);
+  const texW = texBuf.readInt32LE(texiOff + 17);
+  const texH = texBuf.readInt32LE(texiOff + 21);
+  const imgW = texBuf.readInt32LE(texiOff + 25);
+  const imgH = texBuf.readInt32LE(texiOff + 29);
+
+  if ((flags & 32) !== 0) return null;
+
+  const texbIdx = texBuf.indexOf('TEXB', texiOff + 33);
+  if (texbIdx < 0 || texbIdx + 16 > texBuf.length) return null;
+  const texbVer = texBuf.subarray(texbIdx, texbIdx + 8).toString('latin1');
+
+  const parsed = parseTexbStructure(texBuf, texbIdx, texbVer);
+  if (!parsed) {
+    const fallback = tryExtractEmbeddedRasterFallback(texBuf, texbIdx, imgW || texW, imgH || texH);
+    if (!fallback || fallback.ext !== '.png') return null;
+    const dec = decodePngToRgba(fallback.data);
+    if (!dec) return null;
+    const fitted = computeFittedSize(dec.width, dec.height, maxW, maxH);
+    if (fitted.scaled) {
+      return {
+        rgba: downscaleRgbaBilinear(dec.rgba, dec.width, dec.width, dec.height, fitted.width, fitted.height),
+        width: fitted.width,
+        height: fitted.height,
+        texFormat: format,
+        isSpritesheet: false,
+      };
+    }
+    return { rgba: dec.rgba, width: dec.width, height: dec.height, texFormat: format, isSpritesheet: false };
+  }
+
+  const img0Mips = parsed.images[0];
+  if (!Array.isArray(img0Mips) || img0Mips.length === 0) return null;
+
+  const mip0Slice = texBuf.subarray(img0Mips[0].offset, img0Mips[0].offset + img0Mips[0].length);
+  if (parsed.isVideoMp4 === 1 || isEmbeddedMp4Slice(mip0Slice)) return null;
+
+  const texs = parseTexsBlock(texBuf, parsed.endOffset);
+  const img0Frames = texs ? texs.frames.filter((f) => f.imageId === 0) : [];
+  const isSpritesheet = img0Frames.length >= 2;
+
+  const mip0Raster = detectEmbeddedRasterInSlice(mip0Slice, img0Mips[0].width, img0Mips[0].height);
+  if (mip0Raster) {
+    if (mip0Raster.ext !== '.png') {
+      return { unsupportedRaster: true, ext: mip0Raster.ext, width: mip0Raster.width, height: mip0Raster.height, texFormat: format };
+    }
+    let chosenRaster = mip0Raster;
+    if (!isSpritesheet && (mip0Raster.width > maxW || mip0Raster.height > maxH)) {
+      const minAcceptableW = Math.round(maxW * 0.9);
+      const minAcceptableH = Math.round(maxH * 0.9);
+      for (let m = 1; m < img0Mips.length; m++) {
+        const mSlice = texBuf.subarray(img0Mips[m].offset, img0Mips[m].offset + img0Mips[m].length);
+        const r = detectEmbeddedRasterInSlice(mSlice, img0Mips[m].width, img0Mips[m].height);
+        if (r && r.ext === '.png' && r.width <= maxW && r.height <= maxH && (r.width >= minAcceptableW || r.height >= minAcceptableH)) {
+          chosenRaster = r;
+          break;
+        }
+      }
+    }
+    const dec = decodePngToRgba(chosenRaster.data);
+    if (!dec) return null;
+    let rgba = dec.rgba;
+    let w = dec.width;
+    let h = dec.height;
+    if (isSpritesheet && firstFrameOnly) {
+      const f0 = img0Frames[0];
+      const cropped = cropRgbaRect(rgba, w, f0.x, f0.y, f0.width, f0.height);
+      rgba = cropped.rgba;
+      w = cropped.width;
+      h = cropped.height;
+    }
+    const fitted = computeFittedSize(w, h, maxW, maxH);
+    if (fitted.scaled) {
+      rgba = downscaleRgbaBilinear(rgba, w, w, h, fitted.width, fitted.height);
+      w = fitted.width;
+      h = fitted.height;
+    }
+    return { rgba, width: w, height: h, texFormat: format, isSpritesheet };
+  }
+
+  const isColorFmt =
+    format === TEX_FMT_RGBA8888 ||
+    format === TEX_FMT_DXT5 ||
+    format === TEX_FMT_DXT3 ||
+    format === TEX_FMT_DXT1;
+  const isMaskFmt = allowMasks && (format === TEX_FMT_RG88 || format === TEX_FMT_R8);
+  if (!isColorFmt && !isMaskFmt) return null;
+
+  if (isSpritesheet && firstFrameOnly) {
+    const mip0 = img0Mips[0];
+    const f0 = img0Frames[0];
+    const maxDecodeH = Math.min(mip0.height, Math.max(1, f0.y + f0.height));
+    const decoded = decodeMipToRgba(format, texBuf, mip0, false, maxDecodeH);
+    if (!decoded) return null;
+    const cropped = cropRgbaRect(decoded, mip0.width, f0.x, f0.y, f0.width, f0.height);
+    let rgba = cropped.rgba;
+    let w = cropped.width;
+    let h = cropped.height;
+    const fitted = computeFittedSize(w, h, maxW, maxH);
+    if (fitted.scaled) {
+      rgba = downscaleRgbaBilinear(rgba, w, w, h, fitted.width, fitted.height);
+      w = fitted.width;
+      h = fitted.height;
+    }
+    return { rgba, width: w, height: h, texFormat: format, isSpritesheet: true };
+  }
+
+  const baseTexW = texW > 0 ? texW : img0Mips[0].width;
+  const baseTexH = texH > 0 ? texH : img0Mips[0].height;
+  const baseImgW = imgW > 0 && imgW <= baseTexW ? imgW : baseTexW;
+  const baseImgH = imgH > 0 && imgH <= baseTexH ? imgH : baseTexH;
+
+  let chosenMip = img0Mips[0];
+  let cropW = Math.min(chosenMip.width, baseImgW);
+  let cropH = Math.min(chosenMip.height, baseImgH);
+
+  if (cropW > maxW || cropH > maxH) {
+    const minAcceptableW = Math.round(maxW * 0.9);
+    const minAcceptableH = Math.round(maxH * 0.9);
+    for (let m = 1; m < img0Mips.length; m++) {
+      const cand = img0Mips[m];
+      const cw = Math.min(cand.width, Math.max(1, Math.round(baseImgW * (cand.width / baseTexW))));
+      const ch = Math.min(cand.height, Math.max(1, Math.round(baseImgH * (cand.height / baseTexH))));
+      if (cw <= maxW && ch <= maxH && (cw >= minAcceptableW || ch >= minAcceptableH)) {
+        chosenMip = cand;
+        cropW = cw;
+        cropH = ch;
+        break;
+      }
+    }
+  }
+
+  const decoded = decodeMipToRgba(format, texBuf, chosenMip, false, cropH);
+  if (!decoded) return null;
+
+  const fitted = computeFittedSize(cropW, cropH, maxW, maxH);
+  if (fitted.scaled) {
+    return {
+      rgba: downscaleRgbaBilinear(decoded, chosenMip.width, cropW, cropH, fitted.width, fitted.height),
+      width: fitted.width,
+      height: fitted.height,
+      texFormat: format,
+      isSpritesheet: false,
+    };
+  }
+  const cropped = cropRgbaRect(decoded, chosenMip.width, 0, 0, cropW, cropH);
+  return { rgba: cropped.rgba, width: cropped.width, height: cropped.height, texFormat: format, isSpritesheet: false };
+}
+
+// ---------------------------------------------------------------------------
+// Pure-JS Multi-Layer Scene Compositor (v5) + MDL Puppet Skinning Engine
+// ---------------------------------------------------------------------------
+
+function evalAtomicPropCondition(atom, propDefaults) {
+  const trimmed = atom.trim();
+  if (!trimmed) return true;
+  const eqMatch = /^([a-zA-Z0-9_]+)\.value\s*(==|!=)\s*['"]?([^'"\s&|]+)['"]?$/.exec(trimmed);
+  if (eqMatch) {
+    const [, propName, op, rhs] = eqMatch;
+    const def = propDefaults.get(propName);
+    if (!def) return true;
+    const lhs = String(def.value);
+    return op === '==' ? lhs === rhs : lhs !== rhs;
+  }
+  const boolMatch = /^(!?)([a-zA-Z0-9_]+)\.value$/.exec(trimmed);
+  if (boolMatch) {
+    const [, neg, propName] = boolMatch;
+    const def = propDefaults.get(propName);
+    if (!def) return true;
+    const val = Boolean(def.value && def.value !== 'false' && def.value !== '0');
+    return neg ? !val : val;
+  }
+  return true;
+}
+
+function evalSimplePropCondition(condExpr, propDefaults) {
+  if (!condExpr || typeof condExpr !== 'string') return true;
+  const trimmed = condExpr.trim();
+  if (!trimmed) return true;
+  const orBranches = trimmed.split('||');
+  for (const branch of orBranches) {
+    const andAtoms = branch.split('&&');
+    let branchOk = true;
+    for (const atom of andAtoms) {
+      if (!evalAtomicPropCondition(atom, propDefaults)) {
+        branchOk = false;
+        break;
+      }
+    }
+    if (branchOk) return true;
+  }
+  return false;
+}
+
+function evalVisible(rawVis, propDefaults) {
+  if (rawVis === undefined || rawVis === null || rawVis === true) return true;
+  if (rawVis === false) return false;
+  if (typeof rawVis === 'object') {
+    if (typeof rawVis.user === 'string') {
+      const def = propDefaults.get(rawVis.user);
+      if (def) {
+        if (!evalSimplePropCondition(def.condition, propDefaults)) return false;
+        if (typeof def.value === 'boolean') return def.value;
+        return Boolean(def.value && def.value !== '0' && def.value !== 'false');
+      }
+      return rawVis.value !== false;
+    }
+    if (rawVis.user && typeof rawVis.user === 'object' && typeof rawVis.user.name === 'string') {
+      const def = propDefaults.get(rawVis.user.name);
+      if (def) {
+        if (!evalSimplePropCondition(def.condition, propDefaults)) return false;
+        if (rawVis.user.condition !== undefined && rawVis.user.condition !== '') {
+          return String(def.value) === String(rawVis.user.condition);
+        }
+        return Boolean(def.value && def.value !== '0' && def.value !== 'false');
+      }
+      return rawVis.value !== false;
+    }
+    if ('value' in rawVis) return rawVis.value !== false;
+  }
+  return true;
+}
+
+function resolvePropScalar(raw, propDefaults, fallback) {
+  if (raw === undefined || raw === null) return fallback;
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    const userKey =
+      typeof raw.user === 'string'
+        ? raw.user
+        : raw.user && typeof raw.user === 'object' && typeof raw.user.name === 'string'
+          ? raw.user.name
+          : '';
+    if (userKey && propDefaults.has(userKey)) {
+      const v = propDefaults.get(userKey).value;
+      if (v !== undefined && v !== null) return v;
+    }
+    if ('value' in raw) return raw.value;
+  }
+  return raw;
+}
+
+function resolveLayerBlendMode(obj, matPass) {
+  const cbm = Number(obj?.colorBlendMode);
+  if (Number.isInteger(cbm) && cbm > 0 && cbm <= 32) return cbm;
+  const b = String(matPass?.blending || '').toLowerCase();
+  if (b === 'additive' || b === 'add') return 31;
+  if (b === 'screen') return 7;
+  if (b === 'multiply') return 2;
+  if (b === 'darken') return 1;
+  if (b === 'lighten') return 6;
+  if (b === 'overlay') return 11;
+  if (b === 'softlight') return 12;
+  if (b === 'hardlight') return 13;
+  return 0;
+}
+
+function blendWeChannel(mode, a, b) {
+  switch (mode) {
+    case 1: // Darken
+    case 5: // Darker Color
+      return a < b ? a : b;
+    case 2: // Multiply
+      return a * b;
+    case 3: // Color Burn
+      return b <= 1e-6 ? 0 : Math.max(1 - (1 - a) / b, 0);
+    case 4: // Linear Burn
+    case 20: // Subtract
+      return Math.max(a + b - 1, 0);
+    case 6: // Lighten
+    case 10: // Lighter Color
+      return a > b ? a : b;
+    case 7: // Screen
+      return 1 - (1 - a) * (1 - b);
+    case 8: // Color Dodge
+      return b >= 1 - 1e-6 ? 1 : Math.min(a / (1 - b), 1);
+    case 9: // Linear Dodge / Add
+      return Math.min(a + b, 1);
+    case 11: // Overlay
+      return a < 0.5 ? 2 * a * b : 1 - 2 * (1 - a) * (1 - b);
+    case 12: // Soft Light
+      return b < 0.5
+        ? 2 * a * b + a * a * (1 - 2 * b)
+        : Math.sqrt(Math.max(0, a)) * (2 * b - 1) + 2 * a * (1 - b);
+    case 13: // Hard Light
+      return b < 0.5 ? 2 * a * b : 1 - 2 * (1 - a) * (1 - b);
+    case 18: // Difference
+      return Math.abs(a - b);
+    case 19: // Exclusion
+      return a + b - 2 * a * b;
+    case 24: // Average
+      return (a + b) * 0.5;
+    case 25: // Negation
+      return 1 - Math.abs(1 - a - b);
+    default:
+      return b;
+  }
+}
+
+function blendPixelOntoOpaque(canvas, dOff, sr, sg, sb, sa, blendMode) {
+  if (sa <= 0.001) return;
+  const dr = canvas[dOff] / 255;
+  const dg = canvas[dOff + 1] / 255;
+  const db = canvas[dOff + 2] / 255;
+
+  let nr, ng, nb;
+  if (blendMode === 0) {
+    const cr = sr > 1 ? 1 : sr < 0 ? 0 : sr;
+    const cg = sg > 1 ? 1 : sg < 0 ? 0 : sg;
+    const cb = sb > 1 ? 1 : sb < 0 ? 0 : sb;
+    if (sa >= 0.998) {
+      canvas[dOff] = (cr * 255 + 0.5) | 0;
+      canvas[dOff + 1] = (cg * 255 + 0.5) | 0;
+      canvas[dOff + 2] = (cb * 255 + 0.5) | 0;
+      canvas[dOff + 3] = 255;
+      return;
+    }
+    nr = dr + (cr - dr) * sa;
+    ng = dg + (cg - dg) * sa;
+    nb = db + (cb - db) * sa;
+  } else if (blendMode === 31) {
+    // Additive (WE BLENDMODE 31 / blending="additive")
+    nr = dr + sr * sa;
+    ng = dg + sg * sa;
+    nb = db + sb * sa;
+  } else if (blendMode === 30) {
+    // BlendTint: max(dr, dg, db) * s
+    const mx = dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
+    nr = dr + (mx * sr - dr) * sa;
+    ng = dg + (mx * sg - dg) * sa;
+    nb = db + (mx * sb - db) * sa;
+  } else if (blendMode === 32) {
+    nr = dr + Math.min(1, dr * sr) * sa;
+    ng = dg + Math.min(1, dg * sg) * sa;
+    nb = db + Math.min(1, db * sb) * sa;
+  } else {
+    const cr = sr > 1 ? 1 : sr < 0 ? 0 : sr;
+    const cg = sg > 1 ? 1 : sg < 0 ? 0 : sg;
+    const cb = sb > 1 ? 1 : sb < 0 ? 0 : sb;
+    nr = dr + (blendWeChannel(blendMode, dr, cr) - dr) * sa;
+    ng = dg + (blendWeChannel(blendMode, dg, cg) - dg) * sa;
+    nb = db + (blendWeChannel(blendMode, db, cb) - db) * sa;
+  }
+
+  canvas[dOff] = nr >= 1 ? 255 : nr <= 0 ? 0 : (nr * 255 + 0.5) | 0;
+  canvas[dOff + 1] = ng >= 1 ? 255 : ng <= 0 ? 0 : (ng * 255 + 0.5) | 0;
+  canvas[dOff + 2] = nb >= 1 ? 255 : nb <= 0 ? 0 : (nb * 255 + 0.5) | 0;
+  canvas[dOff + 3] = 255;
+}
+
+/**
+ * Premultiplied-alpha bilinear sampler (prevents dark halos around cutout alpha edges).
+ * Writes normalized [r, g, b, a] in [0..1] into `out4` and returns true if alpha > 0.
+ */
+function sampleRgbaBilinearPremul(rgba, w, h, u, v, repeat, out4) {
+  let uu = u;
+  let vv = v;
+  if (repeat) {
+    uu = uu - Math.floor(uu);
+    vv = vv - Math.floor(vv);
+  } else {
+    if (uu < 0) uu = 0;
+    else if (uu > 1) uu = 1;
+    if (vv < 0) vv = 0;
+    else if (vv > 1) vv = 1;
+  }
+
+  let fx = uu * w - 0.5;
+  let fy = vv * h - 0.5;
+  const maxX = w - 1;
+  const maxY = h - 1;
+  let x0, x1, y0, y1, wx, wy;
+  if (repeat) {
+    x0 = Math.floor(fx);
+    wx = fx - x0;
+    x0 = ((x0 % w) + w) % w;
+    x1 = (x0 + 1) % w;
+    y0 = Math.floor(fy);
+    wy = fy - y0;
+    y0 = ((y0 % h) + h) % h;
+    y1 = (y0 + 1) % h;
+  } else {
+    if (fx < 0) fx = 0;
+    else if (fx > maxX) fx = maxX;
+    if (fy < 0) fy = 0;
+    else if (fy > maxY) fy = maxY;
+    x0 = fx | 0;
+    x1 = x0 < maxX ? x0 + 1 : maxX;
+    wx = fx - x0;
+    y0 = fy | 0;
+    y1 = y0 < maxY ? y0 + 1 : maxY;
+    wy = fy - y0;
+  }
+
+  const wxInv = 1 - wx;
+  const wyInv = 1 - wy;
+  const w00 = wxInv * wyInv;
+  const w10 = wx * wyInv;
+  const w01 = wxInv * wy;
+  const w11 = wx * wy;
+
+  const row0 = y0 * w * 4;
+  const row1 = y1 * w * 4;
+  const p00 = row0 + x0 * 4;
+  const p10 = row0 + x1 * 4;
+  const p01 = row1 + x0 * 4;
+  const p11 = row1 + x1 * 4;
+
+  const wa00 = w00 * rgba[p00 + 3];
+  const wa10 = w10 * rgba[p10 + 3];
+  const wa01 = w01 * rgba[p01 + 3];
+  const wa11 = w11 * rgba[p11 + 3];
+  const aSum = wa00 + wa10 + wa01 + wa11;
+  if (aSum <= 0.25) {
+    out4[3] = 0;
+    return false;
+  }
+
+  const invScale = 1 / (aSum * 255);
+  out4[0] = (rgba[p00] * wa00 + rgba[p10] * wa10 + rgba[p01] * wa01 + rgba[p11] * wa11) * invScale;
+  out4[1] = (rgba[p00 + 1] * wa00 + rgba[p10 + 1] * wa10 + rgba[p01 + 1] * wa01 + rgba[p11 + 1] * wa11) * invScale;
+  out4[2] = (rgba[p00 + 2] * wa00 + rgba[p10 + 2] * wa10 + rgba[p01 + 2] * wa01 + rgba[p11 + 2] * wa11) * invScale;
+  out4[3] = aSum / 255;
+  return true;
+}
+
+function sampleMaskRedBilinear(maskRgba, mw, mh, u, v) {
+  let fx = u * mw - 0.5;
+  let fy = v * mh - 0.5;
+  const maxX = mw - 1;
+  const maxY = mh - 1;
+  if (fx < 0) fx = 0;
+  else if (fx > maxX) fx = maxX;
+  if (fy < 0) fy = 0;
+  else if (fy > maxY) fy = maxY;
+  const x0 = fx | 0;
+  const x1 = x0 < maxX ? x0 + 1 : maxX;
+  const wx = fx - x0;
+  const y0 = fy | 0;
+  const y1 = y0 < maxY ? y0 + 1 : maxY;
+  const wy = fy - y0;
+  const wxInv = 1 - wx;
+  const wyInv = 1 - wy;
+  const row0 = y0 * mw * 4;
+  const row1 = y1 * mw * 4;
+  const r =
+    maskRgba[row0 + x0 * 4] * (wxInv * wyInv) +
+    maskRgba[row0 + x1 * 4] * (wx * wyInv) +
+    maskRgba[row1 + x0 * 4] * (wxInv * wy) +
+    maskRgba[row1 + x1 * 4] * (wx * wy);
+  return r / 255;
+}
+
+function applyOpacityMaskInPlace(layerRgba, w, h, maskRgba, mw, mh, effectAlpha = 1.0) {
+  const ea = clamp(effectAlpha, 0, 1);
+  for (let y = 0; y < h; y++) {
+    const v = (y + 0.5) / h;
+    const rowOff = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      const aOff = rowOff + x * 4 + 3;
+      const curA = layerRgba[aOff];
+      if (curA === 0) continue;
+      const maskVal = maskRgba ? sampleMaskRedBilinear(maskRgba, mw, mh, (x + 0.5) / w, v) : 1.0;
+      const factor = maskVal * ea;
+      layerRgba[aOff] = factor <= 0 ? 0 : factor >= 1 ? curA : Math.round(curA * factor);
+    }
+  }
+}
+
+function applyTintEffectInPlace(layerRgba, w, h, tintRgb, effectAlpha, blendMode, maskDec) {
+  const ea = clamp(effectAlpha, 0, 1);
+  if (ea <= 0.001) return;
+  const tr = clamp(tintRgb[0], 0, 2);
+  const tg = clamp(tintRgb[1], 0, 2);
+  const tb = clamp(tintRgb[2], 0, 2);
+  const mode = Number.isInteger(blendMode) ? blendMode : 30;
+  for (let y = 0; y < h; y++) {
+    const v = (y + 0.5) / h;
+    const rowOff = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      const off = rowOff + x * 4;
+      if (layerRgba[off + 3] === 0) continue;
+      const m = maskDec ? sampleMaskRedBilinear(maskDec.rgba, maskDec.width, maskDec.height, (x + 0.5) / w, v) * ea : ea;
+      if (m <= 0.001) continue;
+      const dr = layerRgba[off] / 255;
+      const dg = layerRgba[off + 1] / 255;
+      const db = layerRgba[off + 2] / 255;
+      let nr, ng, nb;
+      if (mode === 30) {
+        const mx = dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
+        nr = dr + (mx * tr - dr) * m;
+        ng = dg + (mx * tg - dg) * m;
+        nb = db + (mx * tb - db) * m;
+      } else if (mode === 31) {
+        nr = dr + tr * m;
+        ng = dg + tg * m;
+        nb = db + tb * m;
+      } else {
+        nr = dr + (blendWeChannel(mode, dr, clamp(tr, 0, 1)) - dr) * m;
+        ng = dg + (blendWeChannel(mode, dg, clamp(tg, 0, 1)) - dg) * m;
+        nb = db + (blendWeChannel(mode, db, clamp(tb, 0, 1)) - db) * m;
+      }
+      layerRgba[off] = nr >= 1 ? 255 : nr <= 0 ? 0 : (nr * 255 + 0.5) | 0;
+      layerRgba[off + 1] = ng >= 1 ? 255 : ng <= 0 ? 0 : (ng * 255 + 0.5) | 0;
+      layerRgba[off + 2] = nb >= 1 ? 255 : nb <= 0 ? 0 : (nb * 255 + 0.5) | 0;
+    }
+  }
+}
+
+// 4x4 column-major matrix math for MDL puppet bone skinning
+function mat4Mul(a, b) {
+  const out = new Float32Array(16);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      out[c * 4 + r] =
+        a[r] * b[c * 4] +
+        a[4 + r] * b[c * 4 + 1] +
+        a[8 + r] * b[c * 4 + 2] +
+        a[12 + r] * b[c * 4 + 3];
+    }
+  }
+  return out;
+}
+
+function mat4Invert(m) {
+  const M = [
+    [m[0], m[4], m[8], m[12], 1, 0, 0, 0],
+    [m[1], m[5], m[9], m[13], 0, 1, 0, 0],
+    [m[2], m[6], m[10], m[14], 0, 0, 1, 0],
+    [m[3], m[7], m[11], m[15], 0, 0, 0, 1],
+  ];
+  for (let col = 0; col < 4; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < 4; r++) {
+      if (Math.abs(M[r][col]) > Math.abs(M[pivot][col])) pivot = r;
+    }
+    if (pivot !== col) {
+      const tmp = M[col];
+      M[col] = M[pivot];
+      M[pivot] = tmp;
+    }
+    const div = M[col][col];
+    if (Math.abs(div) < 1e-12) {
+      return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    }
+    for (let j = col; j < 8; j++) M[col][j] /= div;
+    for (let r = 0; r < 4; r++) {
+      if (r === col) continue;
+      const f = M[r][col];
+      for (let j = col; j < 8; j++) M[r][j] -= f * M[col][j];
+    }
+  }
+  const out = new Float32Array(16);
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      out[c * 4 + r] = M[r][c + 4];
+    }
+  }
+  return out;
+}
+
+function mat4FromTRS(pos, rot, scale) {
+  const cx = Math.cos(rot[0]);
+  const sx = Math.sin(rot[0]);
+  const cy = Math.cos(rot[1]);
+  const sy = Math.sin(rot[1]);
+  const cz = Math.cos(rot[2]);
+  const sz = Math.sin(rot[2]);
+  const scx = scale[0];
+  const scy = scale[1];
+  const scz = scale[2];
+  const out = new Float32Array(16);
+  out[0] = cz * cy * scx;
+  out[1] = sz * cy * scx;
+  out[2] = -sy * scx;
+  out[3] = 0;
+  out[4] = (cz * sy * sx - sz * cx) * scy;
+  out[5] = (sz * sy * sx + cz * cx) * scy;
+  out[6] = cy * sx * scy;
+  out[7] = 0;
+  out[8] = (cz * sy * cx + sz * sx) * scz;
+  out[9] = (sz * sy * cx - cz * sx) * scz;
+  out[10] = cy * cx * scz;
+  out[11] = 0;
+  out[12] = pos[0];
+  out[13] = pos[1];
+  out[14] = pos[2];
+  out[15] = 1;
+  return out;
+}
+
+/**
+ * Parses Wallpaper Engine puppet warp `.mdl` binary (`MDLV` mesh + `MDLS` skeleton + `MDLA` frame-0 poses).
+ */
+export function parseMdlPuppet(mdlBuf) {
+  if (!Buffer.isBuffer(mdlBuf) || mdlBuf.length < 40) return null;
+  if (mdlBuf.subarray(0, 4).toString('ascii') !== 'MDLV') return null;
+
+  let p = 21; // MDLV00XX\0 + 3 int32s
+  if (p >= mdlBuf.length) return null;
+  const matEnd = mdlBuf.indexOf(0, p);
+  if (matEnd < 0 || matEnd + 1 >= mdlBuf.length) return null;
+  p = matEnd + 1;
+
+  // Locate vertex format header (0x0180000f = 80B stride w/ normals, 0x01800009 = 52B stride)
+  let vFmtOff = -1;
+  for (let off = p; off <= Math.min(mdlBuf.length - 8, p + 64); off++) {
+    const val = mdlBuf.readUInt32LE(off);
+    if (val === 0x0180000f || val === 0x01800009) {
+      vFmtOff = off;
+      break;
+    }
+  }
+  if (vFmtOff < 0) return null;
+
+  const vFmt = mdlBuf.readUInt32LE(vFmtOff);
+  const vBytes = mdlBuf.readUInt32LE(vFmtOff + 4);
+  const vStart = vFmtOff + 8;
+  const stride = vFmt === 0x0180000f ? 80 : 52;
+  if (vBytes === 0 || vBytes % stride !== 0 || vStart + vBytes + 4 > mdlBuf.length) return null;
+
+  const vCount = vBytes / stride;
+  if (vCount <= 0 || vCount > 65535) return null;
+
+  const hasNormals = vFmt === 0x0180000f;
+  const biOff = hasNormals ? 40 : 12;
+  const bwOff = hasNormals ? 56 : 28;
+  const uvOff = stride - 8;
+
+  const verts = new Float32Array(vCount * 5); // x, y, z, u, v
+  const boneIndices = new Int32Array(vCount * 4);
+  const boneWeights = new Float32Array(vCount * 4);
+
+  for (let i = 0; i < vCount; i++) {
+    const o = vStart + i * stride;
+    verts[i * 5] = mdlBuf.readFloatLE(o);
+    verts[i * 5 + 1] = mdlBuf.readFloatLE(o + 4);
+    verts[i * 5 + 2] = mdlBuf.readFloatLE(o + 8);
+    verts[i * 5 + 3] = mdlBuf.readFloatLE(o + uvOff);
+    verts[i * 5 + 4] = mdlBuf.readFloatLE(o + uvOff + 4);
+    for (let k = 0; k < 4; k++) {
+      boneIndices[i * 4 + k] = mdlBuf.readInt32LE(o + biOff + k * 4);
+      boneWeights[i * 4 + k] = mdlBuf.readFloatLE(o + bwOff + k * 4);
+    }
+  }
+
+  const idxStart = vStart + vBytes;
+  const idxBytes = mdlBuf.readUInt32LE(idxStart);
+  if (idxBytes === 0 || idxBytes % 6 !== 0 || idxStart + 4 + idxBytes > mdlBuf.length) return null;
+  const idxCount = idxBytes / 2;
+  if (idxCount > 300000) return null;
+
+  const indices = new Uint16Array(idxCount);
+  for (let i = 0; i < idxCount; i++) {
+    indices[i] = mdlBuf.readUInt16LE(idxStart + 4 + i * 2);
+  }
+
+  // Parse optional MDLS skeleton
+  const afterIdx = idxStart + 4 + idxBytes;
+  const bones = [];
+  const mdlsOff = mdlBuf.indexOf('MDLS', afterIdx);
+  if (mdlsOff >= 0 && mdlsOff + 17 <= mdlBuf.length) {
+    let sp = mdlsOff + 9;
+    sp += 4; // mdlsEnd
+    const boneCount = mdlBuf.readUInt32LE(sp);
+    sp += 4;
+    if (boneCount > 0 && boneCount <= 512) {
+      for (let bi = 0; bi < boneCount && sp < mdlBuf.length; bi++) {
+        const nameEnd = mdlBuf.indexOf(0, sp);
+        if (nameEnd < 0 || nameEnd + 13 > mdlBuf.length) break;
+        sp = nameEnd + 1;
+        sp += 4; // unk
+        const parent = mdlBuf.readInt32LE(sp);
+        sp += 4;
+        const matBytes = mdlBuf.readUInt32LE(sp);
+        sp += 4;
+        if (matBytes !== 64 || sp + 64 > mdlBuf.length) break;
+        const mat = new Float32Array(16);
+        for (let k = 0; k < 16; k++) mat[k] = mdlBuf.readFloatLE(sp + k * 4);
+        sp += 64;
+        const jsonEnd = mdlBuf.indexOf(0, sp);
+        if (jsonEnd < 0) break;
+        sp = jsonEnd + 1;
+        bones.push({ parent, localBind: mat });
+      }
+    }
+  }
+
+  // Parse optional MDLA frame-0 animation poses
+  const anims = new Map();
+  const mdlaOff = mdlBuf.indexOf('MDLA', afterIdx);
+  if (mdlaOff >= 0 && mdlaOff + 17 <= mdlBuf.length) {
+    const mdlaVer = parseInt(mdlBuf.subarray(mdlaOff + 4, mdlaOff + 8).toString('ascii'), 10);
+    let ap = mdlaOff + 9;
+    const endOff = Math.min(mdlBuf.length, mdlBuf.readUInt32LE(ap));
+    ap += 4;
+    const animCount = mdlBuf.readUInt32LE(ap);
+    ap += 4;
+    const tailBytes = mdlaVer === 3 ? 8 : mdlaVer === 4 ? 10 : mdlaVer === 5 ? 34 : 35;
+
+    if (animCount > 0 && animCount <= 128) {
+      for (let ai = 0; ai < animCount && ap + 16 < endOff; ai++) {
+        const animId = mdlBuf.readInt32LE(ap);
+        ap += 4;
+        if (animId <= 0) break;
+        ap += 4; // unk0
+        const nameEnd = mdlBuf.indexOf(0, ap);
+        if (nameEnd < 0 || nameEnd + 2 >= endOff) break;
+        ap = nameEnd + 1;
+        const modeEnd = mdlBuf.indexOf(0, ap);
+        if (modeEnd < 0 || modeEnd + 17 > endOff) break;
+        ap = modeEnd + 1;
+        ap += 12; // fps, frameCount, unk1
+        const bCount = mdlBuf.readUInt32LE(ap);
+        ap += 4;
+        if (bCount === 0 || bCount > 512) break;
+
+        const f0 = [];
+        let ok = true;
+        for (let bi = 0; bi < bCount; bi++) {
+          if (ap + 8 > endOff) {
+            ok = false;
+            break;
+          }
+          ap += 4; // unkB
+          const dataBytes = mdlBuf.readUInt32LE(ap);
+          ap += 4;
+          if (dataBytes < 36 || ap + dataBytes > mdlBuf.length) {
+            ok = false;
+            break;
+          }
+          f0.push({
+            pos: [mdlBuf.readFloatLE(ap), mdlBuf.readFloatLE(ap + 4), mdlBuf.readFloatLE(ap + 8)],
+            rot: [mdlBuf.readFloatLE(ap + 12), mdlBuf.readFloatLE(ap + 16), mdlBuf.readFloatLE(ap + 20)],
+            scale: [mdlBuf.readFloatLE(ap + 24), mdlBuf.readFloatLE(ap + 28), mdlBuf.readFloatLE(ap + 32)],
+          });
+          ap += dataBytes;
+        }
+        if (!ok) break;
+        anims.set(animId, f0);
+        ap += tailBytes;
+      }
+    }
+  }
+
+  return { vCount, verts, boneIndices, boneWeights, indices, bones, anims };
+}
+
+function mat2x3Mul(m1, m2) {
+  return [
+    m1[0] * m2[0] + m1[2] * m2[1],
+    m1[1] * m2[0] + m1[3] * m2[1],
+    m1[0] * m2[2] + m1[2] * m2[3],
+    m1[1] * m2[2] + m1[3] * m2[3],
+    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+    m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+  ];
+}
+
+function mat2x3Invert(m) {
+  const det = m[0] * m[3] - m[1] * m[2];
+  if (Math.abs(det) < 1e-10) return null;
+  const inv = 1 / det;
+  return [
+    m[3] * inv,
+    -m[1] * inv,
+    -m[2] * inv,
+    m[0] * inv,
+    (m[2] * m[5] - m[3] * m[4]) * inv,
+    (m[1] * m[4] - m[0] * m[5]) * inv,
+  ];
+}
+
+function computeAlignmentLocalBounds(sizeW, sizeH, alignmentRaw) {
+  const align = String(alignmentRaw || 'center').toLowerCase();
+  const x0 = align.includes('left') ? 0 : align.includes('right') ? -sizeW : -sizeW * 0.5;
+  const x1 = x0 + sizeW;
+  let y0, y1;
+  if (align.includes('top')) {
+    y1 = 0;
+    y0 = -sizeH;
+  } else if (align.includes('bottom')) {
+    y0 = 0;
+    y1 = sizeH;
+  } else {
+    y0 = -sizeH * 0.5;
+    y1 = sizeH * 0.5;
+  }
+  return { x0, x1, y0, y1 };
+}
+
+function blitQuadLayerToCanvas({
+  canvas,
+  outW,
+  outH,
+  orthoW,
+  orthoH,
+  worldMat,
+  sizeW,
+  sizeH,
+  alignment,
+  texRgba,
+  texW,
+  texH,
+  alpha,
+  color,
+  brightness,
+  blendMode,
+  uvTransform,
+}) {
+  const bounds = computeAlignmentLocalBounds(sizeW, sizeH, alignment);
+  const scaleX = outW / orthoW;
+  const scaleY = outH / orthoH;
+
+  // Map 4 local quad corners -> canvas Y-down pixel coordinates for tight bounding box
+  const corners = [
+    [bounds.x0, bounds.y0],
+    [bounds.x1, bounds.y0],
+    [bounds.x1, bounds.y1],
+    [bounds.x0, bounds.y1],
+  ];
+  let minCx = Infinity;
+  let maxCx = -Infinity;
+  let minCy = Infinity;
+  let maxCy = -Infinity;
+  for (const [lx, ly] of corners) {
+    const ox = worldMat[0] * lx + worldMat[2] * ly + worldMat[4];
+    const oy = worldMat[1] * lx + worldMat[3] * ly + worldMat[5];
+    const cx = ox * scaleX;
+    const cy = (orthoH - oy) * scaleY;
+    if (cx < minCx) minCx = cx;
+    if (cx > maxCx) maxCx = cx;
+    if (cy < minCy) minCy = cy;
+    if (cy > maxCy) maxCy = cy;
+  }
+
+  const startX = Math.max(0, Math.floor(minCx));
+  const endX = Math.min(outW - 1, Math.ceil(maxCx));
+  const startY = Math.max(0, Math.floor(minCy));
+  const endY = Math.min(outH - 1, Math.ceil(maxCy));
+  if (startX > endX || startY > endY) return;
+
+  const invWorld = mat2x3Invert(worldMat);
+  if (!invWorld) return;
+
+  const invScaleX = orthoW / outW;
+  const invScaleY = orthoH / outH;
+  const invW = 1 / sizeW;
+  const invH = 1 / sizeH;
+  const crMul = color[0] * brightness;
+  const cgMul = color[1] * brightness;
+  const cbMul = color[2] * brightness;
+
+  const hasUvTx = Boolean(uvTransform);
+  const uvScaleX = uvTransform ? uvTransform.scale[0] : 1;
+  const uvScaleY = uvTransform ? uvTransform.scale[1] : 1;
+  const uvOffX = uvTransform ? uvTransform.offset[0] : 0;
+  const uvOffY = uvTransform ? uvTransform.offset[1] : 0;
+  const uvRepeat = Boolean(uvTransform && uvTransform.repeat);
+  const uvCos = uvTransform && uvTransform.angle ? Math.cos(uvTransform.angle) : 1;
+  const uvSin = uvTransform && uvTransform.angle ? Math.sin(uvTransform.angle) : 0;
+
+  const sample4 = new Float32Array(4);
+  const ia = invWorld[0];
+  const ib = invWorld[1];
+  const ic = invWorld[2];
+  const id = invWorld[3];
+  const itx = invWorld[4];
+  const ity = invWorld[5];
+
+  for (let cy = startY; cy <= endY; cy++) {
+    const oy = orthoH - (cy + 0.5) * invScaleY;
+    const rowBase = cy * outW * 4;
+    const cOyTx = ic * oy + itx;
+    const dOyTy = id * oy + ity;
+
+    for (let cx = startX; cx <= endX; cx++) {
+      const ox = (cx + 0.5) * invScaleX;
+      const lx = ia * ox + cOyTx;
+      const ly = ib * ox + dOyTy;
+
+      let u = (lx - bounds.x0) * invW;
+      let v = (bounds.y1 - ly) * invH;
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+
+      if (hasUvTx) {
+        const du = u - 0.5;
+        const dv = v - 0.5;
+        const ru = du * uvCos - dv * uvSin;
+        const rv = du * uvSin + dv * uvCos;
+        u = ru * uvScaleX + 0.5 + uvOffX;
+        v = rv * uvScaleY + 0.5 - uvOffY;
+        if (!uvRepeat && (u < 0 || u > 1 || v < 0 || v > 1)) continue;
+      }
+
+      if (!sampleRgbaBilinearPremul(texRgba, texW, texH, u, v, uvRepeat, sample4)) continue;
+      const sa = sample4[3] * alpha;
+      if (sa <= 0.001) continue;
+
+      blendPixelOntoOpaque(
+        canvas,
+        rowBase + cx * 4,
+        sample4[0] * crMul,
+        sample4[1] * cgMul,
+        sample4[2] * cbMul,
+        sa,
+        blendMode
+      );
+    }
+  }
+}
+
+function skinAndCompositePuppetLayer({
+  canvas,
+  outW,
+  outH,
+  orthoW,
+  orthoH,
+  worldMat,
+  mdl,
+  animationLayers,
+  propDefaults,
+  texRgba,
+  texW,
+  texH,
+  alpha,
+  color,
+  brightness,
+  blendMode,
+}) {
+  const bones = mdl.bones;
+  const skinMats = new Array(bones.length);
+  if (bones.length > 0) {
+    const worldBind = new Array(bones.length);
+    const invBind = new Array(bones.length);
+    for (let i = 0; i < bones.length; i++) {
+      const p = bones[i].parent;
+      worldBind[i] = p >= 0 && p < i ? mat4Mul(worldBind[p], bones[i].localBind) : bones[i].localBind;
+      invBind[i] = mat4Invert(worldBind[i]);
+    }
+
+    const localPose = bones.map((b) => new Float32Array(b.localBind));
+    const visAnims = Array.isArray(animationLayers)
+      ? animationLayers.filter(
+          (al) => al && evalVisible(al.visible, propDefaults) && parseNum(al.blend, 1) > 0 && mdl.anims.has(al.animation)
+        )
+      : [];
+
+    if (visAnims.length > 0) {
+      const baseAnimLayer = visAnims.find((al) => !al.additive) || visAnims[0];
+      const f0 = mdl.anims.get(baseAnimLayer.animation);
+      for (let i = 0; i < Math.min(bones.length, f0.length); i++) {
+        localPose[i] = mat4FromTRS(f0[i].pos, f0[i].rot, f0[i].scale);
+      }
+    }
+
+    const worldPose = new Array(bones.length);
+    for (let i = 0; i < bones.length; i++) {
+      const p = bones[i].parent;
+      worldPose[i] = p >= 0 && p < i ? mat4Mul(worldPose[p], localPose[i]) : localPose[i];
+      skinMats[i] = mat4Mul(worldPose[i], invBind[i]);
+    }
+  }
+
+  const scaleX = outW / orthoW;
+  const scaleY = outH / orthoH;
+  const px = new Float32Array(mdl.vCount);
+  const py = new Float32Array(mdl.vCount);
+
+  let minBx = Infinity;
+  let maxBx = -Infinity;
+  let minBy = Infinity;
+  let maxBy = -Infinity;
+
+  for (let i = 0; i < mdl.vCount; i++) {
+    const vx = mdl.verts[i * 5];
+    const vy = mdl.verts[i * 5 + 1];
+    const vz = mdl.verts[i * 5 + 2];
+    let rx = 0;
+    let ry = 0;
+    let wSum = 0;
+    if (skinMats.length > 0) {
+      for (let k = 0; k < 4; k++) {
+        const w = mdl.boneWeights[i * 4 + k];
+        const bi = mdl.boneIndices[i * 4 + k];
+        if (w > 0 && bi >= 0 && bi < skinMats.length) {
+          const m = skinMats[bi];
+          rx += (m[0] * vx + m[4] * vy + m[8] * vz + m[12]) * w;
+          ry += (m[1] * vx + m[5] * vy + m[9] * vz + m[13]) * w;
+          wSum += w;
+        }
+      }
+    }
+    if (wSum < 1e-4) {
+      rx = vx;
+      ry = vy;
+    } else if (Math.abs(wSum - 1) > 1e-4) {
+      rx /= wSum;
+      ry /= wSum;
+    }
+
+    const ox = worldMat[0] * rx + worldMat[2] * ry + worldMat[4];
+    const oy = worldMat[1] * rx + worldMat[3] * ry + worldMat[5];
+    const sx = ox * scaleX;
+    const sy = (orthoH - oy) * scaleY;
+    px[i] = sx;
+    py[i] = sy;
+    if (sx < minBx) minBx = sx;
+    if (sx > maxBx) maxBx = sx;
+    if (sy < minBy) minBy = sy;
+    if (sy > maxBy) maxBy = sy;
+  }
+
+  const boxX0 = Math.max(0, Math.floor(minBx));
+  const boxX1 = Math.min(outW - 1, Math.ceil(maxBx));
+  const boxY0 = Math.max(0, Math.floor(minBy));
+  const boxY1 = Math.min(outH - 1, Math.ceil(maxBy));
+  if (boxX0 > boxX1 || boxY0 > boxY1) return;
+
+  const boxW = boxX1 - boxX0 + 1;
+  const boxH = boxY1 - boxY0 + 1;
+  // Rasterize puppet into tight offscreen RGBA buffer so overlapping body parts never double-blend with scene
+  const layerBuf = Buffer.alloc(boxW * boxH * 4, 0);
+  const sample4 = new Float32Array(4);
+  const tris = mdl.indices.length / 3;
+
+  for (let t = 0; t < tris; t++) {
+    const i0 = mdl.indices[t * 3];
+    const i1 = mdl.indices[t * 3 + 1];
+    const i2 = mdl.indices[t * 3 + 2];
+    if (i0 >= mdl.vCount || i1 >= mdl.vCount || i2 >= mdl.vCount) continue;
+
+    const x0 = px[i0];
+    const y0 = py[i0];
+    const u0 = mdl.verts[i0 * 5 + 3];
+    const v0 = mdl.verts[i0 * 5 + 4];
+    const x1 = px[i1];
+    const y1 = py[i1];
+    const u1 = mdl.verts[i1 * 5 + 3];
+    const v1 = mdl.verts[i1 * 5 + 4];
+    const x2 = px[i2];
+    const y2 = py[i2];
+    const u2 = mdl.verts[i2 * 5 + 3];
+    const v2 = mdl.verts[i2 * 5 + 4];
+
+    const area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (Math.abs(area) < 1e-5) continue;
+    const invArea = 1 / area;
+
+    const tMinX = Math.max(boxX0, Math.floor(Math.min(x0, x1, x2)));
+    const tMaxX = Math.min(boxX1, Math.ceil(Math.max(x0, x1, x2)));
+    const tMinY = Math.max(boxY0, Math.floor(Math.min(y0, y1, y2)));
+    const tMaxY = Math.min(boxY1, Math.ceil(Math.max(y0, y1, y2)));
+    if (tMinX > tMaxX || tMinY > tMaxY) continue;
+
+    for (let y = tMinY; y <= tMaxY; y++) {
+      const cy = y + 0.5;
+      const rowOff = (y - boxY0) * boxW * 4;
+      for (let x = tMinX; x <= tMaxX; x++) {
+        const cx = x + 0.5;
+        const w0 = ((x1 - cx) * (y2 - cy) - (y1 - cy) * (x2 - cx)) * invArea;
+        if (w0 < -1e-4) continue;
+        const w1 = ((x2 - cx) * (y0 - cy) - (y2 - cy) * (x0 - cx)) * invArea;
+        if (w1 < -1e-4) continue;
+        const w2 = 1 - w0 - w1;
+        if (w2 < -1e-4) continue;
+
+        const u = w0 * u0 + w1 * u1 + w2 * u2;
+        const v = w0 * v0 + w1 * v1 + w2 * v2;
+        if (!sampleRgbaBilinearPremul(texRgba, texW, texH, u, v, false, sample4)) continue;
+
+        const sa = sample4[3];
+        const dOff = rowOff + (x - boxX0) * 4;
+        if (sa >= 0.998) {
+          layerBuf[dOff] = (sample4[0] * 255 + 0.5) | 0;
+          layerBuf[dOff + 1] = (sample4[1] * 255 + 0.5) | 0;
+          layerBuf[dOff + 2] = (sample4[2] * 255 + 0.5) | 0;
+          layerBuf[dOff + 3] = 255;
+        } else {
+          const da = layerBuf[dOff + 3] / 255;
+          const invSa = 1 - sa;
+          const outA = sa + da * invSa;
+          if (outA > 1e-4) {
+            const invOutA = 1 / outA;
+            const dr = layerBuf[dOff] / 255;
+            const dg = layerBuf[dOff + 1] / 255;
+            const db = layerBuf[dOff + 2] / 255;
+            layerBuf[dOff] = Math.min(255, Math.round((sample4[0] * sa + dr * da * invSa) * invOutA * 255));
+            layerBuf[dOff + 1] = Math.min(255, Math.round((sample4[1] * sa + dg * da * invSa) * invOutA * 255));
+            layerBuf[dOff + 2] = Math.min(255, Math.round((sample4[2] * sa + db * da * invSa) * invOutA * 255));
+            layerBuf[dOff + 3] = Math.min(255, Math.round(outA * 255));
+          }
+        }
+      }
+    }
+  }
+
+  // Composite tight offscreen puppet buffer onto main canvas
+  const crMul = color[0] * brightness;
+  const cgMul = color[1] * brightness;
+  const cbMul = color[2] * brightness;
+  for (let by = 0; by < boxH; by++) {
+    const srcRow = by * boxW * 4;
+    const dstRow = (boxY0 + by) * outW * 4 + boxX0 * 4;
+    for (let bx = 0; bx < boxW; bx++) {
+      const sOff = srcRow + bx * 4;
+      const la = layerBuf[sOff + 3];
+      if (la === 0) continue;
+      const sa = (la / 255) * alpha;
+      blendPixelOntoOpaque(
+        canvas,
+        dstRow + bx * 4,
+        (layerBuf[sOff] / 255) * crMul,
+        (layerBuf[sOff + 1] / 255) * cgMul,
+        (layerBuf[sOff + 2] / 255) * cbMul,
+        sa,
+        blendMode
+      );
+    }
+  }
+}
+
+function loadProjectPropDefaults(folderDir) {
+  const propDefaults = new Map();
+  try {
+    const projPath = path.join(folderDir, 'project.json');
+    if (fs.existsSync(projPath)) {
+      const proj = JSON.parse(fs.readFileSync(projPath, 'utf8'));
+      const props = proj?.general?.properties;
+      if (props && typeof props === 'object') {
+        for (const [k, def] of Object.entries(props)) {
+          if (def && typeof def === 'object') {
+            propDefaults.set(k, { value: def.value, type: def.type, condition: def.condition || '' });
+          }
+        }
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+  return propDefaults;
+}
+
+function objectIsMediaOrAudioWidget(obj, objEffectsRaw) {
+  const objName = String(obj?.name || '');
+  const imagePath = String(obj?.image || '');
+  if (UI_WIDGET_LAYER_RE.test(objName) || UI_WIDGET_LAYER_RE.test(imagePath)) return true;
+  for (const ef of objEffectsRaw) {
+    const key = normEffectKey(ef.file || ef.name);
+    if (key.includes('audio_bar')) return true;
+    for (const pass of Array.isArray(ef.passes) ? ef.passes : []) {
+      if (Array.isArray(pass?.usertextures)) {
+        for (const ut of pass.usertextures) {
+          const uname = String(ut?.name || '');
+          if (uname === '$mediaThumbnail' || uname === '$mediaPreviousThumbnail') return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function compositeSceneFromPkg(folderDir, pkgBuf, parsedPkg) {
+  const entryMap = new Map();
+  if (parsedPkg && Array.isArray(parsedPkg.entries)) {
+    for (const e of parsedPkg.entries) {
+      entryMap.set(e.name.replace(/\\/g, '/').toLowerCase(), e);
+    }
+  }
+
+  const readEntryBuf = (relPath) => {
+    if (!relPath || typeof relPath !== 'string') return null;
+    const norm = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    const e = entryMap.get(norm.toLowerCase());
+    if (e && pkgBuf && parsedPkg) {
+      return pkgBuf.subarray(parsedPkg.dataStart + e.eOff, parsedPkg.dataStart + e.eOff + e.eLen);
+    }
+    const localPath = path.resolve(folderDir, norm);
+    if (localPath.startsWith(path.resolve(folderDir)) && fs.existsSync(localPath)) {
+      try {
+        if (fs.statSync(localPath).isFile()) return fs.readFileSync(localPath);
+      } catch {
+        // Ignore
+      }
+    }
+    return null;
+  };
+
+  const readEntryJson = (relPath) => {
+    const b = readEntryBuf(relPath);
+    if (!b) return null;
+    try {
+      return JSON.parse(b.toString('utf8'));
+    } catch {
+      return null;
+    }
+  };
+
+  const sceneJson = readEntryJson('scene.json');
+  const objects = Array.isArray(sceneJson?.objects) ? sceneJson.objects : [];
+  if (!sceneJson || objects.length === 0) return null;
+
+  const propDefaults = loadProjectPropDefaults(folderDir);
+  const general = sceneJson.general || {};
+  const orthoW = Math.max(64, Math.round(parseNum(general?.orthogonalprojection?.width, 1920)));
+  const orthoH = Math.max(64, Math.round(parseNum(general?.orthogonalprojection?.height, 1080)));
+  const clearRgb = parseVec(general.clearcolor, 3, [0, 0, 0]).map((c) => clamp(c, 0, 1));
+
+  // Build object lookup for parent-child hierarchy resolution
+  const objectsById = new Map();
+  for (const obj of objects) {
+    if (obj && typeof obj === 'object' && obj.id !== undefined) {
+      objectsById.set(obj.id, obj);
+    }
+  }
+
+  const resolvedWorldCache = new Map();
+  const resolveNodeWorld = (obj, idx) => {
+    const cacheKey = obj.id !== undefined ? obj.id : `__idx_${idx}`;
+    if (resolvedWorldCache.has(cacheKey)) return resolvedWorldCache.get(cacheKey);
+
+    const chain = [];
+    const seen = new Set();
+    let cur = obj;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      chain.push(cur);
+      if (cur.parent !== undefined && cur.parent !== null && objectsById.has(cur.parent)) {
+        cur = objectsById.get(cur.parent);
+      } else {
+        break;
+      }
+    }
+    chain.reverse();
+
+    let visible = true;
+    let worldAlpha = 1.0;
+    let worldMat = [1, 0, 0, 1, 0, 0];
+
+    for (let ci = 0; ci < chain.length; ci++) {
+      const node = chain[ci];
+      if (!evalVisible(node.visible, propDefaults)) {
+        visible = false;
+        break;
+      }
+      // If an ancestor is a UI widget group (e.g. "Clock Layer 1", "Vinyl Shadow"), hide descendants too
+      if (ci < chain.length - 1) {
+        const ancFx = Array.isArray(node.effects) ? node.effects.filter((ef) => ef && evalVisible(ef.visible, propDefaults)) : [];
+        if (objectIsMediaOrAudioWidget(node, ancFx)) {
+          visible = false;
+          break;
+        }
+      }
+      const nodeAlpha = clamp(parseNum(resolvePropScalar(node.alpha, propDefaults, 1.0), 1.0), 0, 1);
+      worldAlpha *= nodeAlpha;
+      const locOrigin = parseVec(resolvePropScalar(node.origin, propDefaults, [0, 0, 0]), 3, [0, 0, 0]);
+      const locScale = parseVec(resolvePropScalar(node.scale, propDefaults, [1, 1, 1]), 3, [1, 1, 1]);
+      const locAngles = parseVec(resolvePropScalar(node.angles, propDefaults, [0, 0, 0]), 3, [0, 0, 0]);
+      const cos = Math.cos(locAngles[2]);
+      const sin = Math.sin(locAngles[2]);
+      const localMat = [
+        cos * locScale[0],
+        sin * locScale[0],
+        -sin * locScale[1],
+        cos * locScale[1],
+        locOrigin[0],
+        locOrigin[1],
+      ];
+      worldMat = mat2x3Mul(worldMat, localMat);
+    }
+
+    const res = { visible, worldAlpha, worldMat };
+    resolvedWorldCache.set(cacheKey, res);
+    return res;
+  };
+
+  // Collect all visible artwork image layers in exact scene.json paint order (back-to-front)
+  const layers = [];
+  let primaryVideoCandidate = null;
+
+  for (let i = 0; i < objects.length; i++) {
+    const obj = objects[i];
+    if (!obj || typeof obj !== 'object') continue;
+    if (obj.text || obj.sound || obj.particle || !obj.image) continue;
+
+    const imagePath = String(obj.image);
+    if (UTIL_NON_ARTWORK_MODEL_RE.test(imagePath.replace(/\\/g, '/'))) continue;
+
+    const world = resolveNodeWorld(obj, i);
+    if (!world.visible || world.worldAlpha <= 0.01) continue;
+
+    const objEffectsRaw = Array.isArray(obj.effects)
+      ? obj.effects.filter((ef) => ef && evalVisible(ef.visible, propDefaults))
+      : [];
+    if (objectIsMediaOrAudioWidget(obj, objEffectsRaw)) continue;
+
+    const modelJson = readEntryJson(imagePath);
+    if (!modelJson || !modelJson.material) continue;
+    const matJson = readEntryJson(modelJson.material);
+    const matPass = matJson?.passes?.[0];
+    const texRef = Array.isArray(matPass?.textures) ? matPass.textures.find((t) => typeof t === 'string' && t) : null;
+    if (!texRef) continue;
+    if (/^util\/(?:white|black|noise)/i.test(texRef.replace(/\\/g, '/').replace(/^\/+/, ''))) continue;
+
+    const texPath = cleanMaterialTexPath(texRef);
+    const texBuf = readEntryBuf(texPath);
+    if (!texBuf) continue;
+
+    const texiOff = texBuf.indexOf('TEXI');
+    if (texiOff < 8 || texiOff + 33 > texBuf.length) continue;
+    const flags = texBuf.readInt32LE(texiOff + 13);
+    const rawImgW = texBuf.readInt32LE(texiOff + 25) || texBuf.readInt32LE(texiOff + 17) || orthoW;
+    const rawImgH = texBuf.readInt32LE(texiOff + 29) || texBuf.readInt32LE(texiOff + 21) || orthoH;
+    const sizeVec = obj.size ? parseVec(obj.size, 2, [rawImgW, rawImgH]) : [rawImgW, rawImgH];
+
+    if ((flags & 32) !== 0) {
+      // Embedded MP4 video layer: record as primary video candidate only if full-screen opaque non-colorkey layer
+      const effW = Math.hypot(world.worldMat[0], world.worldMat[1]) * sizeVec[0];
+      const effH = Math.hypot(world.worldMat[2], world.worldMat[3]) * sizeVec[1];
+      const hasCutoutFx = objEffectsRaw.some((ef) => {
+        const k = normEffectKey(ef.file || ef.name);
+        return k === 'colorkey' || k === 'opacity';
+      });
+      const vBlend = resolveLayerBlendMode(obj, matPass);
+      if (
+        !hasCutoutFx &&
+        vBlend === 0 &&
+        world.worldAlpha >= 0.9 &&
+        effW >= orthoW * 0.85 &&
+        effH >= orthoH * 0.85
+      ) {
+        primaryVideoCandidate = { texBuf, texPath };
+      }
+      continue;
+    }
+
+    const opacityEffects = [];
+    const tintEffects = [];
+    let uvTransform = null;
+    for (const ef of objEffectsRaw) {
+      const key = normEffectKey(ef.file || ef.name);
+      const passes = Array.isArray(ef.passes) ? ef.passes : [];
+      if (key === 'opacity') {
+        for (const p of passes) {
+          const maskRef = Array.isArray(p?.textures) ? p.textures[1] : null;
+          const efAlpha = parseNum(resolvePropScalar(p?.constantshadervalues?.alpha, propDefaults, 1.0), 1.0);
+          opacityEffects.push({ maskRef: typeof maskRef === 'string' ? maskRef : null, alpha: efAlpha });
+        }
+      } else if (key === 'tint') {
+        for (const p of passes) {
+          const csv = p?.constantshadervalues || {};
+          const efAlpha = parseNum(resolvePropScalar(csv.alpha, propDefaults, 1.0), 1.0);
+          const efColor = parseVec(resolvePropScalar(csv.color, propDefaults, [1, 0, 0]), 3, [1, 0, 0]);
+          const maskRef = Array.isArray(p?.textures) ? p.textures[1] : null;
+          const bMode = Number.isInteger(p?.combos?.BLENDMODE) ? p.combos.BLENDMODE : 30;
+          tintEffects.push({
+            alpha: efAlpha,
+            color: efColor,
+            blendMode: bMode,
+            maskRef: typeof maskRef === 'string' ? maskRef : null,
+          });
+        }
+      } else if (key === 'transform') {
+        for (const p of passes) {
+          const csv = p?.constantshadervalues || {};
+          const sc = parseVec(resolvePropScalar(csv.scale, propDefaults, [1, 1]), 2, [1, 1]);
+          const off = parseVec(resolvePropScalar(csv.offset, propDefaults, [0, 0]), 2, [0, 0]);
+          const ang = parseNum(resolvePropScalar(csv.angle, propDefaults, 0), 0);
+          if (Math.abs(sc[0] - 1) > 1e-4 || Math.abs(sc[1] - 1) > 1e-4 || Math.abs(off[0]) > 1e-4 || Math.abs(off[1]) > 1e-4 || Math.abs(ang) > 1e-4) {
+            const repeatCombo = p?.combos?.REPEAT;
+            uvTransform = { scale: sc, offset: off, angle: ang, repeat: repeatCombo !== 0 };
+          }
+        }
+      }
+    }
+
+    const color = parseVec(resolvePropScalar(obj.color, propDefaults, [1, 1, 1]), 3, [1, 1, 1]).map((c) => clamp(c, 0, 2));
+    const brightness = clamp(parseNum(resolvePropScalar(obj.brightness, propDefaults, 1.0), 1.0), 0, 4);
+    const blendMode = resolveLayerBlendMode(obj, matPass);
+    const hasTexs = Boolean(parseTexsBlock(texBuf, Math.max(0, texBuf.length - 65536)));
+    const puppetPath = typeof modelJson.puppet === 'string' && modelJson.puppet ? modelJson.puppet : '';
+
+    layers.push({
+      obj,
+      name: String(obj.name || path.basename(texPath, '.tex')),
+      texPath,
+      texBuf,
+      puppetPath,
+      worldMat: world.worldMat,
+      alpha: world.worldAlpha,
+      size: sizeVec,
+      alignment: obj.alignment || 'center',
+      color,
+      brightness,
+      blendMode,
+      hasTexs,
+      opacityEffects,
+      tintEffects,
+      uvTransform,
+    });
+  }
+
+  // Fast path 1: full-screen opaque embedded MP4 video scene (e.g. grass 3232161614)
+  if (primaryVideoCandidate) {
+    const vid = parseTexAndExtractImage(primaryVideoCandidate.texBuf, { allowVideoMp4: true });
+    if (vid && vid.isVideo && vid.data.length >= 512 * 1024 && vid.width >= 640 && vid.height >= 360) {
+      return { ...vid, sourceEntry: primaryVideoCandidate.texPath };
+    }
+  }
+
+  if (layers.length === 0) return null;
+
+  // Fast path 2: single-layer full-scene TEXS spritesheet (e.g. Dark Souls Bonfire 2325500626)
+  if (layers.length === 1 && layers[0].hasTexs && !layers[0].puppetPath) {
+    const extracted = parseTexAndExtractImage(layers[0].texBuf);
+    if (extracted && extracted.data && extracted.spritesheet) {
+      return { ...extracted, sourceEntry: layers[0].texPath };
+    }
+  }
+
+  // Fast path 3: clean single-layer static scene (preserves embedded JPG & avoids needless re-encoding)
+  if (layers.length === 1) {
+    const l = layers[0];
+    const noEffects = l.opacityEffects.length === 0 && l.tintEffects.length === 0 && !l.uvTransform;
+    const isAxisAligned = Math.abs(l.worldMat[1]) < 1e-4 && Math.abs(l.worldMat[2]) < 1e-4 && l.worldMat[0] > 0 && l.worldMat[3] > 0;
+    const isNeutral =
+      l.alpha >= 0.99 &&
+      l.blendMode === 0 &&
+      Math.abs(l.brightness - 1) < 0.01 &&
+      Math.abs(l.color[0] - 1) < 0.01 &&
+      Math.abs(l.color[1] - 1) < 0.01 &&
+      Math.abs(l.color[2] - 1) < 0.01;
+    const coversOrtho = l.size[0] * l.worldMat[0] >= orthoW * 0.95 && l.size[1] * l.worldMat[3] >= orthoH * 0.95;
+    if (!l.puppetPath && !l.hasTexs && noEffects && isAxisAligned && isNeutral && coversOrtho) {
+      const extracted = parseTexAndExtractImage(l.texBuf);
+      if (extracted && extracted.data) {
+        return { ...extracted, sourceEntry: l.texPath };
+      }
+    }
+  }
+
+  // Multi-layer / Puppet / Masked Pure-JS Compositor
+  const fittedOut = computeFittedSize(orthoW, orthoH, MAX_STATIC_WIDTH, MAX_STATIC_HEIGHT);
+  const outW = fittedOut.width;
+  const outH = fittedOut.height;
+  if (outW <= 0 || outH <= 0) return null;
+
+  const canvas = Buffer.allocUnsafe(outW * outH * 4);
+  const bgR = Math.round(clearRgb[0] * 255);
+  const bgG = Math.round(clearRgb[1] * 255);
+  const bgB = Math.round(clearRgb[2] * 255);
+  for (let i = 0; i < canvas.length; i += 4) {
+    canvas[i] = bgR;
+    canvas[i + 1] = bgG;
+    canvas[i + 2] = bgB;
+    canvas[i + 3] = 255;
+  }
+
+  const texCache = new Map();
+  const maskCache = new Map();
+  const mdlCache = new Map();
+
+  const getDecodedMask = (maskRef) => {
+    if (!maskRef) return null;
+    const mp = cleanMaterialTexPath(maskRef);
+    const key = mp.toLowerCase();
+    if (maskCache.has(key)) return maskCache.get(key);
+    const mb = readEntryBuf(mp);
+    const dec = mb ? decodeTexToRgba(mb, { allowMasks: true, maxWidth: MAX_STATIC_WIDTH, maxHeight: MAX_STATIC_HEIGHT }) : null;
+    maskCache.set(key, dec && dec.rgba ? dec : null);
+    return maskCache.get(key);
+  };
+
+  let renderedCount = 0;
+
+  for (const layer of layers) {
+    const texKey = layer.texPath.toLowerCase();
+    let baseTex = texCache.get(texKey);
+    if (baseTex === undefined) {
+      const dec = decodeTexToRgba(layer.texBuf, {
+        maxWidth: MAX_STATIC_WIDTH,
+        maxHeight: MAX_STATIC_HEIGHT,
+        firstFrameOnly: true,
+      });
+      baseTex = dec && dec.rgba ? dec : null;
+      texCache.set(texKey, baseTex);
+    }
+    if (!baseTex) continue;
+
+    // Clone base RGBA only when per-object opacity masks or tint effects modify pixels
+    let texRgba = baseTex.rgba;
+    const needsPixelCopy = layer.opacityEffects.length > 0 || layer.tintEffects.length > 0;
+    if (needsPixelCopy) {
+      texRgba = Buffer.from(baseTex.rgba);
+      for (const opFx of layer.opacityEffects) {
+        const mDec = opFx.maskRef ? getDecodedMask(opFx.maskRef) : null;
+        if (mDec || opFx.alpha < 0.999) {
+          applyOpacityMaskInPlace(texRgba, baseTex.width, baseTex.height, mDec?.rgba || null, mDec?.width || 0, mDec?.height || 0, opFx.alpha);
+        }
+      }
+      for (const tFx of layer.tintEffects) {
+        const mDec = tFx.maskRef ? getDecodedMask(tFx.maskRef) : null;
+        applyTintEffectInPlace(texRgba, baseTex.width, baseTex.height, tFx.color, tFx.alpha, tFx.blendMode, mDec);
+      }
+    }
+
+    let mdl = null;
+    if (layer.puppetPath) {
+      const mKey = layer.puppetPath.replace(/\\/g, '/').toLowerCase();
+      mdl = mdlCache.get(mKey);
+      if (mdl === undefined) {
+        const mBuf = readEntryBuf(layer.puppetPath);
+        mdl = mBuf ? parseMdlPuppet(mBuf) : null;
+        mdlCache.set(mKey, mdl);
+      }
+    }
+
+    if (mdl) {
+      skinAndCompositePuppetLayer({
+        canvas,
+        outW,
+        outH,
+        orthoW,
+        orthoH,
+        worldMat: layer.worldMat,
+        mdl,
+        animationLayers: layer.obj.animationlayers,
+        propDefaults,
+        texRgba,
+        texW: baseTex.width,
+        texH: baseTex.height,
+        alpha: layer.alpha,
+        color: layer.color,
+        brightness: layer.brightness,
+        blendMode: layer.blendMode,
+      });
+    } else {
+      blitQuadLayerToCanvas({
+        canvas,
+        outW,
+        outH,
+        orthoW,
+        orthoH,
+        worldMat: layer.worldMat,
+        sizeW: layer.size[0],
+        sizeH: layer.size[1],
+        alignment: layer.alignment,
+        texRgba,
+        texW: baseTex.width,
+        texH: baseTex.height,
+        alpha: layer.alpha,
+        color: layer.color,
+        brightness: layer.brightness,
+        blendMode: layer.blendMode,
+        uvTransform: layer.uvTransform,
+      });
+    }
+    renderedCount++;
+  }
+
+  if (renderedCount === 0) return null;
+
+  const pngData = encodeRgbaToPng(canvas, outW, outW, outH);
+  return {
+    ext: '.png',
+    data: pngData,
+    width: outW,
+    height: outH,
+    compositedLayers: renderedCount,
+    sourceEntry: 'scene.json',
+  };
+}
+
+/**
+ * Extracts the primary background artwork (multi-layer composited PNG, single-layer static image,
+ * animated full-scene spritesheet, or full-screen embedded MP4 video) from a Wallpaper Engine scene folder.
  */
 export function extractSceneBackground(folderDir) {
   const found = findScenePkgPath(folderDir);
-  if (!found) return null;
-  const stat = fs.statSync(found.pkgPath);
-  if (!stat.isFile() || stat.size < 32 || stat.size > MAX_PKG_BYTES) return null;
+  const looseScenePath = folderDir ? path.join(folderDir, 'scene.json') : '';
+  if (!found && (!looseScenePath || !fs.existsSync(looseScenePath))) return null;
 
-  const pkgBuf = fs.readFileSync(found.pkgPath);
-  const { dataStart, entries } = parsePkgEntries(pkgBuf);
+  let pkgBuf = null;
+  let parsedPkg = null;
+
+  if (found) {
+    const stat = fs.statSync(found.pkgPath);
+    if (!stat.isFile() || stat.size < 32 || stat.size > MAX_PKG_BYTES) return null;
+    pkgBuf = fs.readFileSync(found.pkgPath);
+    parsedPkg = parsePkgEntries(pkgBuf);
+  }
+
+  // Multi-layer / scene.json-aware extraction (skips gifscene.pkg which is always a full-scene spritesheet)
+  if (!found || !found.isGifScene) {
+    const composited = compositeSceneFromPkg(folderDir, pkgBuf, parsedPkg);
+    if (composited && composited.data) {
+      return composited;
+    }
+  }
+
+  if (!parsedPkg || !pkgBuf) return null;
+  const { dataStart, entries } = parsedPkg;
   const allTex = entries.filter((e) => /\.tex$/i.test(e.name));
   if (allTex.length === 0) return null;
 
@@ -1504,71 +3138,6 @@ function parseVec(val, count, fallback) {
 
 function clamp(v, lo, hi) {
   return Math.min(hi, Math.max(lo, v));
-}
-
-function evalSimplePropCondition(condExpr, propDefaults) {
-  if (!condExpr || typeof condExpr !== 'string') return true;
-  const trimmed = condExpr.trim();
-  if (!trimmed) return true;
-  // Support common expressions like "language.value == 1" or "foo.value != 0" or "foo.value"
-  const eqMatch = /^([a-zA-Z0-9_]+)\.value\s*(==|!=)\s*['"]?([^'"\s&|]+)['"]?$/.exec(trimmed);
-  if (eqMatch) {
-    const [, propName, op, rhs] = eqMatch;
-    const def = propDefaults.get(propName);
-    if (!def) return true;
-    const lhs = String(def.value);
-    return op === '==' ? lhs === rhs : lhs !== rhs;
-  }
-  const boolMatch = /^(!?)([a-zA-Z0-9_]+)\.value$/.exec(trimmed);
-  if (boolMatch) {
-    const [, neg, propName] = boolMatch;
-    const def = propDefaults.get(propName);
-    if (!def) return true;
-    const val = Boolean(def.value && def.value !== 'false' && def.value !== '0');
-    return neg ? !val : val;
-  }
-  return true;
-}
-
-function evalVisible(rawVis, propDefaults) {
-  if (rawVis === undefined || rawVis === null || rawVis === true) return true;
-  if (rawVis === false) return false;
-  if (typeof rawVis === 'object') {
-    if (typeof rawVis.user === 'string') {
-      const def = propDefaults.get(rawVis.user);
-      if (def) {
-        if (!evalSimplePropCondition(def.condition, propDefaults)) return false;
-        if (typeof def.value === 'boolean') return def.value;
-        return Boolean(def.value && def.value !== '0' && def.value !== 'false');
-      }
-      return rawVis.value !== false;
-    }
-    if (rawVis.user && typeof rawVis.user === 'object' && typeof rawVis.user.name === 'string') {
-      const def = propDefaults.get(rawVis.user.name);
-      if (def) {
-        if (!evalSimplePropCondition(def.condition, propDefaults)) return false;
-        if (rawVis.user.condition !== undefined && rawVis.user.condition !== '') {
-          return String(def.value) === String(rawVis.user.condition);
-        }
-        return Boolean(def.value && def.value !== '0' && def.value !== 'false');
-      }
-      return rawVis.value !== false;
-    }
-    if ('value' in rawVis) return rawVis.value !== false;
-  }
-  return true;
-}
-
-function resolvePropScalar(raw, propDefaults, fallback) {
-  if (raw === undefined || raw === null) return fallback;
-  if (typeof raw === 'object' && !Array.isArray(raw)) {
-    if (typeof raw.user === 'string' && propDefaults.has(raw.user)) {
-      const v = propDefaults.get(raw.user).value;
-      if (v !== undefined && v !== null) return v;
-    }
-    if ('value' in raw) return raw.value;
-  }
-  return raw;
 }
 
 function normEffectKey(filePath) {
