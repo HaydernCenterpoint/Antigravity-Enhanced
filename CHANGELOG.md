@@ -6,9 +6,12 @@ All notable changes to **Antigravity Enhanced** are documented in this file.
 
 ### Added
 - **Left Sidebar Desktop Studio Redesign (`studio/`)**:
-  - Replaced the top-tabbed single-column form with a full-viewport 2-pane workstation shell (`236px` `#0b0d12` navigation sidebar + flat obsidian workspace, responsive `64px` icon rail below `820px`, `Alt+1..4` keyboard shortcuts, contextual headers, quiet `CDP` target indicator, compact `EN/VI` toggle, and hover-only `Reset`).
+  - Replaced the top-tabbed single-column form with a full-viewport 2-pane workstation shell (`236px` `#0b0d12` navigation sidebar + flat obsidian workspace, responsive `64px` icon rail below `820px`, `Alt+1..4` keyboard shortcuts, contextual headers, quiet `CDP` target indicator, compact 6-language switcher menu, and hover-only `Reset`).
   - Removed the redundant `Native App` pill badge; kept external-browser-only `Open Desktop App` quietly in the sidebar footer.
   - Added live daemon/runtime telemetry (`GET /api/perf`) in the **Status & Backup** pane.
+- **6-Language Internationalization & Live Two-Way Sync (`src/config/schema.mjs`, `studio/i18n.js`, `src/runtime/in-app-runtime.js`)**:
+  - Added full 100%-key-parity translations for **6 languages**: Vietnamese (`VI · Tiếng Việt`), English (`EN · English`), Chinese (`ZH · 中文`), Spanish (`ES · Español`), French (`FR · Français`), and Hindi (`HI · हिन्दी`).
+  - Replaced the binary `EN/VI` toggle with a compact dropdown menu showing each language's 2-letter abbreviation and native name in both the in-app Quick Panel and Desktop Studio, syncing live in both directions via `/api/config` + SSE `/api/events`.
 - **Native Windows WebView2 Desktop App (`src/desktop/`, `cli/desktop-app.mjs`, `launch-studio-app.vbs`)**:
   - Zero-dependency C# WebView2 desktop host compiled on demand with hash caching, Windows 11 DWM dark titlebar aligned to `#0b0d12`, single-instance window activation, persistent window bounds, and pure-JS multi-size PNG-in-ICO prismatic icon generation (`16/32/48/256px`).
   - Added `npm run app` / `npm run desktop` and CLI flags `--build-only`, `--status`, `--shortcut`, and `--force`.
@@ -28,13 +31,13 @@ All notable changes to **Antigravity Enhanced** are documented in this file.
   - Added calm steady-state CDP polling backoff (`60ms` fast-attach burst -> `6s` connected -> `15s` steady-state, `-60%` steady-state wakeups) that wakes immediately on config, vault, or `DevToolsActivePort` events.
   - Isolated active Side Panel terminals (`[data-ag-atelier-has-terminal="1"]`) from nested `backdrop-filter` repaints, excluded `.xterm` DOM churn from MutationObserver rescans, and preserved crisp `.xterm` input/rendering.
 - **In-App Quick Panel & White Settings Gear FAB**:
-  - Replaced the bottom-right launcher icon with a crisp white rotating Settings Gear (`⚙`) inside a frosted hairline circle (removed rainbow outer border ring).
+  - Replaced the bottom-right launcher icon with a crisp white rotating Settings Gear (`⚙`) inside a frosted hairline circle (removed rainbow outer border ring), and branded the Quick Panel header with the 4-color prismatic **A** logo + crisp white **`Enhanced`** title.
   - Locked the Quick Panel to a consistent fixed height (`min(444px, calc(100vh - 96px))`) across `Theme`, `Wallpaper`, and `Bar` tabs with `0px` clipping and a pinned footer launching the Desktop Studio via `POST /api/studio/open`.
 - **Unified Frosted Glass UI Polish**:
-  - Frosted full-pane **Automations** (`/sidecars`) and **Customizations** (`/customizations` Marketplace & Installed) views with translucent cards, hidden scrollbars, crisp white typography, and bright sidebar nav links.
-  - Frosted all hover **tooltips and info cards** (`[role="tooltip"]`, `.compact-tooltip`, Radix/Base UI poppers) with crisp `#FFFFFF` text and shortcut labels.
-  - Unified Left Sidebar **Projects** with a single continuous seamless frosted glass surface (zero horizontal seam above `Projects`, saving a GPU blur pass), frameless soft-tinted active conversation rows (`0px` borders), prominent frameless bright-white project folder headers (`[data-testid="project-header"]`), and an animated 4-color Antigravity 4-dot working/loading spinner.
-  - Refined composer telemetry: crisp **white Context Ring**, crisp **red `Turbo`** indicator, visually collapsed native **`View Usage`** row keeping live account quota sync active, and animated 4-color Antigravity gradient effort text shown **only at each model's highest effort tier** (both inside the slider and on the collapsed model trigger pill).
+  - Frosted full-pane **Automations** (`/sidecars`) and **Customizations** (`/customizations` Marketplace & Installed) views flush edge-to-edge (`0px` outer margins/corners, transparent seamless sticky header with zero dark band), translucent cards, hidden scrollbars, crisp white typography, and bright sidebar nav links.
+  - Frosted all modal **dialogs & alerts** (`.agy-dialog`, `[role="dialog"]`, `[role="alertdialog"]` such as Delete Project) and all hover **tooltips and info cards** (`[role="tooltip"]`, `.compact-tooltip`, Radix/Base UI poppers) with crisp `#FFFFFF` text and shortcut labels.
+  - Unified Left Sidebar **Projects** with a single continuous seamless frosted glass surface (zero horizontal seam above `Projects`, saving a GPU blur pass), frameless soft-tinted active conversation rows (`0px` borders), transparent hover action buttons (`Archive` / `Pin` / `More`) with pure-alpha text fade mask (zero black patch), clean non-bold bright-white project folder headers (`font-weight: 400`), and an animated 4-color Antigravity 4-dot working/loading spinner.
+  - Refined composer telemetry: crisp **white Context Ring**, crisp **red `Turbo`** indicator, visually collapsed native **`View Usage`** row keeping live account quota sync active, and mathematically seamless 1-period (`200%` tile, zero-stutter) animated 4-color Antigravity gradient effort text shown **only at each model's highest effort tier** (both inside the slider and on the collapsed model trigger pill).
 
 ---
 

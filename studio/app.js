@@ -1,4 +1,4 @@
-import { DICT } from './i18n.js';
+import { DICT, LANGUAGES } from './i18n.js';
 import { renderWallpaperTab } from './wallpaper-ui.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -250,9 +250,12 @@ function ensureUploadInput() {
   return hiddenUploadInput;
 }
 
+function normalizeLang(code) {
+  return DICT[code] ? code : 'vi';
+}
+
 function t() {
-  const lang = state.payload?.config?.ui?.language === 'en' ? 'en' : 'vi';
-  return DICT[lang];
+  return DICT[normalizeLang(state.payload?.config?.ui?.language)];
 }
 
 export function showToast(message) {
@@ -370,7 +373,8 @@ function renderSidebarNav() {
 function renderSidebarFooter() {
   const tr = t();
   const cfg = state.payload.config;
-  const lang = cfg.ui.language === 'en' ? 'en' : 'vi';
+  const lang = normalizeLang(cfg.ui.language);
+  const currentLangOpt = LANGUAGES.find((l) => l.code === lang) || LANGUAGES[0];
   const cdp = state.payload.cdpStatus || {};
   document.documentElement.lang = lang;
   const brandSubEl = document.getElementById('brand-sub');
@@ -433,22 +437,64 @@ function renderSidebarFooter() {
     )
   );
 
+  const langPicker = el('div', { className: 'm3-dropdown lang-picker' });
+  const langTrigger = el(
+    'button',
+    {
+      type: 'button',
+      className: 'm3-dropdown-trigger lang-trigger',
+      'aria-haspopup': 'listbox',
+      'aria-expanded': 'false',
+      title: `${currentLangOpt.abbr} · ${currentLangOpt.name}`,
+      onClick: (ev) => {
+        ev.stopPropagation();
+        const willOpen = !langPicker.classList.contains('open');
+        closeAllDropdowns(willOpen ? langPicker : null);
+        langPicker.classList.toggle('open', willOpen);
+        langTrigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      },
+    },
+    [
+      el('span', { className: 'lang-trigger-code', textContent: currentLangOpt.abbr }),
+      makeChevronSvg(),
+    ]
+  );
+  const langMenu = el(
+    'div',
+    { className: 'm3-dropdown-menu lang-menu', role: 'listbox', 'aria-label': 'Language' },
+    LANGUAGES.map((opt) => {
+      const isActive = opt.code === lang;
+      return el(
+        'button',
+        {
+          type: 'button',
+          role: 'option',
+          className: `m3-dropdown-item lang-option${isActive ? ' active' : ''}`,
+          'aria-selected': isActive ? 'true' : 'false',
+          'data-lang-code': opt.code,
+          onClick: () => {
+            closeAllDropdowns();
+            if (opt.code !== lang) {
+              patchConfig({ ui: { language: opt.code } });
+            }
+          },
+        },
+        [
+          el('span', { className: 'lang-opt-left' }, [
+            el('span', { className: 'lang-opt-abbr', textContent: opt.abbr }),
+            el('span', { className: 'lang-opt-name', textContent: opt.name }),
+          ]),
+          isActive ? el('span', { className: 'm3-dropdown-check', textContent: '✓' }) : null,
+        ]
+      );
+    })
+  );
+  langPicker.appendChild(langTrigger);
+  langPicker.appendChild(langMenu);
+
   sidebarFooter.appendChild(
     el('div', { className: 'sidebar-footer-row' }, [
-      el('div', { className: 'lang-group', role: 'group', 'aria-label': 'Language' }, [
-        el('button', {
-          type: 'button',
-          className: `lang-btn${lang === 'en' ? ' active' : ''}`,
-          textContent: 'EN',
-          onClick: () => lang !== 'en' && patchConfig({ ui: { language: 'en' } }),
-        }),
-        el('button', {
-          type: 'button',
-          className: `lang-btn${lang === 'vi' ? ' active' : ''}`,
-          textContent: 'VI',
-          onClick: () => lang !== 'vi' && patchConfig({ ui: { language: 'vi' } }),
-        }),
-      ]),
+      langPicker,
       el('button', {
         type: 'button',
         className: 'btn-reset-quiet',
@@ -628,7 +674,7 @@ export function makeRangeField(label, value, unit, min, max, step, onCommit) {
 function renderThemeTab() {
   const tr = t();
   const cfg = state.payload.config;
-  const lang = cfg.ui.language === 'en' ? 'en' : 'vi';
+  const lang = normalizeLang(cfg.ui.language);
   const presets = state.payload.presets || [];
 
   // 1. Compact Master Switches Strip
@@ -667,11 +713,11 @@ function renderThemeTab() {
       },
       [
         el('div', { className: 'field-row' }, [
-          el('span', { className: 'preset-name', textContent: p.name[lang] || p.id }),
+          el('span', { className: 'preset-name', textContent: p.name[lang] || p.name.en || p.id }),
           el('span', { className: 'preset-tone', textContent: toneLabel }),
         ]),
         el('div', { className: 'swatch-strip' }, swatches),
-        el('div', { className: 'preset-desc', textContent: p.description[lang] || '' }),
+        el('div', { className: 'preset-desc', textContent: p.description[lang] || p.description.en || '' }),
       ]
     );
   });

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { DEFAULT_CONFIG, sanitizeCss, sanitizeFontStack, validateConfig } from '../src/config/schema.mjs';
+import { DEFAULT_CONFIG, SUPPORTED_LANGUAGES, sanitizeCss, sanitizeFontStack, validateConfig } from '../src/config/schema.mjs';
 import { ConfigStore } from '../src/config/store.mjs';
 import { DICT } from '../studio/i18n.js';
 
@@ -31,6 +31,10 @@ test('validateConfig clamps ranges, sanitizes fonts/hex, and fills composer defa
   });
 
   assert.equal(validated.ui.language, 'en');
+  for (const code of SUPPORTED_LANGUAGES) {
+    assert.equal(validateConfig({ ui: { language: code } }).ui.language, code);
+  }
+  assert.equal(validateConfig({ ui: { language: 'xx' } }).ui.language, 'vi');
   assert.equal(validated.ui.studioPort, 65535);
   assert.equal(validated.theme.preset, DEFAULT_CONFIG.theme.preset);
   assert.equal(validated.theme.accentColor, '');

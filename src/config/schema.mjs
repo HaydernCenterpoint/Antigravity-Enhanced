@@ -9,6 +9,7 @@ export const PRESET_IDS = Object.freeze([
 
 export const DARK_PRESET_IDS = Object.freeze(['midnight-glass', 'obsidian-slate', 'tokyo-night']);
 export const LIGHT_PRESET_IDS = Object.freeze(['frosted-daylight', 'warm-paper', 'nord-snow']);
+export const SUPPORTED_LANGUAGES = Object.freeze(['vi', 'en', 'zh', 'es', 'fr', 'hi']);
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const CHAT_WIDTH_NUM_RE = /^\d{3,4}$/;
@@ -153,7 +154,7 @@ export function validateConfig(raw) {
   return {
     version: 1,
     ui: {
-      language: uiSrc.language === 'en' ? 'en' : 'vi',
+      language: SUPPORTED_LANGUAGES.includes(uiSrc.language) ? uiSrc.language : 'vi',
       showQuickLauncher: asBoolean(uiSrc.showQuickLauncher, DEFAULT_CONFIG.ui.showQuickLauncher),
       studioPort: clampNumber(uiSrc.studioPort, 1024, 65535, DEFAULT_CONFIG.ui.studioPort),
     },

@@ -99,7 +99,7 @@ export function renderWallpaperTab(container, state, ctx) {
   const formatKind = typeof formatWallpaperKind === 'function' ? formatWallpaperKind : (k) => String(k || '');
   const tr = t();
   const cfg = state.payload.config;
-  const isEn = cfg.ui?.language === 'en';
+  const isEn = cfg.ui?.language !== 'vi';
   const vault = state.payload.vault || [];
   const scan = state.weScan;
   const advisor = state.advisor;

@@ -43,9 +43,18 @@
   ];
   const ROLE_PREFIX_RE = /^(?:orchestrator|agent|planner|assistant|worker)\s+/i;
 
+  const LANGUAGE_OPTIONS = [
+    { code: 'vi', abbr: 'VI', name: 'Tiếng Việt' },
+    { code: 'en', abbr: 'EN', name: 'English' },
+    { code: 'zh', abbr: 'ZH', name: '中文' },
+    { code: 'es', abbr: 'ES', name: 'Español' },
+    { code: 'fr', abbr: 'FR', name: 'Français' },
+    { code: 'hi', abbr: 'HI', name: 'हिन्दी' },
+  ];
+
   const I18N = {
     vi: {
-      title: 'Atelier',
+      title: 'Enhanced',
       tabs: { theme: 'Giao diện', wallpaper: 'Hình nền', bar: 'Thanh' },
       themeOn: 'Tùy biến giao diện',
       presets: 'Bộ màu',
@@ -71,10 +80,29 @@
       openingStudio: 'Đang mở Studio…',
       studioOpened: 'Đã mở Studio',
       close: 'Đóng',
-      toggleTip: 'Antigravity Atelier (Ctrl+Shift+Alt+T)',
+      toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
+      quotaTitle: 'Quota tài khoản',
+      quotaSyncing: 'Đang đồng bộ quota…',
+      quotaLeft: 'còn {pct}%',
+      quotaH5: 'Giới hạn 5 giờ',
+      quotaWeekly: 'Giới hạn tuần',
+      ctxWindow: 'Context window',
+      ctxFresh: 'Đầu vào mới',
+      ctxCacheRead: 'Đọc cache',
+      ctxCacheWrite: 'Ghi cache',
+      ctxThinking: 'Suy luận',
+      ctxTools: 'Công cụ',
+      ctxOutput: 'Đầu ra',
+      ctxEstimated: 'Context ước lượng',
+      ctxFree: 'Còn trống',
+      ctxSession: 'Phiên & tốc độ',
+      ctxModel: 'Model',
+      ctxSpeed: 'Tốc độ',
+      ctxCacheHit: 'Tỉ lệ cache',
+      ctxTipSuffix: 'Nhấn để xem chi tiết',
     },
     en: {
-      title: 'Atelier',
+      title: 'Enhanced',
       tabs: { theme: 'Theme', wallpaper: 'Wallpaper', bar: 'Bar' },
       themeOn: 'Custom Theme',
       presets: 'Presets',
@@ -100,9 +128,224 @@
       openingStudio: 'Opening Studio…',
       studioOpened: 'Studio Opened',
       close: 'Close',
-      toggleTip: 'Antigravity Atelier (Ctrl+Shift+Alt+T)',
+      toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
+      quotaTitle: 'Account quota',
+      quotaSyncing: 'Syncing quota…',
+      quotaLeft: '{pct}% left',
+      quotaH5: '5h limit',
+      quotaWeekly: 'Weekly limit',
+      ctxWindow: 'Context window',
+      ctxFresh: 'Fresh input',
+      ctxCacheRead: 'Cache read',
+      ctxCacheWrite: 'Cache write',
+      ctxThinking: 'Thinking',
+      ctxTools: 'Tools',
+      ctxOutput: 'Output',
+      ctxEstimated: 'Estimated context',
+      ctxFree: 'Free space',
+      ctxSession: 'Session & speed',
+      ctxModel: 'Model',
+      ctxSpeed: 'Speed',
+      ctxCacheHit: 'Cache hit',
+      ctxTipSuffix: 'Click for details',
+    },
+    zh: {
+      title: 'Enhanced',
+      tabs: { theme: '主题', wallpaper: '壁纸', bar: '工具栏' },
+      themeOn: '自定义主题',
+      presets: '配色预设',
+      glassBlur: '毛玻璃模糊',
+      customCss: '自定义 CSS',
+      contextMeter: '上下文计量',
+      modelLogos: '模型图标',
+      animatedLogo: '彩色动态 A 标志',
+      wallpaperOn: '启用背景壁纸',
+      wpOpacity: '不透明度',
+      wpBlur: '模糊度',
+      wpDim: '暗化遮罩',
+      wpVault: '已安装壁纸',
+      noVault: '未选择壁纸',
+      wpStatus: {
+        off: '已关闭',
+        loading: '加载中...',
+        playing: '播放中',
+        'preview-fallback': '预览图',
+        error: '加载失败',
+      },
+      openStudio: '打开桌面 Studio',
+      openingStudio: '正在打开…',
+      studioOpened: '已打开 Studio',
+      close: '关闭',
+      toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
+      quotaTitle: '账号配额',
+      quotaSyncing: '正在同步配额…',
+      quotaLeft: '剩余 {pct}%',
+      quotaH5: '5小时限额',
+      quotaWeekly: '每周限额',
+      ctxWindow: '上下文窗口',
+      ctxFresh: '新输入',
+      ctxCacheRead: '缓存读取',
+      ctxCacheWrite: '缓存写入',
+      ctxThinking: '思考推理',
+      ctxTools: '工具调用',
+      ctxOutput: '输出',
+      ctxEstimated: '估算上下文',
+      ctxFree: '剩余空间',
+      ctxSession: '会话与速度',
+      ctxModel: '模型',
+      ctxSpeed: '速度',
+      ctxCacheHit: '缓存命中',
+      ctxTipSuffix: '点击查看详情',
+    },
+    es: {
+      title: 'Enhanced',
+      tabs: { theme: 'Tema', wallpaper: 'Fondo', bar: 'Barra' },
+      themeOn: 'Tema personalizado',
+      presets: 'Preajustes',
+      glassBlur: 'Desenfoque',
+      customCss: 'CSS personalizado',
+      contextMeter: 'Medidor de contexto',
+      modelLogos: 'Logos de modelos',
+      animatedLogo: 'Logo A animado',
+      wallpaperOn: 'Fondo de pantalla',
+      wpOpacity: 'Opacidad',
+      wpBlur: 'Desenfoque',
+      wpDim: 'Capa oscura',
+      wpVault: 'Fondos instalados',
+      noVault: 'Sin fondo activo',
+      wpStatus: {
+        off: 'Apagado',
+        loading: 'Cargando...',
+        playing: 'En curso',
+        'preview-fallback': 'Vista previa',
+        error: 'Error de carga',
+      },
+      openStudio: 'Abrir Studio de escritorio',
+      openingStudio: 'Abriendo…',
+      studioOpened: 'Studio abierto',
+      close: 'Cerrar',
+      toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
+      quotaTitle: 'Cuota de cuenta',
+      quotaSyncing: 'Sincronizando cuota…',
+      quotaLeft: '{pct}% libre',
+      quotaH5: 'Límite 5 h',
+      quotaWeekly: 'Límite semanal',
+      ctxWindow: 'Ventana de contexto',
+      ctxFresh: 'Entrada nueva',
+      ctxCacheRead: 'Lectura caché',
+      ctxCacheWrite: 'Escritura caché',
+      ctxThinking: 'Razonamiento',
+      ctxTools: 'Herramientas',
+      ctxOutput: 'Salida',
+      ctxEstimated: 'Contexto estimado',
+      ctxFree: 'Espacio libre',
+      ctxSession: 'Sesión y velocidad',
+      ctxModel: 'Modelo',
+      ctxSpeed: 'Velocidad',
+      ctxCacheHit: 'Acierto caché',
+      ctxTipSuffix: 'Haz clic para ver detalles',
+    },
+    fr: {
+      title: 'Enhanced',
+      tabs: { theme: 'Thème', wallpaper: 'Fond', bar: 'Barre' },
+      themeOn: 'Thème personnalisé',
+      presets: 'Préréglages',
+      glassBlur: 'Flou verre',
+      customCss: 'CSS personnalisé',
+      contextMeter: 'Jauge de contexte',
+      modelLogos: 'Logos modèles',
+      animatedLogo: 'Logo A animé',
+      wallpaperOn: 'Arrière-plan',
+      wpOpacity: 'Opacité',
+      wpBlur: 'Flou',
+      wpDim: 'Voile sombre',
+      wpVault: 'Fonds installés',
+      noVault: 'Aucun fond actif',
+      wpStatus: {
+        off: 'Désactivé',
+        loading: 'Chargement...',
+        playing: 'En cours',
+        'preview-fallback': 'Aperçu',
+        error: 'Échec',
+      },
+      openStudio: 'Ouvrir Studio bureau',
+      openingStudio: 'Ouverture…',
+      studioOpened: 'Studio ouvert',
+      close: 'Fermer',
+      toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
+      quotaTitle: 'Quota du compte',
+      quotaSyncing: 'Synchronisation…',
+      quotaLeft: '{pct}% restant',
+      quotaH5: 'Limite 5 h',
+      quotaWeekly: 'Limite hebdo',
+      ctxWindow: 'Fenêtre de contexte',
+      ctxFresh: 'Nouvelle entrée',
+      ctxCacheRead: 'Lecture cache',
+      ctxCacheWrite: 'Écriture cache',
+      ctxThinking: 'Réflexion',
+      ctxTools: 'Outils',
+      ctxOutput: 'Sortie',
+      ctxEstimated: 'Contexte estimé',
+      ctxFree: 'Espace libre',
+      ctxSession: 'Session & vitesse',
+      ctxModel: 'Modèle',
+      ctxSpeed: 'Vitesse',
+      ctxCacheHit: 'Taux cache',
+      ctxTipSuffix: 'Cliquer pour les détails',
+    },
+    hi: {
+      title: 'Enhanced',
+      tabs: { theme: 'थीम', wallpaper: 'वॉलपेपर', bar: 'बार' },
+      themeOn: 'कस्टम थीम',
+      presets: 'प्रीसेट',
+      glassBlur: 'ग्लास ब्लर',
+      customCss: 'कस्टम CSS',
+      contextMeter: 'कॉन्टेक्स्ट मीटर',
+      modelLogos: 'मॉडल लोगो',
+      animatedLogo: 'एनिमेटेड A लोगो',
+      wallpaperOn: 'वॉलपेपर बैकड्रॉप',
+      wpOpacity: 'अपारदर्शिता',
+      wpBlur: 'ब्लर',
+      wpDim: 'डिम ओवरले',
+      wpVault: 'इंस्टॉल वॉलपेपर',
+      noVault: 'कोई वॉलपेपर नहीं',
+      wpStatus: {
+        off: 'बंद',
+        loading: 'लोड हो रहा…',
+        playing: 'चालू',
+        'preview-fallback': 'प्रीव्यू',
+        error: 'लोड विफल',
+      },
+      openStudio: 'डेस्कटॉप Studio खोलें',
+      openingStudio: 'खुल रहा है…',
+      studioOpened: 'Studio खुल गया',
+      close: 'बंद करें',
+      toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
+      quotaTitle: 'अकाउंट कोटा',
+      quotaSyncing: 'कोटा सिंक हो रहा…',
+      quotaLeft: '{pct}% शेष',
+      quotaH5: '5 घंटे की सीमा',
+      quotaWeekly: 'साप्ताहिक सीमा',
+      ctxWindow: 'कॉन्टेक्स्ट विंडो',
+      ctxFresh: 'नया इनपुट',
+      ctxCacheRead: 'कैश रीड',
+      ctxCacheWrite: 'कैश राइट',
+      ctxThinking: 'विचार प्रक्रिया',
+      ctxTools: 'टूल्स',
+      ctxOutput: 'आउटपुट',
+      ctxEstimated: 'अनुमानित कॉन्टेक्स्ट',
+      ctxFree: 'खाली स्थान',
+      ctxSession: 'सत्र और गति',
+      ctxModel: 'मॉडल',
+      ctxSpeed: 'गति',
+      ctxCacheHit: 'कैश हिट',
+      ctxTipSuffix: 'विवरण के लिए क्लिक करें',
     },
   };
+
+  function normalizeLang(code) {
+    return Object.prototype.hasOwnProperty.call(I18N, code) ? code : 'vi';
+  }
 
   function el(tag, attrs, children) {
     const node = G.document.createElement(tag);
@@ -296,6 +539,36 @@
     );
   }
 
+  function buildPrismaticAMark(size, extraClass = '') {
+    const gradId = `ag-qp-a-grad-${++gemGradSeq}`;
+    return svgEl(
+      'svg',
+      {
+        className: extraClass || 'head-logo',
+        width: String(size),
+        height: String(size),
+        viewBox: '0 0 180 180',
+        fill: 'none',
+        'aria-hidden': 'true',
+        'data-icon': 'prismatic-a',
+      },
+      [
+        svgEl('defs', null, [
+          svgEl('linearGradient', { id: gradId, x1: '20', y1: '26', x2: '160', y2: '154', gradientUnits: 'userSpaceOnUse' }, [
+            svgEl('stop', { offset: '0%', 'stop-color': '#4285F4' }),
+            svgEl('stop', { offset: '34%', 'stop-color': '#EA4335' }),
+            svgEl('stop', { offset: '68%', 'stop-color': '#FBBC05' }),
+            svgEl('stop', { offset: '100%', 'stop-color': '#34A853' }),
+          ]),
+        ]),
+        svgEl('path', {
+          d: 'M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z',
+          fill: `url(#${gradId})`,
+        }),
+      ]
+    );
+  }
+
   function buildGoogleSparkMark(size, animated = false) {
     if (animated) {
       const gradId = `ag-fab-grad-${++gemGradSeq}`;
@@ -357,6 +630,7 @@
     drawerOpen: false,
     drawerTab: 'theme',
     wpMenuOpen: false,
+    langMenuOpen: false,
     wallpaperStatus: 'off',
     wallpaperRevealed: false,
     activeMediaKey: '',
@@ -2624,8 +2898,9 @@
         children
       );
 
+    const tr = I18N[normalizeLang(lang)];
     const head = el('div', { className: 'ag-atelier-quota-head' }, [
-      el('span', { textContent: lang === 'en' ? 'Account quota' : 'Quota tài khoản' }),
+      el('span', { textContent: tr.quotaTitle }),
       el('div', { className: 'ag-atelier-quota-tabs' }, [
         makeTabBtn('gemini', [makeTabLogo('gemini'), el('span', { textContent: 'Gemini' })]),
         makeTabBtn('claudeGpt', [
@@ -2644,7 +2919,7 @@
         head,
         el('div', {
           className: 'ag-atelier-quota-syncing',
-          textContent: lang === 'en' ? 'Syncing quota…' : 'Đang đồng bộ quota…',
+          textContent: tr.quotaSyncing,
         }),
       ]);
     }
@@ -2653,7 +2928,7 @@
       const pctLeft = Number.isFinite(slot?.pctLeft) ? Math.min(100, Math.max(0, slot.pctLeft)) : null;
       const level = pctLeft === null ? 'ok' : pctLeft >= 50 ? 'ok' : pctLeft >= 20 ? 'warn' : 'low';
       const leftText = pctLeft !== null
-        ? (lang === 'en' ? `${pctLeft}% left` : `còn ${pctLeft}%`)
+        ? tr.quotaLeft.replace('{pct}', String(pctLeft))
         : '—';
       const resetSuffix = slot?.resetText ? ` · ${slot.resetText}` : '';
       return el('div', { className: 'ag-atelier-quota-row' }, [
@@ -2680,8 +2955,8 @@
 
     return el('div', { id: MODEL_QUOTA_BAR_ID, role: 'presentation', 'data-quota-key': quotaKey }, [
       head,
-      makeRow(lang === 'en' ? '5h limit' : 'Giới hạn 5 giờ', h5),
-      makeRow(lang === 'en' ? 'Weekly limit' : 'Giới hạn tuần', wk),
+      makeRow(tr.quotaH5, h5),
+      makeRow(tr.quotaWeekly, wk),
     ]);
   }
 
@@ -3236,7 +3511,7 @@
       }
     }
 
-    const lang = state.config?.ui?.language === 'en' ? 'en' : 'vi';
+    const lang = normalizeLang(state.config?.ui?.language);
     const nextNode = buildQuotaBarNode(state.syncedQuota, lang);
     const existing = panel.querySelector(`#${MODEL_QUOTA_BAR_ID}`);
     if (existing) {
@@ -3411,7 +3686,8 @@
     const remainingTokens = Number.isFinite(meta?.remainingTokens)
       ? Math.max(0, meta.remainingTokens)
       : Math.max(0, maxTokens - usedTokens);
-    const lang = state.config?.ui?.language === 'en' ? 'en' : 'vi';
+    const lang = normalizeLang(state.config?.ui?.language);
+    const tr = I18N[lang];
     const spdRaw = state.isStreamingNow
       ? (state.liveTokPerSec || state.transcriptSpeed || 0)
       : (state.transcriptSpeed || state.liveTokPerSec || 0);
@@ -3427,44 +3703,44 @@
     const segments = [];
     if (bd) {
       segments.push({
-        label: lang === 'en' ? 'Fresh input' : 'Đầu vào mới',
+        label: tr.ctxFresh,
         tokens: freshInput,
         color: '#4285F4',
       });
       segments.push({
-        label: lang === 'en' ? 'Cache read' : 'Đọc cache',
+        label: tr.ctxCacheRead,
         tokens: cacheRead,
         color: '#34A853',
       });
       if (cacheWrite > 0) {
         segments.push({
-          label: lang === 'en' ? 'Cache write' : 'Ghi cache',
+          label: tr.ctxCacheWrite,
           tokens: cacheWrite,
           color: '#FBBC05',
         });
       }
       if (thinkingTok > 0) {
         segments.push({
-          label: lang === 'en' ? 'Thinking' : 'Suy luận',
+          label: tr.ctxThinking,
           tokens: thinkingTok,
           color: cacheWrite > 0 ? '#A142F4' : '#FBBC05',
         });
       }
       if (toolTok > 0) {
         segments.push({
-          label: lang === 'en' ? 'Tools' : 'Công cụ',
+          label: tr.ctxTools,
           tokens: toolTok,
           color: '#24C1E0',
         });
       }
       segments.push({
-        label: lang === 'en' ? 'Output' : 'Đầu ra',
+        label: tr.ctxOutput,
         tokens: outputTok,
         color: '#EA4335',
       });
     } else {
       segments.push({
-        label: lang === 'en' ? 'Estimated context' : 'Context ước lượng',
+        label: tr.ctxEstimated,
         tokens: usedTokens,
         color: '#4285F4',
       });
@@ -3485,14 +3761,14 @@
       el('div', { className: 'ag-atelier-ctx-pop-head' }, [
         el('div', { className: 'ag-atelier-ctx-pop-title' }, [
           el('span', { className: 'ag-atelier-ctx-spark', 'aria-hidden': 'true' }, [buildGoogleSparkMark(14)]),
-          el('span', { textContent: lang === 'en' ? 'Context window' : 'Context window' }),
+          el('span', { textContent: tr.ctxWindow }),
         ]),
         el(
           'button',
           {
             type: 'button',
             className: 'ag-atelier-ctx-pop-summary',
-            title: lang === 'en' ? 'Close' : 'Đóng',
+            title: tr.close,
             onClick: (ev) => {
               ev.stopPropagation();
               closeContextPopover();
@@ -3539,7 +3815,7 @@
     listRows.push(
       el('div', { className: 'ag-atelier-ctx-row ag-atelier-ctx-row-free' }, [
         el('span', { className: 'ag-atelier-ctx-swatch ag-atelier-ctx-swatch-free' }),
-        el('span', { className: 'ag-atelier-ctx-label', textContent: lang === 'en' ? 'Free space' : 'Còn trống' }),
+        el('span', { className: 'ag-atelier-ctx-label', textContent: tr.ctxFree }),
         el('span', { className: 'ag-atelier-ctx-tok', textContent: formatTokens(remainingTokens) }),
         el('span', { className: 'ag-atelier-ctx-pct', textContent: formatContextPct(remainingTokens, maxTokens) }),
       ])
@@ -3588,16 +3864,16 @@
 
     const footerSection = el('div', { className: 'ag-atelier-ctx-foot-section' }, [
       makeCollapsible(
-        lang === 'en' ? 'Session & speed' : 'Phiên & tốc độ',
+        tr.ctxSession,
         sessionSummary,
         state.ctxExpandSession,
         () => {
           state.ctxExpandSession = !state.ctxExpandSession;
         },
         [
-          makeDetailPair(lang === 'en' ? 'Model' : 'Model', activeModelName),
-          makeDetailPair(lang === 'en' ? 'Speed' : 'Tốc độ', spdVal > 0 ? `${spdVal} tok/s` : '—'),
-          makeDetailPair(lang === 'en' ? 'Cache hit' : 'Tỉ lệ cache', cacheHitPct !== null ? `${cacheHitPct}%` : '—'),
+          makeDetailPair(tr.ctxModel, activeModelName),
+          makeDetailPair(tr.ctxSpeed, spdVal > 0 ? `${spdVal} tok/s` : '—'),
+          makeDetailPair(tr.ctxCacheHit, cacheHitPct !== null ? `${cacheHitPct}%` : '—'),
         ]
       ),
     ]);
@@ -3653,7 +3929,7 @@
 
     const pct = Math.min(100, Math.round((usedTokens / Math.max(1, maxTokens)) * 100));
     const level = pct >= 80 ? 'high' : pct >= 55 ? 'warn' : 'ok';
-    const lang = state.config?.ui?.language === 'en' ? 'en' : 'vi';
+    const lang = normalizeLang(state.config?.ui?.language);
     const speed = state.config?.theme?.animatedLogoSpeed || 'normal';
 
     if (!wrap) {
@@ -3691,10 +3967,7 @@
       if (meter.getAttribute('aria-expanded') !== expStr) meter.setAttribute('aria-expanded', expStr);
       const ariaLbl = `Context ${pct}%`;
       if (meter.getAttribute('aria-label') !== ariaLbl) meter.setAttribute('aria-label', ariaLbl);
-      const nextTitle =
-        lang === 'en'
-          ? `Context: ${formatTokens(usedTokens)} / ${formatTokens(maxTokens)} (${pct}%) · Click for details`
-          : `Context: ${formatTokens(usedTokens)} / ${formatTokens(maxTokens)} (${pct}%) · Nhấn để xem chi tiết`;
+      const nextTitle = `Context: ${formatTokens(usedTokens)} / ${formatTokens(maxTokens)} (${pct}%) · ${I18N[lang].ctxTipSuffix}`;
       if (meter.title !== nextTitle) meter.title = nextTitle;
 
       if (existingSvg && existingArc) {
@@ -4297,7 +4570,7 @@
 
   function updateStudioButtonVisual(btn) {
     if (!btn || !state.config) return;
-    const lang = state.config.ui?.language === 'en' ? 'en' : 'vi';
+    const lang = normalizeLang(state.config.ui?.language);
     const t = I18N[lang];
     btn.setAttribute('data-launch-state', studioLaunchState);
     if (studioLaunchState === 'opening') {
@@ -4466,11 +4739,12 @@
           }
           .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
           .head-brand {
-            display: flex; align-items: center; gap: 8px;
-            font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--m3-text);
+            display: flex; align-items: center; gap: 7px;
+            font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: #FFFFFF;
           }
-          .head-gear { flex-shrink: 0; transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1); }
-          .head-brand:hover .head-gear { transform: rotate(45deg); }
+          :host([data-m3-theme="light"]) .head-brand { color: #0F172A; }
+          .head-logo { flex-shrink: 0; display: block; }
+          .head-title { color: inherit; }
           .head-actions { display: flex; align-items: center; gap: 6px; }
           .icon-pill {
             height: 26px; padding: 0 9px; border-radius: 999px;
@@ -4481,6 +4755,42 @@
           }
           .icon-pill:hover { background: var(--m3-surface-hover); color: var(--m3-text); }
           .icon-circle { width: 26px; padding: 0; font-size: 15px; line-height: 1; }
+          .lang-wrap { position: relative; }
+          .lang-pill { gap: 4px; padding: 0 8px 0 9px; color: var(--m3-text); }
+          .lang-pill.open { border-color: var(--m3-primary); background: var(--m3-surface-hover); }
+          .lang-pill-chev { width: 11px; height: 11px; opacity: 0.72; transition: transform 140ms ease; }
+          .lang-pill.open .lang-pill-chev { transform: rotate(180deg); }
+          .lang-menu {
+            position: absolute; right: 0; top: calc(100% + 6px); z-index: 60;
+            min-width: 152px; padding: 4px; border-radius: 13px;
+            border: 1px solid var(--m3-border);
+            background: rgba(18, 20, 26, 0.96);
+            backdrop-filter: blur(26px) saturate(175%);
+            -webkit-backdrop-filter: blur(26px) saturate(175%);
+            box-shadow: var(--m3-shadow);
+            display: none; flex-direction: column; gap: 2px;
+          }
+          :host([data-m3-theme="light"]) .lang-menu { background: rgba(250, 252, 255, 0.97); }
+          .lang-wrap.open .lang-menu { display: flex; }
+          .lang-item {
+            width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: 8px;
+            background: transparent; color: var(--m3-text);
+            font-family: inherit; font-size: 12px; font-weight: 450;
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            cursor: pointer; text-align: left;
+            transition: background-color 120ms ease, color 120ms ease;
+          }
+          .lang-item:hover { background: var(--m3-surface-hover); }
+          .lang-item.active { background: var(--m3-primary-tonal); color: var(--m3-primary); font-weight: 600; }
+          .lang-item-left { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+          .lang-abbr {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 22px; height: 16px; padding: 0 3px; border-radius: 4px;
+            background: var(--m3-surface-2); color: var(--m3-muted);
+            font-size: 10px; font-weight: 600; letter-spacing: 0.02em;
+          }
+          .lang-item.active .lang-abbr { background: rgba(168, 199, 250, 0.22); color: var(--m3-primary); }
+          .lang-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
           .seg-bar {
             display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
             padding: 3px; border-radius: 999px;
@@ -4641,6 +4951,7 @@
         onClick: () => {
           state.drawerOpen = !state.drawerOpen;
           state.wpMenuOpen = false;
+          state.langMenuOpen = false;
           renderPanelContent();
         },
       }, [buildAnimatedGearMark(19, 'fab-gear')]);
@@ -4648,10 +4959,16 @@
       drawerEl = el('div', {
         className: 'drawer',
         onClick: (ev) => {
+          let dirty = false;
           if (state.wpMenuOpen && !ev.target?.closest?.('.m3-dd')) {
             state.wpMenuOpen = false;
-            renderPanelContent();
+            dirty = true;
           }
+          if (state.langMenuOpen && !ev.target?.closest?.('.lang-wrap')) {
+            state.langMenuOpen = false;
+            dirty = true;
+          }
+          if (dirty) renderPanelContent();
         },
       });
       panelShadow.appendChild(shadowStyle);
@@ -4666,8 +4983,9 @@
   function renderPanelContent() {
     if (!panelShadow || !launcherBtn || !drawerEl || !state.config) return;
     const cfg = state.config;
-    const lang = cfg.ui?.language === 'en' ? 'en' : 'vi';
+    const lang = normalizeLang(cfg.ui?.language);
     const t = I18N[lang];
+    const currentLangOpt = LANGUAGE_OPTIONS.find((l) => l.code === lang) || LANGUAGE_OPTIONS[0];
 
     const hostTheme = detectHostTheme();
     if (panelHost && panelHost.getAttribute('data-m3-theme') !== hostTheme) {
@@ -4765,16 +5083,67 @@
       ]);
     };
 
+    const langChevSvg = svgEl('svg', { className: 'lang-pill-chev', width: '11', height: '11', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+      svgEl('path', { d: 'M6 9l6 6 6-6', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+    ]);
+    const langWrap = el('div', { className: `lang-wrap${state.langMenuOpen ? ' open' : ''}` }, [
+      el(
+        'button',
+        {
+          className: `icon-pill lang-pill${state.langMenuOpen ? ' open' : ''}`,
+          type: 'button',
+          'aria-haspopup': 'listbox',
+          'aria-expanded': state.langMenuOpen ? 'true' : 'false',
+          title: `${currentLangOpt.abbr} · ${currentLangOpt.name}`,
+          onClick: (ev) => {
+            if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+            state.langMenuOpen = !state.langMenuOpen;
+            if (state.langMenuOpen) state.wpMenuOpen = false;
+            renderPanelContent();
+          },
+        },
+        [el('span', { className: 'lang-pill-code', textContent: currentLangOpt.abbr }), langChevSvg]
+      ),
+      el(
+        'div',
+        { className: 'lang-menu', role: 'listbox', 'aria-label': 'Language' },
+        LANGUAGE_OPTIONS.map((opt) => {
+          const selected = opt.code === lang;
+          return el(
+            'button',
+            {
+              type: 'button',
+              role: 'option',
+              className: `lang-item${selected ? ' active' : ''}`,
+              'aria-selected': selected ? 'true' : 'false',
+              'data-lang-code': opt.code,
+              onClick: (ev) => {
+                if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+                state.langMenuOpen = false;
+                if (opt.code !== lang) {
+                  pushConfigPatch({ ui: { language: opt.code } });
+                } else {
+                  renderPanelContent();
+                }
+              },
+            },
+            [
+              el('span', { className: 'lang-item-left' }, [
+                el('span', { className: 'lang-abbr', textContent: opt.abbr }),
+                el('span', { className: 'lang-name', textContent: opt.name }),
+              ]),
+              selected ? el('span', { textContent: '✓' }) : null,
+            ]
+          );
+        })
+      ),
+    ]);
+
     drawerEl.appendChild(
       el('div', { className: 'head' }, [
-        el('div', { className: 'head-brand' }, [buildAnimatedGearMark(17, 'head-gear'), el('span', { textContent: t.title })]),
+        el('div', { className: 'head-brand' }, [buildPrismaticAMark(18, 'head-logo'), el('span', { className: 'head-title', textContent: t.title })]),
         el('div', { className: 'head-actions' }, [
-          el('button', {
-            className: 'icon-pill',
-            type: 'button',
-            textContent: lang === 'en' ? 'VI' : 'EN',
-            onClick: () => pushConfigPatch({ ui: { language: lang === 'en' ? 'vi' : 'en' } }),
-          }),
+          langWrap,
           el('button', {
             className: 'icon-pill icon-circle',
             type: 'button',
@@ -4782,6 +5151,7 @@
             textContent: '×',
             onClick: () => {
               state.drawerOpen = false;
+              state.langMenuOpen = false;
               renderPanelContent();
             },
           }),
@@ -4804,6 +5174,7 @@
             onClick: () => {
               state.drawerTab = tabId;
               state.wpMenuOpen = false;
+              state.langMenuOpen = false;
               renderPanelContent();
             },
           })
@@ -5010,8 +5381,9 @@
       closeContextPopover();
       return;
     }
-    if (ev.key === 'Escape' && state.wpMenuOpen) {
+    if (ev.key === 'Escape' && (state.wpMenuOpen || state.langMenuOpen)) {
       state.wpMenuOpen = false;
+      state.langMenuOpen = false;
       renderPanelContent();
       return;
     }

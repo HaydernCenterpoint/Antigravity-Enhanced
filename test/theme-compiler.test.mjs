@@ -944,25 +944,46 @@ test('Quick Panel renders crisp white Settings Gear SVG (no rainbow FAB ring), u
   assert.equal(fabPathEl?.getAttribute('fill'), 'currentColor');
   assert.equal((fabPathEl?.getAttribute('d') || '').includes('M12 2L14.6'), false, 'FAB must not render Gemini star path');
 
-  // Open Quick Panel drawer and check header icon + footer button
+  // Open Quick Panel drawer and check header prismatic A logo + white Enhanced title + footer button
   launcher.dispatch('click');
   assert.equal(launcher.getAttribute('aria-expanded'), 'true');
   const headBrand = host.shadowRoot.querySelector('.head-brand');
   assert.ok(headBrand);
-  const headSvg = headBrand.querySelector('svg[data-icon="settings-gear"]');
-  assert.ok(headSvg, 'Quick Panel header must render settings-gear SVG');
-  assert.equal(headSvg.querySelectorAll('stop').length, 0);
-  assert.equal(headSvg.querySelector('path')?.getAttribute('fill'), 'currentColor');
-  const headPath = headSvg.querySelector('path')?.getAttribute('d') || '';
-  assert.equal(headPath.includes('M12 2L14.6'), false, 'header must not render Gemini star path');
+  const headSvg = headBrand.querySelector('svg[data-icon="prismatic-a"]');
+  assert.ok(headSvg, 'Quick Panel header must render 4-color prismatic A logo SVG');
+  assert.equal(headSvg.querySelectorAll('stop').length, 4);
+  assert.equal(headBrand.querySelector('.head-title')?.textContent, 'Enhanced');
+
+  // Verify Quick Panel compact 6-language dropdown menu (VI, EN, ZH, ES, FR, HI) syncs to /api/config
+  const langPill = host.shadowRoot.querySelector('.lang-pill');
+  assert.ok(langPill, 'Quick Panel must render compact language dropdown pill');
+  assert.equal(langPill.querySelector('.lang-pill-code')?.textContent, 'EN');
+  langPill.dispatch('click');
+  const langWrap = host.shadowRoot.querySelector('.lang-wrap');
+  assert.equal(langWrap?.classList.contains('open'), true, 'Clicking language pill must open compact language menu');
+  const langOptions = host.shadowRoot.querySelectorAll('.lang-item');
+  assert.equal(langOptions.length, 6);
+  const langCodes = Array.from(langOptions).map((n) => n.getAttribute('data-lang-code'));
+  assert.deepEqual(langCodes, ['vi', 'en', 'zh', 'es', 'fr', 'hi']);
+  const zhOpt = host.shadowRoot.querySelector('.lang-item[data-lang-code="zh"]');
+  assert.equal(zhOpt?.querySelector('.lang-abbr')?.textContent, 'ZH');
+  assert.equal(zhOpt?.querySelector('.lang-name')?.textContent, '中文');
+  zhOpt.dispatch('click');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(
+    fetchCalls.some((c) => c.url === 'http://127.0.0.1:19420/api/config' && c.method === 'PUT'),
+    true,
+    'Selecting a language in Quick Panel must PUT /api/config so Desktop Studio syncs immediately'
+  );
 
   // Verify footer studio button calls POST /api/studio/open without window.open when ok
   const studioBtn = host.shadowRoot.querySelector('.studio-btn');
   assert.ok(studioBtn);
+  const callsBeforeStudio = fetchCalls.length;
   studioBtn.dispatch('click');
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(fetchCalls.length, 1);
-  assert.deepEqual(fetchCalls[0], { url: 'http://127.0.0.1:19420/api/studio/open', method: 'POST' });
+  assert.equal(fetchCalls.length, callsBeforeStudio + 1);
+  assert.deepEqual(fetchCalls[callsBeforeStudio], { url: 'http://127.0.0.1:19420/api/studio/open', method: 'POST' });
   assert.equal(openCalls.length, 0, 'must not call window.open when POST /api/studio/open succeeds');
   assert.equal(studioBtn.getAttribute('data-launch-state'), 'opened');
 
@@ -970,7 +991,7 @@ test('Quick Panel renders crisp white Settings Gear SVG (no rainbow FAB ring), u
   fetchMode = 'fail';
   studioBtn.dispatch('click');
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(fetchCalls.length, 2);
+  assert.equal(fetchCalls.length, callsBeforeStudio + 2);
   assert.equal(openCalls.length, 1);
   assert.deepEqual(openCalls[0], ['http://127.0.0.1:19420', '_blank', 'noopener']);
 
@@ -1070,6 +1091,10 @@ test('Eco mode default, hidden-document GPU pause, strict video VRAM teardown, f
   assert.equal(css.includes('[data-slot="hover-card-content"]'), true);
   assert.equal(css.includes('[data-hover-card-popup]'), true);
   assert.equal(css.includes('[data-base-ui-portal] [data-open][data-side]'), true);
+  assert.equal(css.includes('.agy-dialog'), true);
+  assert.equal(css.includes('[role="alertdialog"]'), true);
+  assert.equal(css.includes('.agy-row-actions{background: transparent !important;background-image: none !important;}'), true);
+  assert.equal(css.includes('.agy-sidebar-row:is(:hover, :focus-within) > div:first-of-type'), true);
   assert.equal(css.includes('[data-testid="sidecars-view"]'), true);
   assert.equal(css.includes('[data-main-content-body] > div > .bg-background'), true);
   assert.equal(css.includes('[data-testid="customization-card"]'), true);
@@ -1082,14 +1107,18 @@ test('Eco mode default, hidden-document GPU pause, strict video VRAM teardown, f
   assert.equal(css.includes('[data-testid="project-header"]'), true);
   // Seamless single-layer sidebar: conversation-list-sidebar is transparent (no stacked blur seam above Projects)
   assert.equal(css.includes('html[data-ag-atelier="on"] [data-testid="conversation-list-sidebar"],html[data-ag-atelier="on"] [data-testid="conversation-list-sidebar"] > div'), true);
-  // Frameless project-header (no box/border frame) & frameless selected row
-  assert.equal(css.includes('[data-testid="project-header"]{background: transparent !important;border: 0 !important;box-shadow: none !important;'), true);
+  // Frameless, non-bold project-header & frameless selected row + flush Automations/Customizations (zero gap & transparent sticky header)
+  assert.equal(css.includes('[data-testid="project-header"]{background: transparent !important;border: 0 !important;box-shadow: none !important;color: #FFFFFF !important;font-weight: 400 !important;'), true);
+  assert.equal(css.includes('[data-main-content-body]{--card-gap: 0px !important;--card-gap-right: 0px !important;margin: 0 !important;border-radius: 0 !important;'), true);
+  assert.equal(css.includes(':is(.sticky.bg-background, .bg-background){background: transparent !important;border-bottom: 0 !important;box-shadow: none !important;backdrop-filter: none !important;'), true);
   assert.equal(css.includes('[data-testid="conversation-row-sidebar"][data-selected="true"]{background: rgba(255, 255, 255, 0.08) !important;border: 0 !important;box-shadow: none !important;'), true);
   assert.equal(css.includes('[data-testid="status-loading-spinner"] [data-agent-state-dot]'), true);
   assert.equal(css.includes('@keyframes ag-atelier-dot-cycle'), true);
   assert.equal(css.includes('stroke: rgba(255, 255, 255, 0.95);'), true);
   assert.equal(css.includes('color: #FF4D4F !important;'), true);
   assert.equal(css.includes('[data-ag-atelier-max-effort="1"]'), true);
+  assert.equal(css.includes('100%{background-position: 200% 50%;}'), true);
+  assert.equal(css.includes('background-size: 200% 100% !important;'), true);
   // Zero new global :has() selectors introduced
   const hasCount = (css.match(/:has\(/g) || []).length;
   assert.equal(hasCount <= 1, true, `Expected <= 1 scoped :has() rule, got ${hasCount}`);
