@@ -133,7 +133,13 @@ test('auto mode emits both dark and light host selectors and applies accent + ch
 
   assert.equal(css.includes('[data-ag-atelier-host-theme="dark"]'), true);
   assert.equal(css.includes('[data-ag-atelier-host-theme="light"]'), true);
-  assert.equal(css.includes('--primary: #FF5500;'), true);
+  assert.equal(css.includes('--primary: #FF5500 !important;'), true);
+  assert.equal(css.includes('--background: #090D16 !important;'), true);
+  assert.equal(css.includes('--content: #090D16 !important;'), true);
+  assert.equal(css.includes('--shell: #0C1220 !important;'), true);
+  assert.equal(css.includes('--glass: #111827 !important;'), true);
+  assert.equal(css.includes('color-scheme: dark !important;'), true);
+  assert.equal(css.includes('color-scheme: light !important;'), true);
   assert.equal(css.includes('--max-conversation-width: 100%;'), true);
   assert.equal(css.includes('backdrop-filter: blur(var(--atelier-glass-blur))'), true);
   assert.equal(css.includes('--atelier-model-logo-size: 19px;'), true);
@@ -1618,15 +1624,31 @@ test('Quick Panel renders scrollable 16-preset grid and wallpaper root/cutout of
   assert.equal(chipIds.includes('catppuccin-mocha'), true);
   assert.equal(chipIds.includes('sakura-day'), true);
 
-  // Clicking a light preset (sakura-day) sets lightPreset; clicking a dark preset (crimson) sets darkPreset
+  // Clicking a light preset (sakura-day) activates light mode + lightPreset; clicking a dark preset (crimson) activates dark mode + darkPreset
   const sakuraDayChip = host.shadowRoot.querySelector('.preset-chip[data-preset-id="sakura-day"]');
   const crimsonChip = host.shadowRoot.querySelector('.preset-chip[data-preset-id="crimson"]');
   assert.ok(sakuraDayChip && crimsonChip);
   sakuraDayChip.dispatch('click');
   crimsonChip.dispatch('click');
   await new Promise((r) => setTimeout(r, 15));
-  assert.deepEqual(putBodies[0]?.theme, { preset: 'sakura-day', lightPreset: 'sakura-day' });
-  assert.deepEqual(putBodies[1]?.theme, { preset: 'crimson', darkPreset: 'crimson' });
+  assert.deepEqual(putBodies[0]?.theme, { preset: 'sakura-day', mode: 'light', lightPreset: 'sakura-day' });
+  assert.deepEqual(putBodies[1]?.theme, { preset: 'crimson', mode: 'dark', darkPreset: 'crimson' });
+
+  // Applying a forced light preset on a dark host flips data-ag-atelier-host-theme & Quick Panel data-m3-theme to light and syncs accent
+  win.__AG_ATELIER__.applyUpdate({
+    config: {
+      theme: { enabled: true, preset: 'sakura-day', lightPreset: 'sakura-day', mode: 'light', glassBlur: 20, customCssEnabled: false },
+      wallpaper: { enabled: true, activeId: 'wp-top-1', opacity: 0.72, blur: 0, dim: 0.16, fit: 'cover' },
+      composer: { showContextMeter: false, showModelLogos: false },
+      ui: { language: 'en', showQuickLauncher: true },
+    },
+    compiledCss: compileThemeCss({ theme: { enabled: true, preset: 'sakura-day', mode: 'light' } }),
+    vault: [{ id: 'wp-top-1', kind: 'scene-image', mediaRel: 'bg.png', sizeBytes: 1024 }],
+    studioUrl: 'http://127.0.0.1:19420',
+  });
+  assert.equal(html.getAttribute('data-ag-atelier-host-theme'), 'light');
+  assert.equal(host.getAttribute('data-m3-theme'), 'light');
+  assert.equal(host.style.getPropertyValue('--m3-primary'), '#DB2777');
 
   // 3. destroy() cleans up --atelier-wp-top cleanly
   win.__AG_ATELIER__.destroy();

@@ -879,7 +879,7 @@
         const scope = blockMatch ? blockMatch[1] : css;
         const bgMatch = /--(?:body-background|background)\s*:\s*([^;}\n]+)/i.exec(scope);
         if (bgMatch) {
-          const clean = sanitizeBootBgColor(bgMatch[1]);
+          const clean = sanitizeBootBgColor(bgMatch[1].replace(/\s*!important\s*$/i, ''));
           if (clean) return clean;
         }
       }
@@ -900,7 +900,7 @@
   function saveBootCache() {
     const cfg = state.config;
     if (!cfg) return;
-    const hostThemeAttr = detectHostTheme();
+    const hostThemeAttr = resolveEffectiveAppearance();
     const themeEnabled = Boolean(cfg.theme?.enabled);
     const wallpaperOn = Boolean(cfg.wallpaper?.enabled && getActiveWallpaper());
     const compiledCss = typeof state.compiledCss === 'string' ? state.compiledCss : '';
@@ -1189,6 +1189,15 @@
     if (found) return found;
     if (G.matchMedia && G.matchMedia('(prefers-color-scheme: light)').matches) return 'light';
     return 'dark';
+  }
+
+  function resolveEffectiveAppearance() {
+    const cfgTheme = state.config?.theme;
+    if (cfgTheme?.enabled) {
+      if (cfgTheme.mode === 'light') return 'light';
+      if (cfgTheme.mode === 'dark') return 'dark';
+    }
+    return detectHostTheme();
   }
 
   function collectBrowserHoleRects() {
@@ -1490,7 +1499,7 @@
       html.removeAttribute('data-ag-atelier');
     }
 
-    const hostTheme = detectHostTheme();
+    const hostTheme = resolveEffectiveAppearance();
     if (html.getAttribute('data-ag-atelier-host-theme') !== hostTheme) {
       html.setAttribute('data-ag-atelier-host-theme', hostTheme);
     }
@@ -4826,7 +4835,7 @@
     }
     panelHost = G.document.getElementById(PANEL_HOST_ID);
     if (!panelHost) {
-      panelHost = el('div', { id: PANEL_HOST_ID, 'data-m3-theme': detectHostTheme() });
+      panelHost = el('div', { id: PANEL_HOST_ID, 'data-m3-theme': resolveEffectiveAppearance() });
       G.document.body.appendChild(panelHost);
       panelShadow = panelHost.attachShadow({ mode: 'open' });
 
@@ -5400,9 +5409,26 @@
     const t = I18N[lang];
     const currentLangOpt = LANGUAGE_OPTIONS.find((l) => l.code === lang) || LANGUAGE_OPTIONS[0];
 
-    const hostTheme = detectHostTheme();
+    const hostTheme = resolveEffectiveAppearance();
     if (panelHost && panelHost.getAttribute('data-m3-theme') !== hostTheme) {
       panelHost.setAttribute('data-m3-theme', hostTheme);
+    }
+    if (panelHost) {
+      const activeSwatch = PRESET_SWATCHES.find((p) => p.id === cfg.theme?.preset);
+      const accentHex = (cfg.theme?.accentColor || activeSwatch?.accent || '').trim();
+      if (/^#[0-9a-f]{6}$/i.test(accentHex)) {
+        const r = Number.parseInt(accentHex.slice(1, 3), 16);
+        const g = Number.parseInt(accentHex.slice(3, 5), 16);
+        const b = Number.parseInt(accentHex.slice(5, 7), 16);
+        const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+        panelHost.style.setProperty('--m3-primary', accentHex);
+        panelHost.style.setProperty('--m3-on-primary', lum > 0.56 ? '#0B0F19' : '#FFFFFF');
+        panelHost.style.setProperty('--m3-primary-tonal', `rgba(${r}, ${g}, ${b}, ${hostTheme === 'light' ? '0.15' : '0.20'})`);
+      } else {
+        panelHost.style.removeProperty('--m3-primary');
+        panelHost.style.removeProperty('--m3-on-primary');
+        panelHost.style.removeProperty('--m3-primary-tonal');
+      }
     }
     const nextLauncherDisplay = cfg.ui?.showQuickLauncher ? 'inline-flex' : 'none';
     if (launcherBtn.style.display !== nextLauncherDisplay) {
@@ -5695,6 +5721,8 @@
       lang,
       cfg.theme.enabled,
       cfg.theme.preset,
+      cfg.theme.mode,
+      cfg.theme.accentColor,
       cfg.theme.glassBlur,
       cfg.theme.customCssEnabled,
       cfg.wallpaper.enabled,
@@ -5745,6 +5773,7 @@
                     pushConfigPatch({
                       theme: {
                         preset: p.id,
+                        mode: p.appearance === 'light' ? 'light' : 'dark',
                         ...(p.appearance === 'light'
                           ? { lightPreset: p.id }
                           : { darkPreset: p.id }),

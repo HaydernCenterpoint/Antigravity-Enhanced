@@ -10,8 +10,14 @@ function buildTokenDeclarations(preset, accentColor) {
   } else {
     tokens['--atelier-accent'] = tokens['--primary'];
   }
+  // Override Antigravity's native inline <html style="..."> surface aliases so every preset visibly applies.
+  tokens['--content'] = tokens['--background'];
+  tokens['--shell'] = tokens['--sidebar'];
+  tokens['--glass'] = tokens['--card'];
+  tokens['--card-border'] = tokens['--border'];
+  tokens['--placeholder'] = tokens['--muted-foreground'];
   return Object.entries(tokens)
-    .map(([key, value]) => `  ${key}: ${value};`)
+    .map(([key, value]) => `  ${key}: ${value} !important;`)
     .join('\n');
 }
 
@@ -768,18 +774,18 @@ html[data-ag-atelier-hidden="1"] *::after {
     if (modePresets.forced) {
       parts.push(`html[data-ag-atelier="on"] {
 ${buildTokenDeclarations(modePresets.forced, theme.accentColor)}
-  color-scheme: ${modePresets.forced.appearance};
+  color-scheme: ${modePresets.forced.appearance} !important;
 }`);
     } else {
       parts.push(`html[data-ag-atelier="on"][data-ag-atelier-host-theme="dark"],
 html[data-ag-atelier="on"]:not([data-ag-atelier-host-theme]) {
 ${buildTokenDeclarations(modePresets.dark, theme.accentColor)}
-  color-scheme: dark;
+  color-scheme: dark !important;
 }
 
 html[data-ag-atelier="on"][data-ag-atelier-host-theme="light"] {
 ${buildTokenDeclarations(modePresets.light, theme.accentColor)}
-  color-scheme: light;
+  color-scheme: light !important;
 }`);
     }
 
@@ -993,14 +999,26 @@ html[data-ag-atelier="on"] {
     & [data-testid="project-header-icon"] svg { color: #FFFFFF !important; opacity: 0.96 !important; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.34)); }
   }
   &[data-ag-atelier-host-theme="light"] {
-    & [data-testid="conversation-row-sidebar"][data-selected="true"] {
-      background: rgba(15, 23, 42, 0.07) !important; border: 0 !important; box-shadow: none !important; --row-bg: rgba(15, 23, 42, 0.07) !important;
+    & :is(.surface-composer-card, .agy-composer, [data-testid="user-message-bubble"], .agy-user-bubble, [data-ag-atelier-glass-card="1"], [data-radix-popper-content-wrapper] > *, [role="menu"], [role="listbox"]) {
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 14px 36px -10px rgba(15, 23, 42, 0.16) !important;
+      color: var(--foreground, #0F172A) !important;
     }
-    & [data-testid="new-conversation-button"] { background: rgba(15, 23, 42, 0.06) !important; border: 0 !important; box-shadow: none !important; color: #0F172A !important; }
+    & [data-testid="conversation-row-sidebar"] {
+      color: var(--foreground, #0F172A) !important;
+      &[data-selected="true"] {
+        background: rgba(15, 23, 42, 0.08) !important; border: 0 !important; box-shadow: none !important; --row-bg: rgba(15, 23, 42, 0.08) !important;
+      }
+      &:not([data-selected="true"]):hover { background: rgba(15, 23, 42, 0.05) !important; }
+    }
+    & [data-testid="new-conversation-button"] {
+      background: rgba(15, 23, 42, 0.07) !important; border: 0 !important; box-shadow: none !important; color: var(--foreground, #0F172A) !important;
+      &:hover { background: rgba(15, 23, 42, 0.11) !important; }
+    }
     & [data-testid="project-header"] {
-      background: transparent !important; border: 0 !important; box-shadow: none !important; color: #0F172A !important; font-weight: 400 !important; margin-top: 6px;
-      & :is(span, svg) { color: #0F172A !important; font-weight: 400 !important; }
+      background: transparent !important; border: 0 !important; box-shadow: none !important; color: var(--foreground, #0F172A) !important; font-weight: 400 !important; margin-top: 6px;
+      & :is(span, svg) { color: var(--foreground, #0F172A) !important; font-weight: 400 !important; }
     }
+    & [data-testid="project-header-icon"] svg { color: var(--foreground, #0F172A) !important; }
   }
 }
 

@@ -1166,6 +1166,7 @@ function renderThemeTab() {
             {
               theme: {
                 preset: p.id,
+                mode: isLight ? 'light' : 'dark',
                 ...(isLight ? { lightPreset: p.id } : { darkPreset: p.id }),
               },
             },
@@ -1250,7 +1251,12 @@ function renderThemeTab() {
       { value: 'dark', label: tr.theme.modeDark },
       { value: 'light', label: tr.theme.modeLight },
     ],
-    onChange: (v) => patchConfig({ theme: { mode: v } }, tr.toast.saved),
+    onChange: (v) => {
+      const nextTheme = { mode: v };
+      if (v === 'dark' && cfg.theme.darkPreset) nextTheme.preset = cfg.theme.darkPreset;
+      else if (v === 'light' && cfg.theme.lightPreset) nextTheme.preset = cfg.theme.lightPreset;
+      patchConfig({ theme: nextTheme }, tr.toast.saved);
+    },
   });
 
   const colorPicker = el('input', {
