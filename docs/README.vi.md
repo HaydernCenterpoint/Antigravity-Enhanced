@@ -14,75 +14,119 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  Theme, kính mờ và hình nền động cho <strong>Antigravity</strong> — không chỉnh sửa file cài đặt gốc.
+  Đọc và cài trực tiếp hình nền từ kho <strong>Wallpaper Engine</strong> của bạn, kèm kính mờ và 16 chủ đề cho <strong>Antigravity</strong> — không chỉnh sửa file cài đặt gốc.
 </p>
 
 <p align="center">
+  <img alt="Wallpaper Engine" src="https://img.shields.io/badge/Wallpaper%20Engine-%C4%90%E1%BB%8Dc%20%26%20C%C3%A0i%201%20ch%E1%BA%A1m-4285F4?style=flat-square" />
   <img alt="Zero-ASAR" src="https://img.shields.io/badge/Zero--ASAR-100%25%20An%20to%C3%A0n-34A853?style=flat-square" />
   <img alt="Zero Dependencies" src="https://img.shields.io/badge/Ph%E1%BB%A5%20thu%E1%BB%99c-0%20g%C3%B3i%20npm-4285F4?style=flat-square" />
-  <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-%3E%3D18%20(22%2B%20LTS)-FBBC04?style=flat-square" />
   <img alt="16 Theme Presets" src="https://img.shields.io/badge/Ch%E1%BB%A7%20%C4%91%E1%BB%81-16%20Preset-EA4335?style=flat-square" />
-  <img alt="6 Languages" src="https://img.shields.io/badge/Ng%C3%B4n%20ng%E1%BB%AF-6%20UI%20%26%20T%C3%A0i%20li%E1%BB%87u-4285F4?style=flat-square" />
+  <img alt="6 Languages" src="https://img.shields.io/badge/Ng%C3%B4n%20ng%E1%BB%AF-6%20UI%20%26%20T%C3%A0i%20li%E1%BB%87u-FBBC04?style=flat-square" />
   <a href="../LICENSE"><img alt="GPL-3.0 License" src="https://img.shields.io/badge/Gi%E1%BA%A5y%20ph%C3%A9p-GPL--3.0-34A853?style=flat-square" /></a>
 </p>
 
 <p align="center">
-  <a href="#giới-thiệu-sản-phẩm">Demo &amp; Video</a> ·
+  <a href="#wallpaper-engine--đọc--cài-trực-tiếp-từ-thư-viện-của-bạn">Wallpaper Engine</a> ·
+  <a href="#ảnh-chụp-thực-tế-trên-antigravity">Ảnh thực tế</a> ·
   <a href="#cài-đặt-nhanh">Cài đặt nhanh</a> ·
   <a href="#bảng-tính-năng-nổi-bật">Tính năng</a> ·
   <a href="#bộ-sưu-tập-16-preset-thiết-kế">16 Preset</a> ·
-  <a href="#tải-media-từ-máy--wallpaper-engine">Hình nền</a> ·
+  <a href="#tải-tệp-từ-máy--kính-mờ-desktop">Tải từ máy</a> ·
   <a href="#gỡ-cài-đặt--xử-lý-sự-cố">Gỡ cài đặt</a>
 </p>
 
 ---
 
-## Giới thiệu sản phẩm
+## Wallpaper Engine — Đọc & Cài trực tiếp từ thư viện của bạn
+
+Bạn đang dùng **Wallpaper Engine** trên Steam (hoặc bản độc lập)? Antigravity Enhanced tự động đọc toàn bộ kho hình nền có sẵn trên máy bạn, hiển thị ảnh xem trước trực quan và cho phép cài áp dụng thẳng vào Antigravity chỉ với **1 cú bấm**.
 
 <p align="center">
-  <a href="media/antigravity-enhanced-promo.mp4">
-    <img src="media/promo-preview.gif" alt="Antigravity Enhanced — Video giới thiệu biến đổi giao diện Antigravity Trước → Sau" width="100%" />
+  <a href="media/studio-wallpaper-engine.png">
+    <img src="media/studio-wallpaper-engine.png" alt="Config Studio — Thư viện Steam Wallpaper Engine (AppID 431960) tự động phát hiện" width="100%" />
   </a>
-</p>
-
-<p align="center">
-  <strong>
-    <a href="media/antigravity-enhanced-promo.mp4">Xem video giới thiệu</a>
-  </strong>
-  &nbsp;·&nbsp;
-  <a href="media/README.md">Mở thư mục Media Demo &amp; ảnh độ phân giải gốc</a>
   <br />
-  <sub>6 hồi trình diễn biến đổi Trước → Sau của không gian Antigravity: giao diện phẳng đơn sắc → sóng ánh sáng lăng kính 4 màu → Midnight Glass + Swarm Side Panel kính mờ → Sakura + Quick Panel M3 trực tiếp → Crimson Customizations mờ dần thanh dính → Ứng dụng Desktop Native 16 Preset &amp; Tải tệp cục bộ 512 MiB.</sub>
+  <strong>Thư viện Steam Wallpaper Engine (AppID 431960) — Tự động quét trong Config Studio</strong><br />
+  <sub>Xem trước toàn bộ hình nền từ Steam Workshop &amp; thư mục tùy chọn của bạn, lọc theo <code>Video</code> / <code>Web</code> / <code>Scene</code> / <code>Installed</code>, nhận biết hình nền đang chạy <code>On Desktop</code>, hoặc dán thẳng link/ID Workshop rồi bấm <strong>Install &amp; Use</strong>.</sub>
 </p>
 
-### Thư viện ảnh giao diện thực tế
+- **Tự động quét không cần cấu hình (`<50ms`):** Tự đọc Windows Registry, mọi ổ đĩa (`C:\`–`Z:\`), `libraryfolders.vdf` của Steam, bản cài độc lập, tiến trình `wallpaper64.exe`/`wallpaper32.exe` đang chạy và tệp `config.json` (gồm cả hình nền desktop đang bật và danh sách phát).
+- **Cài 1 chạm đầy đủ Video, Scene &amp; Web:**
+  - **Video:** Phát mượt chuẩn HTTP Range 206, hỗ trợ chuyển 1 chạm sang **Eco Video** (`720p24` / `1080p30` / `1440p30`) và **Khôi phục gốc** không mất dữ liệu.
+  - **Scene (`scene.pkg`):** Tự động trích xuất ảnh/spritesheet độ phân giải cao, kèm nút 1 chạm **Capture scene as Eco video** quay trực tiếp từ Wallpaper Engine.
+  - **Web:** Nhập mượt các hình nền web tương tác vào Vault cục bộ.
+- **Đổi hình nền ngay trong Antigravity:** Mở **Quick Panel** (`Ctrl+Shift+Alt+T` hoặc nút bánh răng `⚙` góc dưới phải) → tab **Wallpaper** để chuyển nhanh giữa các hình nền Wallpaper Engine đã cài, chỉnh Opacity / Blur / Dim Scrim trực tiếp, hoặc bật **Hình nền Desktop (Làm mờ)**.
+- **Bảo vệ hiệu năng thông minh:** **Cố vấn tài nguyên** tự đo CPU, RAM và GPU VRAM, cảnh báo các tệp 4K/MKV nặng và tự động tạm dừng phát khi thu nhỏ Antigravity (**Eco Mode**).
+
+---
+
+## Ảnh chụp thực tế trên Antigravity
+
+Toàn bộ ảnh dưới đây đều được chụp **trực tiếp từ cửa sổ Antigravity thật** chạy **Antigravity Enhanced** cùng các hình nền thật từ Steam **Wallpaper Engine**.
 
 <p align="center">
   <a href="media/antigravity-workspace-midnight.png">
-    <img src="media/antigravity-workspace-midnight.png" alt="Không gian Antigravity — Midnight Glass + Swarm Side Panel kính mờ" width="100%" />
+    <img src="media/antigravity-workspace-midnight.png" alt="Giao diện Antigravity thực tế — Midnight Glass + Ado Music Wallpaper" width="100%" />
   </a>
   <br />
-  <strong>Không gian Antigravity — Midnight Glass + Swarm Side Panel kính mờ</strong><br />
-  <sub>Ảnh thực tế dựng từ CSS &amp; runtime biên dịch trên nền cực quang khớp chuẩn dưới thanh menu <code>30px</code>: thanh bên và khung hội thoại kính mờ, diff mã <code>+42 -8</code> + nút <code>Review</code>, khung soạn thảo nổi (chữ 4 màu động <code>Extra High</code>, vòng ngữ cảnh trắng, chỉ báo <code>Turbo</code> đỏ) cùng bảng Swarm UI Side Panel viền 4 màu chuyển động.</sub>
+  <strong>Midnight Glass + Ado Music Wallpaper (Wallpaper Engine)</strong><br />
+  <sub>Cửa sổ Antigravity thật với thanh bên kính mờ, khung nhập Gemini nổi, nút bánh răng <code>⚙</code> trắng gọn gàng và hình nền khớp chuẩn ngay dưới thanh menu đen <code>#111114</code>.</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <a href="media/antigravity-workspace-sakura.png">
-        <img src="media/antigravity-workspace-sakura.png" alt="Không gian Antigravity — Kính mờ Sakura + Quick Panel M3 trực tiếp" width="100%" />
+        <img src="media/antigravity-workspace-sakura.png" alt="Antigravity thực tế — Sakura + Frieren Pagoda of Flowers 4K + Quick Panel Theme" width="100%" />
       </a>
       <br />
-      <strong>Kính mờ Sakura + Bảng điều khiển nhanh Quick Panel M3</strong><br />
-      <sub>Hình nền hoàng hôn hoa anh đào, thanh bên và luồng trò chuyện kính mờ ánh hồng cùng Quick Panel xuyên thấu mở trực tiếp (<code>Sakura ✓</code>, cuộn chọn 16 preset, thanh trượt <code>Glass Blur</code>, Custom CSS, <code>Open Setting ↗</code>).</sub>
+      <strong>Sakura + Frieren: Pagoda of Flowers [4K] + Quick Panel</strong><br />
+      <sub>Kính mờ ánh hồng cùng bảng điều khiển nhanh Material 3 đang mở ở tab <strong>Theme</strong> (<code>Sakura ✓</code>, cuộn chọn 16 preset, thanh trượt Glass Blur, Custom CSS, <code>Open Setting ↗</code>).</sub>
     </td>
     <td width="50%" valign="top">
-      <a href="media/antigravity-customizations-fade.png">
-        <img src="media/antigravity-customizations-fade.png" alt="Customizations Crimson — Hiệu ứng mờ dần tiến bộ dưới thanh tiêu đề dính" width="100%" />
+      <a href="media/quick-panel-showcase.png">
+        <img src="media/quick-panel-showcase.png" alt="Antigravity thực tế — Tokyo Night + video your name + Quick Panel Wallpaper" width="100%" />
       </a>
       <br />
-      <strong>Crimson Customizations — Hiệu ứng mờ dần dưới thanh dính</strong><br />
-      <sub>Kính mờ đỏ rượu vang trên nền lụa thẫm với các thẻ plugin/Marketplace tan mịn tự nhiên khi cuộn qua thanh tìm kiếm và tab cố định phía trên.</sub>
+      <strong>Tokyo Night + <code>your name</code> (Video động) + Đổi hình nền nhanh</strong><br />
+      <sub>Video từ Wallpaper Engine đang phát trực tiếp sau lớp kính mờ với Quick Panel mở ở tab <strong>Wallpaper</strong> (nhãn <code>Playing</code>, chọn nhanh kho hình nền đã cài, thanh chỉnh Opacity / Blur / Dim Scrim).</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-workspace-cyberpunk.png">
+        <img src="media/antigravity-workspace-cyberpunk.png" alt="Antigravity thực tế — Cyberpunk + Cyberpunk Edgerunners 2K" width="100%" />
+      </a>
+      <br />
+      <strong>Cyberpunk + Cyberpunk Edgerunners [2K]</strong><br />
+      <sub>Thanh bên kính mờ tối tương phản cao kết hợp hình nền scene Steam Workshop và khung soạn thảo nổi sắc nét.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-workspace-emerald.png">
+        <img src="media/antigravity-workspace-emerald.png" alt="Antigravity thực tế — Emerald Forest + Alpine Village 21:9" width="100%" />
+      </a>
+      <br />
+      <strong>Emerald Forest + Alpine Village 21:9</strong><br />
+      <sub>Lớp kính xanh ngọc lục bảo hòa quyện mượt trên hình nền phong cảnh ban ngày mà vẫn giữ chữ thanh bên và ô nhập cực kỳ rõ nét.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-customizations-fade.png">
+        <img src="media/antigravity-customizations-fade.png" alt="Antigravity Customizations thực tế — Crimson + Elden Ring 4K hiệu ứng mờ dần thanh dính" width="100%" />
+      </a>
+      <br />
+      <strong>Customizations — Crimson + Elden Ring [4K]</strong><br />
+      <sub>Trang Marketplace / Customizations thật của Antigravity cuộn mượt dưới thanh tìm kiếm &amp; tab cố định với hiệu ứng mờ dần tiến bộ.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="media/studio-wallpaper-upload.png">
+        <img src="media/studio-wallpaper-upload.png" alt="Config Studio — Kho hình nền đã cài, tải tệp cục bộ & Cố vấn tài nguyên" width="100%" />
+      </a>
+      <br />
+      <strong>Kho Vault đã cài, Tải từ máy (512 MiB) &amp; Cố vấn tài nguyên</strong><br />
+      <sub>Quản lý hình nền Wallpaper Engine đã cài, bấm <code>Use Desktop Wallpaper (Blurred)</code>, quay scene thành Eco video hoặc kéo thả ảnh/video từ máy.</sub>
     </td>
   </tr>
   <tr>
@@ -91,45 +135,24 @@
         <img src="media/studio-presets-dark.png" alt="Config Studio Chế độ Tối — Thư viện 16 Preset" width="100%" />
       </a>
       <br />
-      <strong>Config Studio Chế độ Tối — Thư viện 16 Preset</strong><br />
-      <sub>Ứng dụng Desktop không viền với logo Prismatic <strong>A + Enhanced</strong>, bộ chữ Google Sans, bộ lọc <code>All (16) / Dark (12) / Light (4)</code>, chỉ báo <code>CDP</code> thời gian thực và nút đổi 6 ngôn ngữ.</sub>
+      <strong>Config Studio — Bộ sưu tập 16 Preset</strong><br />
+      <sub>Ứng dụng Desktop không viền với bộ lọc <code>All (16) / Dark (12) / Light (4)</code>, trạng thái <code>CDP</code> trực tiếp và đổi 6 ngôn ngữ.</sub>
     </td>
-    <td width="50%" valign="top">
-      <a href="media/studio-sakura-crimson.png">
-        <img src="media/studio-sakura-crimson.png" alt="Đồng bộ màu động Dynamic Color Sakura & Crimson" width="100%" />
-      </a>
-      <br />
-      <strong>Đồng bộ màu động Material 3 (Sakura &amp; Crimson)</strong><br />
-      <sub>Tự động phối sắc nhấn lên thanh điều hướng, công tắc, mục kiểu chữ và thanh trượt kính mờ (<code>Backdrop Blur</code> &amp; <code>Surface Opacity</code>) ngay khi chọn chủ đề.</sub>
-    </td>
-  </tr>
-  <tr>
     <td width="50%" valign="top">
       <a href="media/studio-light-mode.png">
-        <img src="media/studio-light-mode.png" alt="Config Studio Chế độ Sáng Material 3" width="100%" />
+        <img src="media/studio-light-mode.png" alt="Config Studio Chế độ Sáng Material 3 & Sakura Dawn" width="100%" />
       </a>
       <br />
       <strong>Chế độ Sáng Material 3 &amp; Đồng bộ Windows 11 DWM</strong><br />
-      <sub>Bề mặt sáng thanh thoát đồng bộ trực tiếp với thanh tiêu đề Windows 11 DWM cùng các chủ đề sáng đạt chuẩn tương phản WCAG AA như <code>Sakura Dawn</code>.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <a href="media/studio-wallpaper-upload.png">
-        <img src="media/studio-wallpaper-upload.png" alt="Tải ảnh/video từ máy tính + Cố vấn tài nguyên + Eco Video" width="100%" />
-      </a>
-      <br />
-      <strong>Tải ảnh &amp; video từ máy (512 MiB) &amp; Cố vấn tài nguyên</strong><br />
-      <sub>Khu vực kéo thả trực quan với công tắc <code>Apply immediately</code>, nút 1 chạm <code>Hình nền Desktop (Làm mờ)</code>, thống kê VRAM GPU thực tế và chuyển đổi <code>Convert to Eco Video</code> không làm hỏng tệp gốc.</sub>
+      <sub>Chuyển Sáng/Tối 1 chạm đồng bộ tự động thanh tiêu đề Windows 11 DWM cùng các preset sáng chuẩn WCAG AA như <code>Sakura Dawn</code>.</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <a href="media/quick-panel-showcase.png">
-    <img src="media/quick-panel-showcase.png" alt="Cận cảnh Quick Panel M3 Expressive trong ứng dụng" width="100%" />
-  </a>
-  <br />
-  <strong>Cận cảnh Bảng điều khiển nhanh Quick Panel M3 Expressive</strong><br />
-  <sub>Quick Panel nổi xuyên thấu (<code>Ctrl+Shift+Alt+T</code> hoặc bánh răng trắng <code>⚙</code> góc dưới bên phải) cuộn mượt toàn bộ 16 preset, chuyển nhanh sang <code>Hình nền Desktop (Làm mờ)</code>, thanh trượt độ mờ kính, bật tắt Custom CSS và nút <code>Open Setting ↗</code>.</sub>
+  <strong><a href="media/antigravity-enhanced-promo.mp4">Xem video giới thiệu</a></strong>
+  &nbsp;·&nbsp;
+  <a href="media/README.md">Mở toàn bộ thư mục ảnh độ phân giải gốc</a>
 </p>
 
 ---
@@ -180,18 +203,18 @@ node cli/install-plugin.mjs --agent --json --dry-run
 
 ## Bảng tính năng nổi bật
 
-| Nhóm tính năng | Chi tiết kỹ thuật |
+| Nhóm tính năng | Chi tiết nổi bật |
 | --- | --- |
+| **Đọc &amp; Cài Wallpaper Engine 1 chạm** | Tự động quét Steam Workshop (`431960`) &amp; bản Wallpaper Engine độc lập qua Registry, ổ đĩa `C:`–`Z:`, `libraryfolders.vdf`, tiến trình đang chạy và `config.json`. Xem ảnh thumbnail và cài ngay **Video**, **Scene (`scene.pkg`)**, hoặc **Web** trong 1 cú bấm. |
+| **Cố vấn tài nguyên &amp; Eco Video** | Tự phân hạng phần cứng (CPU/RAM/VRAM GPU), 10 quy tắc cảnh báo, quay scene thành Eco video và chuyển đổi **Eco Video** (`720p24` / `1080p30` / `1440p30`) kèm nút **Khôi phục gốc**, cộng thêm `ecoMode` tự dừng khi thu nhỏ. |
 | **16 Preset Thiết kế** | 12 chủ đề Tối + 4 chủ đề Sáng đạt chuẩn tương phản WCAG AA, bộ lọc nhanh `All / Dark / Light` và đồng bộ màu động Material 3 theo thời gian thực. |
 | **Phủ kính mờ toàn diện** | Áp dụng thống nhất trên vùng chat chính, thanh Projects liền khối, Automations, Customizations (kèm hiệu ứng mờ dần tiến bộ dưới thanh tiêu đề dính), hộp thoại, tooltip và hỗ trợ Custom CSS tải nóng tức thì. |
 | **Chế độ Hình nền Desktop (Làm mờ)** | Hiệu ứng kính Acrylic xuyên thấu tức thì: chọn **Hình nền Desktop (Làm mờ)** trong Quick Panel hoặc Config Studio để làm mờ mịn và nhìn xuyên thấu trực tiếp hình nền Windows Desktop của bạn, không viền sáng ở mép. |
-| **Khung hình nền chuẩn xác** | Hình nền bắt đầu ngay dưới thanh tiêu đề trên (`--atelier-wp-top`), đồng bộ vùng cắt Browser Side Panel và cách ly GPU cho terminal `xterm` mượt tuyệt đối. |
+| **Khung hình nền chuẩn xác** | Hình nền bắt đầu ngay dưới thanh menu đen `#111114` (`--atelier-wp-top`), đồng bộ vùng cắt Browser Side Panel và cách ly GPU cho terminal `xterm` mượt tuyệt đối. |
 | **Tải ảnh &amp; video từ máy** | Kéo thả hoặc chọn nhiều tệp cùng lúc với **12 định dạng** tối đa **512 MiB**, truyền tải theo luồng không ngốn RAM, thanh tiến trình XHR, tự trích xuất ảnh đại diện video và công tắc áp dụng ngay. |
-| **Tự động quét Wallpaper Engine** | Không cần nhập đường dẫn thủ công: tự đọc Windows Registry, quét đa ổ đĩa `C:`–`Z:`, phân tích `libraryfolders.vdf`, bản cài độc lập, tiến trình đang chạy và tệp `config.json`. |
-| **Cố vấn tài nguyên &amp; Eco MP4** | Tự phân hạng phần cứng (CPU/RAM/VRAM GPU), 10 quy tắc cảnh báo hiệu năng, chuyển đổi Eco H.264 MP4 1 chạm (`720p24` / `1080p30` / `1440p30`) kèm nút **Khôi phục gốc** và `ecoMode` tự tạm dừng khi thu nhỏ cửa sổ. |
 | **Ứng dụng Desktop Windows Native** | Trình bao C# WebView2 biên dịch độc lập không phụ thuộc ngoài (`dist/Antigravity Enhanced.exe`), logo Prismatic **A + Enhanced** không khung, phông Google Sans &amp; Google Sans Code, đồng bộ thanh tiêu đề DWM Sáng/Tối và kích hoạt đơn phiên bản. |
 | **Swarm UI tức thì &amp; Model Selector** | Giám sát CDP thụ động (`Target.setDiscoverTargets`) áp giao diện kính mờ và viền động 4 màu cho iframe Swarm mới trong `<500ms`; bổ sung logo SVG nhà cung cấp, ngăn `Orchestrator`, hiệu ứng chữ 4 màu ở mức suy luận cao nhất và đồng bộ hạn mức tài khoản thực. |
-| **Quick Panel &amp; Đồng bộ 6 ngôn ngữ** | Bảng điều khiển nhanh xuyên thấu (`Ctrl+Shift+Alt+T` hoặc nút bánh răng trắng `⚙`) cuộn chọn đủ 16 preset, đồng bộ 2 chiều thời gian thực qua SSE với **VI, EN, ZH, ES, FR, HI**. |
+| **Quick Panel &amp; Đồng bộ 6 ngôn ngữ** | Bảng điều khiển nhanh xuyên thấu (`Ctrl+Shift+Alt+T` hoặc nút bánh răng trắng `⚙`) cuộn chọn đủ 16 preset, đổi hình nền trực tiếp và đồng bộ 2 chiều thời gian thực qua **VI, EN, ZH, ES, FR, HI**. |
 
 ---
 
@@ -220,37 +243,20 @@ Toàn bộ 16 bảng màu trong [`src/themes/presets.mjs`](../src/themes/presets
 
 ---
 
-## Tải Media từ máy & Wallpaper Engine
+## Tải tệp từ máy & Kính mờ Desktop
+
+Không dùng Wallpaper Engine? Bạn vẫn có hai cách cực gọn để tạo hình nền cho Antigravity:
 
 ### Chế độ Hình nền Desktop (Làm mờ) — Kiểu Acrylic
 
-Muốn có hiệu ứng kính mờ Acrylic nhìn xuyên thấu ra màn hình nền Windows ngay lập tức mà không cần tải tệp hay cài Wallpaper Engine? Chỉ cần chọn **`Hình nền Desktop (Làm mờ)`** trong **Quick Panel** hoặc bật ngay tại **Config Studio**:
+Chọn **`Hình nền Desktop (Làm mờ)`** trong **Quick Panel** hoặc bấm **Use Desktop Wallpaper (Blurred)** trong **Config Studio** để nhìn xuyên thấu trực tiếp hình nền Windows Desktop của bạn qua lớp kính mờ Acrylic — không cần tải tệp, không viền sáng ở mép, tôn trọng đầy đủ mọi thanh trượt độ mờ và vùng cắt.
 
-- **Xuyên thấu hình nền Windows trực tiếp:** Tự động nhận diện hình nền Desktop Windows hiện tại (hỗ trợ dự phòng ảnh xem trước từ Wallpaper Engine), truyền tải mượt qua `/api/desktop-wallpaper` và CDP blob, kèm làm mờ vượt khung (overscan) triệt tiêu hoàn toàn viền trắng ở các cạnh.
-- **Tương thích trọn vẹn hiệu ứng kính:** Tôn trọng đầy đủ thanh trượt độ mờ kính, độ trong suốt bề mặt, lớp phủ tối, khung nền `--atelier-wp-top` dưới thanh menu và vùng cắt Browser Side Panel.
+### Tải ảnh & video từ máy tính (tối đa 512 MiB)
 
-### Thông số tải ảnh & video cục bộ
+Kéo thả ảnh hoặc video cá nhân trực tiếp vào Config Studio (`POST /api/wallpapers/upload?apply=1|0`):
 
-Bạn **không bắt buộc** phải cài Wallpaper Engine mới có thể dùng hình nền tĩnh hay video động. Chỉ cần kéo thả trực tiếp tệp từ máy tính vào Config Studio (`POST /api/wallpapers/upload?apply=1|0`):
-
-- **12 định dạng được hỗ trợ:**
-  - **Ảnh (7):** `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.bmp`
-  - **Video (5):** `.mp4`, `.webm`, `.mov`, `.m4v`, `.mkv`
-- **Dung lượng tối đa:** **512 MiB** mỗi tệp (`536,870,912` byte), kiểm soát chặt cả `Content-Length` lẫn truyền tải phân mảnh với mã bảo vệ HTTP `413`.
-- **Ghi luồng không đệm RAM:** Luồng nhị phân ghi trực tiếp xuống `.tmp-uploads/*.part` cùng phân vùng Vault rồi chuyển nguyên tử O(1), không nạp toàn bộ tệp vào bộ nhớ RAM và tự dọn sạch tệp tạm nếu hủy ngang.
-- **Tự động tạo ảnh xem trước & phát Range 206:** Video tải lên tự động trích xuất khung hình đại diện JPEG 640px (`preview.jpg` qua `ffmpeg`, bỏ qua an toàn nếu không có `ffmpeg`) và phát chuẩn HTTP `206 Partial Content` kèm bộ nhớ đệm `ETag`.
-- **Cảnh báo & Tối ưu Eco thông minh:** Các định dạng nặng (`.mkv`, `.mov`) hoặc video 4K/60fps được **Cố vấn tài nguyên** gắn nhãn và đề xuất chuyển đổi 1 chạm sang Eco H.264 MP4 (`libx264`, `yuv420p`, `-an`, `+faststart`) kèm khả năng khôi phục bản gốc không mất dữ liệu.
-
-### Tự động phát hiện Wallpaper Engine
-
-Nếu máy đã cài Wallpaper Engine (bản Steam hoặc bản độc lập), [`src/wallpaper/discovery.mjs`](../src/wallpaper/discovery.mjs) tự động tổng hợp kho hình nền trong `<50ms` (bộ đệm 30 giây) từ 6 nguồn:
-
-1. **Windows Registry:** Truy vấn `HKCU\Software\Valve\Steam`, `HKLM\SOFTWARE\WOW6432Node\Valve\Steam`, `HKLM\SOFTWARE\Valve\Steam`, `Uninstall\Steam App 431960` và `HKCU\Software\WallpaperEngine`.
-2. **Quét đa ổ đĩa (`C:\`–`Z:\`):** Kiểm tra nhanh các ổ đĩa logic đang gắn cho thư mục Steam, `SteamLibrary`, Workshop `431960` và thư mục Wallpaper Engine độc lập mà không duyệt đệ quy tốn tài nguyên.
-3. **Đọc `libraryfolders.vdf`:** Tự động mở rộng tất cả thư viện game Steam đặt ở ổ đĩa phụ.
-4. **Nhận diện tiến trình đang chạy:** Đọc đường dẫn cài đặt từ `wallpaper64.exe` / `wallpaper32.exe` đang hoạt động.
-5. **Phân tích `config.json`:** Tự lấy hình nền desktop đang dùng (`selectedwallpapers`), danh sách phát và thư mục dự án tùy chọn.
-6. **Hỗ trợ đầy đủ định dạng WE:** Nhập mượt `video`, `web`, `scene-spritesheet`, `scene.pkg` (bộ ghép đa lớp v5 + `Capture Exact (WE)`) cùng tra cứu trực tiếp bằng đường dẫn/ID Steam Workshop.
+- **12 định dạng hỗ trợ:** `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.bmp` (ảnh) &amp; `.mp4`, `.webm`, `.mov`, `.m4v`, `.mkv` (video).
+- **Ghi luồng không đệm RAM:** Hỗ trợ tệp tới **512 MiB** ghi thẳng xuống đĩa, tự tạo ảnh đại diện video 640px (`ffmpeg`), phát chuẩn HTTP `206` Range và tối ưu 1 chạm **Convert to Eco Video** cho tệp `.mkv`/4K nặng.
 
 ---
 

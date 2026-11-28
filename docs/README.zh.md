@@ -14,75 +14,119 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  为 <strong>Antigravity</strong> 打造主题、毛玻璃与动态壁纸 — 无需修改应用原文件。
+  在 <strong>Antigravity</strong> 中直接读取并安装你的 <strong>Wallpaper Engine</strong> 壁纸库，搭配毛玻璃与 16 套主题 — 无需修改应用原文件。
 </p>
 
 <p align="center">
+  <img alt="Wallpaper Engine" src="https://img.shields.io/badge/Wallpaper%20Engine-%E8%87%AA%E5%8A%A8%E8%AF%BB%E5%8F%96%E4%B8%8E%E4%B8%80%E9%94%AE%E5%AE%89%E8%A3%85-4285F4?style=flat-square" />
   <img alt="Zero-ASAR" src="https://img.shields.io/badge/Zero--ASAR-100%25%20%E5%AE%89%E5%85%A8-34A853?style=flat-square" />
   <img alt="Zero Dependencies" src="https://img.shields.io/badge/%E5%A4%96%E9%83%A8%E4%BE%9D%E8%B5%96-0%20npm%20%E5%8C%85-4285F4?style=flat-square" />
-  <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-%3E%3D18%20(22%2B%20LTS)-FBBC04?style=flat-square" />
   <img alt="16 Theme Presets" src="https://img.shields.io/badge/%E4%B8%BB%E9%A2%98%E9%A2%84%E8%AE%BE-16%20%E5%A5%97-EA4335?style=flat-square" />
-  <img alt="6 Languages" src="https://img.shields.io/badge/%E5%A4%9A%E8%AF%AD%E8%A8%80-6%20%E7%A7%8D%E7%95%8C%E9%9D%A2%E4%B8%8E%E6%96%87%E6%A1%A3-4285F4?style=flat-square" />
+  <img alt="6 Languages" src="https://img.shields.io/badge/%E5%A4%9A%E8%AF%AD%E8%A8%80-6%20%E7%A7%8D%E7%95%8C%E9%9D%A2%E4%B8%8E%E6%96%87%E6%A1%A3-FBBC04?style=flat-square" />
   <a href="../LICENSE"><img alt="GPL-3.0 License" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-GPL--3.0-34A853?style=flat-square" /></a>
 </p>
 
 <p align="center">
-  <a href="#产品展示">产品展示</a> ·
+  <a href="#wallpaper-engine--直接读取并安装你的壁纸库">Wallpaper Engine</a> ·
+  <a href="#antigravity-真实界面实拍">实拍截图</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#核心功能矩阵">核心功能</a> ·
   <a href="#16-套精选主题预设">16 套预设</a> ·
-  <a href="#本地媒体上传与-wallpaper-engine">壁纸引擎</a> ·
+  <a href="#本地上传与桌面亚克力模式">本地上传</a> ·
   <a href="#卸载与故障排查">卸载排查</a>
 </p>
 
 ---
 
-## 产品展示
+## Wallpaper Engine — 直接读取并安装你的壁纸库
+
+电脑上已安装 Steam 版（或独立版）**Wallpaper Engine**？Antigravity Enhanced 会自动读取你现有的创意工坊与本地壁纸库，预览缩略图并支持**一键安装应用**到 Antigravity。
 
 <p align="center">
-  <a href="media/antigravity-enhanced-promo.mp4">
-    <img src="media/promo-preview.gif" alt="Antigravity Enhanced — 6 幕 Antigravity 工作区改造前后对比宣传预览" width="100%" />
+  <a href="media/studio-wallpaper-engine.png">
+    <img src="media/studio-wallpaper-engine.png" alt="Config Studio — 自动发现 Steam Wallpaper Engine 壁纸库 (AppID 431960)" width="100%" />
   </a>
-</p>
-
-<p align="center">
-  <strong>
-    <a href="media/antigravity-enhanced-promo.mp4">观看产品宣传视频</a>
-  </strong>
-  &nbsp;·&nbsp;
-  <a href="media/README.md">浏览演示媒体目录与原始高清素材</a>
   <br />
-  <sub>6 幕 Antigravity 工作区 Before → After 视觉蜕变：原生平面单色界面 → 四色棱镜光波扫过 → Midnight Glass 磨砂玻璃与 Swarm 侧边栏 → Sakura 与实时 M3 快捷面板 → Crimson Customizations 渐进吸顶虚化 → 原生桌面端 16 套预设与 512 MiB 本地上传。</sub>
+  <strong>Steam Wallpaper Engine 壁纸库（AppID 431960）— Config Studio 自动读取</strong><br />
+  <sub>直接浏览 Steam 创意工坊与自定义文件夹壁纸，按 <code>Video</code> / <code>Web</code> / <code>Scene</code> / <code>Installed</code> 筛选，标示当前 <code>On Desktop</code> 桌面壁纸，或粘贴任意 Workshop 链接/ID 点击 <strong>Install &amp; Use</strong>。</sub>
 </p>
 
-### 界面实拍画廊
+- **零配置自动发现（`<50ms`）：** 自动探测 Windows 注册表、全部挂载磁盘（`C:\`–`Z:\`）、Steam `libraryfolders.vdf`、独立安装目录、运行中的 `wallpaper64.exe`/`wallpaper32.exe` 进程以及 `config.json`（含当前激活桌面壁纸与播放列表）。
+- **一键安装 Video、Scene 与 Web 壁纸：**
+  - **Video：** HTTP Range 206 流畅播放，支持无损一键 **Convert to Eco Video**（`720p24` / `1080p30` / `1440p30`）与一键还原。
+  - **Scene（`scene.pkg`）：** 自动提取高清图层与动态精灵表，并支持一键从 Wallpaper Engine 录制 **Capture scene as Eco video**。
+  - **Web：** 直接将交互式网页壁纸导入本地 Vault。
+- **在 Antigravity 内随时切换：** 打开应用内 **快捷面板**（`Ctrl+Shift+Alt+T` 或右下角 `⚙`）→ **Wallpaper** 标签即可切换已安装的 Wallpaper Engine 壁纸，实时调节透明度 / 模糊 / 压暗，或一键切至 **桌面壁纸（毛玻璃模糊）**。
+- **硬件感知节能保护：** 内置 **资源风险顾问** 自动分析 CPU、内存与 GPU 显存，标记高负载 4K/MKV 文件，并在最小化窗口时自动暂停播放（**Eco Mode**）。
+
+---
+
+## Antigravity 真实界面实拍
+
+以下每一张截图均直接拍摄自运行 **Antigravity Enhanced** 与真实 Steam **Wallpaper Engine** 壁纸的 **真实 Antigravity 窗口**。
 
 <p align="center">
   <a href="media/antigravity-workspace-midnight.png">
-    <img src="media/antigravity-workspace-midnight.png" alt="Antigravity 工作区 — Midnight Glass 与磨砂 Swarm 侧边栏" width="100%" />
+    <img src="media/antigravity-workspace-midnight.png" alt="Antigravity 实拍 — Midnight Glass + Ado Music Wallpaper" width="100%" />
   </a>
   <br />
-  <strong>Antigravity 工作区 — Midnight Glass + 磨砂 Swarm 侧边栏</strong><br />
-  <sub>由真实编译样式表与运行时渲染的极光壁纸（精准起始于 <code>30px</code> 顶部菜单栏下方）：磨砂侧栏与对话气泡、<code>+42 -8</code> 代码差异与 <code>Review</code> 胶囊、悬浮输入栏（四色流光 <code>Extra High</code>、白色上下文环、红色 <code>Turbo</code>）以及带四色环绕流光边框的磨砂 Swarm UI 侧边栏。</sub>
+  <strong>Midnight Glass + Ado Music Wallpaper（Wallpaper Engine）</strong><br />
+  <sub>真实 Antigravity 窗口：磨砂玻璃侧栏、悬浮 Gemini 输入栏、右下角白色 <code>⚙</code> 快捷按钮，壁纸精准起始于纯黑 <code>#111114</code> 顶栏正下方。</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <a href="media/antigravity-workspace-sakura.png">
-        <img src="media/antigravity-workspace-sakura.png" alt="Antigravity 工作区 — Sakura 磨砂玻璃与实时 M3 快捷面板" width="100%" />
+        <img src="media/antigravity-workspace-sakura.png" alt="Antigravity 实拍 — Sakura + 芙莉莲花之塔 4K + Quick Panel 主题页" width="100%" />
       </a>
       <br />
-      <strong>Sakura 磨砂玻璃工作区 + 实时 M3 Expressive 快捷面板</strong><br />
-      <sub>暮色樱花壁纸搭配玫瑰色磨砂侧栏与对话流，实时展开半透明 M3 快捷面板（<code>Sakura ✓</code>、可滚动 16 套预设、<code>Glass Blur</code> 模糊滑块、Custom CSS 与 <code>Open Setting ↗</code>）。</sub>
+      <strong>Sakura + 芙莉莲-花之塔 [4K] + Quick Panel</strong><br />
+      <sub>玫瑰色磨砂玻璃叠加实时展开的 Material 3 快捷面板 <strong>Theme</strong> 页（<code>Sakura ✓</code>、可滚动 16 套预设、Glass Blur 滑块、Custom CSS 与 <code>Open Setting ↗</code>）。</sub>
     </td>
     <td width="50%" valign="top">
-      <a href="media/antigravity-customizations-fade.png">
-        <img src="media/antigravity-customizations-fade.png" alt="Crimson Customizations — 吸顶顶栏渐进磨砂虚化" width="100%" />
+      <a href="media/quick-panel-showcase.png">
+        <img src="media/quick-panel-showcase.png" alt="Antigravity 实拍 — Tokyo Night + your name 动态视频 + Quick Panel 壁纸页" width="100%" />
       </a>
       <br />
-      <strong>Crimson Customizations — 吸顶栏渐进磨砂淡出</strong><br />
-      <sub>黑曜勃艮第磨砂玻璃覆于绯红丝绸波浪之上，滚动浏览插件/市场卡片时，内容在磨砂吸顶搜索栏与标签栏下方自然柔和淡出。</sub>
+      <strong>Tokyo Night + <code>your name</code>（动态视频）+ 壁纸切换器</strong><br />
+      <sub>Wallpaper Engine 动态视频在磨砂玻璃后实时播放，快捷面板打开 <strong>Wallpaper</strong> 页（<code>Playing</code> 状态指示、已安装壁纸下拉切换与透明度/模糊/压暗滑块）。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-workspace-cyberpunk.png">
+        <img src="media/antigravity-workspace-cyberpunk.png" alt="Antigravity 实拍 — Cyberpunk + 赛博朋克边缘行者 2K" width="100%" />
+      </a>
+      <br />
+      <strong>Cyberpunk + Cyberpunk Edgerunners [2K]</strong><br />
+      <sub>深邃合成波半透明侧栏与悬浮输入栏，清晰衬托 Steam 创意工坊场景壁纸。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-workspace-emerald.png">
+        <img src="media/antigravity-workspace-emerald.png" alt="Antigravity 实拍 — Emerald Forest + Alpine Village 21:9" width="100%" />
+      </a>
+      <br />
+      <strong>Emerald Forest + Alpine Village 21:9</strong><br />
+      <sub>松林翡翠磨砂玻璃自然融入明亮日光雪山壁纸，侧栏与输入框文字依然清晰锐利。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-customizations-fade.png">
+        <img src="media/antigravity-customizations-fade.png" alt="Antigravity Customizations 实拍 — Crimson + 艾尔登法环 4K 吸顶渐进虚化" width="100%" />
+      </a>
+      <br />
+      <strong>Customizations — Crimson + Elden Ring [4K]</strong><br />
+      <sub>真实 Antigravity 插件市场页滚动经过磨砂吸顶搜索与标签栏时呈现平滑渐进虚化效果。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="media/studio-wallpaper-upload.png">
+        <img src="media/studio-wallpaper-upload.png" alt="Config Studio — 已安装壁纸库、本地上传与硬件风险顾问" width="100%" />
+      </a>
+      <br />
+      <strong>已安装 Vault、本地上传（512 MiB）与风险顾问</strong><br />
+      <sub>管理已安装的 Wallpaper Engine 壁纸、一键启用 <code>Use Desktop Wallpaper (Blurred)</code>、录制场景 Eco 视频或拖放本地图片/视频。</sub>
     </td>
   </tr>
   <tr>
@@ -91,45 +135,24 @@
         <img src="media/studio-presets-dark.png" alt="Config Studio 深色模式 — 16 套预设画廊" width="100%" />
       </a>
       <br />
-      <strong>Config Studio 深色模式 — 16 套预设画廊</strong><br />
-      <sub>无边框四色棱镜 <strong>A + Enhanced</strong> 桌面端、Google Sans 字体体系、可筛选的 <code>All (16) / Dark (12) / Light (4)</code> 卡片矩阵、实时 <code>CDP</code> 连接指示与 6 语言切换器。</sub>
+      <strong>Config Studio — 16 套设计预设</strong><br />
+      <sub>无边框原生桌面应用，支持 <code>All (16) / Dark (12) / Light (4)</code> 筛选、实时 <code>CDP</code> 状态与 6 语言切换。</sub>
     </td>
-    <td width="50%" valign="top">
-      <a href="media/studio-sakura-crimson.png">
-        <img src="media/studio-sakura-crimson.png" alt="Sakura 与 Crimson 动态取色同步" width="100%" />
-      </a>
-      <br />
-      <strong>实时动态色彩协调（Sakura &amp; Crimson）</strong><br />
-      <sub>切换主题时，导航胶囊、开关控件、排版配置以及磨砂玻璃滑块（模糊度与表面不透明度）瞬间完成 Material 3 动态色调同步。</sub>
-    </td>
-  </tr>
-  <tr>
     <td width="50%" valign="top">
       <a href="media/studio-light-mode.png">
-        <img src="media/studio-light-mode.png" alt="Config Studio Material 3 浅色模式" width="100%" />
+        <img src="media/studio-light-mode.png" alt="Config Studio Material 3 浅色模式与 Sakura Dawn" width="100%" />
       </a>
       <br />
       <strong>Material 3 浅色模式与 Windows 11 DWM 同步</strong><br />
-      <sub>通透清新的日间色调表面，自动与 Windows 11 原生 DWM 标题栏保持明暗一致，完整支持 <code>Sakura Dawn</code> 等 WCAG AA 级浅色预设。</sub>
-    </td>
-    <td width="50%" valign="top">
-      <a href="media/studio-wallpaper-upload.png">
-        <img src="media/studio-wallpaper-upload.png" alt="本地图片视频上传与硬件风险顾问" width="100%" />
-      </a>
-      <br />
-      <strong>本地媒体上传（512 MiB）与硬件风险顾问</strong><br />
-      <sub>支持拖放上传与 <code>Apply immediately</code> 即时生效开关、一键启用 <code>桌面壁纸（毛玻璃模糊）</code>、结合实时 GPU 显存评估与无损一键 <code>Convert to Eco Video</code> 节能转码。</sub>
+      <sub>一键切换明暗并与 Windows 11 原生 DWM 标题栏同步，支持 <code>Sakura Dawn</code> 等 WCAG AA 浅色预设。</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <a href="media/quick-panel-showcase.png">
-    <img src="media/quick-panel-showcase.png" alt="应用内 M3 Expressive 快捷面板特写" width="100%" />
-  </a>
-  <br />
-  <strong>应用内 M3 Expressive 快捷面板特写</strong><br />
-  <sub>半透明悬浮快捷面板（<code>Ctrl+Shift+Alt+T</code> 或右下角白色 <code>⚙</code> 齿轮）：可滚动切换全部 16 套预设、一键切至 <code>桌面壁纸（毛玻璃模糊）</code>、实时磨砂模糊滑块、Custom CSS 开关与 <code>Open Setting ↗</code> 快捷入口。</sub>
+  <strong><a href="media/antigravity-enhanced-promo.mp4">观看产品宣传视频</a></strong>
+  &nbsp;·&nbsp;
+  <a href="media/README.md">浏览全部原画质媒体素材</a>
 </p>
 
 ---
@@ -176,16 +199,16 @@ node cli/install-plugin.mjs --agent --json --dry-run
 
 | 功能模块 | 关键特性 |
 | --- | --- |
+| **Wallpaper Engine 自动读取与一键安装** | 自动发现跨注册表、`C:`–`Z:` 磁盘、`libraryfolders.vdf`、独立目录、运行进程与 `config.json` 中的 Steam Workshop（`431960`）壁纸，支持一键安装 **Video**、**Scene（`scene.pkg`）** 与 **Web**。 |
+| **资源风险顾问与 Eco Video** | 自动分级 CPU/内存/GPU 显存，提供 10 项诊断、一键 **Capture scene as Eco video** 与无损 **Convert to Eco Video**（`720p24` / `1080p30` / `1440p30`）及一键还原，配合 `ecoMode` 最小化自动暂停。 |
 | **16 套精选主题预设** | 12 套深色 + 4 套浅色均通过 WCAG AA 对比度校验，支持 `All / Dark / Light` 筛选芯片与实时 Material 3 动态取色同步。 |
 | **全域磨砂玻璃覆盖** | 一体化覆盖主工作区、无缝 Projects 侧栏、Automations、Customizations（含吸顶标题栏滚动渐进淡出）、弹窗、悬浮提示气泡，并支持 Custom CSS 热重载。 |
 | **桌面壁纸（毛玻璃模糊）模式** | Acrylic 亚克力级桌面透视体验：在快捷面板或 Config Studio 中选择 **桌面壁纸（毛玻璃模糊）**，即可柔和虚化并直接透视您的实时 Windows 桌面壁纸，边缘零白晕光环。 |
-| **精准顶栏下壁纸构图** | 壁纸从顶部菜单栏正下方起始（`--atelier-wp-top`），实时同步 Browser Side Panel 挖空坐标，同时对 `xterm` 终端执行 GPU 隔离以消除卡顿。 |
+| **精准顶栏下壁纸构图** | 壁纸从纯黑 `#111114` 顶部菜单栏正下方起始（`--atelier-wp-top`），实时同步 Browser Side Panel 挖空坐标，同时对 `xterm` 终端执行 GPU 隔离以消除卡顿。 |
 | **本地图片与视频上传** | 拖放或多选上传 **12 种格式**，单文件最高 **512 MiB**，背压直写磁盘零内存缓冲，带实时 XHR 进度条、自动视频缩略图与即时应用开关。 |
-| **Wallpaper Engine 自动发现** | 零配置自动探测 Windows 注册表、`C:`–`Z:` 挂载磁盘、`libraryfolders.vdf`、独立安装目录、运行中的 `wallpaper64`/`wallpaper32` 进程及 `config.json`。 |
-| **资源风险顾问与 Eco MP4** | 自动分级 CPU/内存/GPU 显存，提供 10 项资源风险诊断、无损一键 Eco H.264 MP4 转码（`720p24` / `1080p30` / `1440p30`）与一键还原，配合 `ecoMode` 最小化自动暂停。 |
 | **无边框原生桌面应用** | 零外部依赖按需编译 C# WebView2 宿主（`dist/Antigravity Enhanced.exe`），裸棱镜 **A + Enhanced** 标识、Google Sans / Google Sans Code 字体、Windows 11 DWM 明暗同步与单实例窗口聚焦。 |
 | **Swarm UI 即时换肤与模型选择器** | 被动 `Target.setDiscoverTargets` CDP 监听在 `<500ms` 内为新建/重载的 Swarm iframe 套用磨砂玻璃与四色环绕边框；内置厂商 SVG 徽标、内联 `Orchestrator` 抽屉、最高推理档四色流光文字与真实账号额度同步。 |
-| **快捷面板与 6 语言同步** | 半透明悬浮快捷面板（`Ctrl+Shift+Alt+T` 或右下角白色 `⚙` 齿轮）支持滚动选择全部 16 套预设，并通过 SSE 实现 **EN / VI / ZH / ES / FR / HI** 实时双向同步。 |
+| **快捷面板与 6 语言同步** | 半透明悬浮快捷面板（`Ctrl+Shift+Alt+T` 或右下角白色 `⚙` 齿轮）支持滚动选择全部 16 套预设、实时切换壁纸，并通过 SSE 实现 **EN / VI / ZH / ES / FR / HI** 双向同步。 |
 
 ---
 
@@ -214,37 +237,20 @@ node cli/install-plugin.mjs --agent --json --dry-run
 
 ---
 
-## 本地媒体上传与 Wallpaper Engine
+## 本地上传与桌面亚克力模式
+
+没有安装 Wallpaper Engine？依然有两种轻便方式定制背景：
 
 ### 桌面壁纸（毛玻璃模糊）— Acrylic 透视模式
 
-希望零导入文件、无需 Wallpaper Engine 也能享受通透的 Windows Acrylic 亚克力毛玻璃效果？在应用内 **快捷面板** 或 **Config Studio** 中直接选择 **`桌面壁纸（毛玻璃模糊）`**：
+在应用内 **快捷面板** 选择 **`桌面壁纸（毛玻璃模糊）`** 或在 **Config Studio** 点击 **Use Desktop Wallpaper (Blurred)**，无需导入任何文件即可直接透视您的实时 Windows 桌面壁纸，超采样模糊消除边缘白晕并完整响应所有磨砂滑块与侧栏挖空。
 
-- **实时透视 Windows 桌面壁纸：** 自动解析当前系统的 Windows 桌面壁纸（支持 Wallpaper Engine 预览图回退），经由 `/api/desktop-wallpaper` 与 CDP Blob 稳定渲染，并采用超采样模糊彻底消除边缘白晕。
-- **完整保留磨砂控件：** 全面遵循您的模糊强度、表面不透明度、背景压暗、`--atelier-wp-top` 顶栏下构图以及 Browser Side Panel 挖空偏移。
+### 本地图片与视频上传（最高 512 MiB）
 
-### 本地图片与视频上传规格
+直接拖放本地文件至 Config Studio（`POST /api/wallpapers/upload?apply=1|0`）：
 
-**无需安装 Wallpaper Engine** 即可畅享高清静态或动态视频壁纸。只需将文件拖入 Config Studio（`POST /api/wallpapers/upload?apply=1|0`）：
-
-- **支持 12 种媒体格式：**
-  - **图片（7 种）：** `.png`、`.jpg`、`.jpeg`、`.webp`、`.gif`、`.avif`、`.bmp`
-  - **视频（5 种）：** `.mp4`、`.webm`、`.mov`、`.m4v`、`.mkv`
-- **单文件上限：** **512 MiB**（`536,870,912` 字节），对 `Content-Length` 与分块传输均启用严格的 HTTP `413` 限流保护。
-- **零内存堆积背压流式写入：** 二进制流直接落盘至 Vault 同卷的 `.tmp-uploads/*.part`，完成后 O(1) 原子移动，不在内存缓冲完整文件；上传中止或报错时自动释放句柄并清理临时文件。
-- **自动视频缩略图与 Range 206 流式播放：** 视频上传后自动通过 `ffmpeg` 截取 640px 清晰 JPEG 封面（`preview.jpg`，未安装 `ffmpeg` 时静默降级），并以 HTTP `206 Partial Content` 与不可变 `ETag` 缓存高效播放。
-- **智能 Eco 转码建议：** 针对 `.mkv`、`.mov` 或高码率 4K/60fps 视频，**资源风险顾问**会自动提示一键无损转为 Eco H.264 MP4（`libx264`、`yuv420p`、`-an`、`+faststart`），随时可一键还原原文件。
-
-### Wallpaper Engine 自动发现机制
-
-若系统已安装 Steam 或独立版 Wallpaper Engine，[`src/wallpaper/discovery.mjs`](../src/wallpaper/discovery.mjs) 可在 `<50ms` 内（30 秒内存缓存）综合 6 大来源自动完成发现：
-
-1. **Windows 注册表探测：** 读取 `HKCU\Software\Valve\Steam`、`HKLM\SOFTWARE\WOW6432Node\Valve\Steam`、`HKLM\SOFTWARE\Valve\Steam`、`Uninstall\Steam App 431960` 与 `HKCU\Software\WallpaperEngine`。
-2. **多磁盘快速扫描（`C:\`–`Z:\`）：** 检查各已挂载逻辑盘中的 Steam 根目录、`SteamLibrary`、创意工坊 `431960` 及独立版 Wallpaper Engine 安装目录，避免耗时的全盘递归。
-3. **`libraryfolders.vdf` 迭代解析：** 自动解析每个 Steam 根目录下的库清单，发现分布在其他硬盘的游戏库。
-4. **运行进程推断：** 检测正在运行的 `wallpaper64.exe` / `wallpaper32.exe`，反推出自定义安装目录。
-5. **`config.json` 读取：** 解析当前桌面激活壁纸（`selectedwallpapers`）、播放列表、自定义项目目录及 `browser.folders`。
-6. **全场景与工坊支持：** 原生兼容 `video`、`web`、`scene-spritesheet`、`scene.pkg`（v5 多层合成器 + `Capture Exact (WE)`）以及 Steam 创意工坊链接/ID 直接查询。
+- **支持 12 种格式：** `.png`、`.jpg`、`.jpeg`、`.webp`、`.gif`、`.avif`、`.bmp`（图片）及 `.mp4`、`.webm`、`.mov`、`.m4v`、`.mkv`（视频）。
+- **零内存堆积背压流式写入：** 最高支持 **512 MiB** 直写磁盘并原子提交，自动通过 `ffmpeg` 生成 640px 视频缩略图，支持 HTTP `206` Range 播放及一键 **Convert to Eco Video**。
 
 ---
 

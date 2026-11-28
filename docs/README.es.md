@@ -14,75 +14,119 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  Temas, cristal esmerilado y fondos en vivo para <strong>Antigravity</strong> — sin modificar los archivos de la app.
+  Lee e instala fondos directamente desde tu biblioteca de <strong>Wallpaper Engine</strong>, con vidrio esmerilado y 16 temas para <strong>Antigravity</strong> — sin tocar los archivos de la app.
 </p>
 
 <p align="center">
+  <img alt="Wallpaper Engine" src="https://img.shields.io/badge/Wallpaper%20Engine-Lectura%20e%20Instalaci%C3%B3n%20en%201%20clic-4285F4?style=flat-square" />
   <img alt="Zero-ASAR" src="https://img.shields.io/badge/Zero--ASAR-100%25%20Seguro-34A853?style=flat-square" />
   <img alt="Zero Dependencies" src="https://img.shields.io/badge/Dependencias-0%20paquetes%20npm-4285F4?style=flat-square" />
-  <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-%3E%3D18%20(22%2B%20LTS)-FBBC04?style=flat-square" />
   <img alt="16 Theme Presets" src="https://img.shields.io/badge/Temas-16%20Presets-EA4335?style=flat-square" />
-  <img alt="6 Languages" src="https://img.shields.io/badge/Idiomas-6%20UI%20y%20Docs-4285F4?style=flat-square" />
+  <img alt="6 Languages" src="https://img.shields.io/badge/Idiomas-6%20UI%20y%20Docs-FBBC04?style=flat-square" />
   <a href="../LICENSE"><img alt="GPL-3.0 License" src="https://img.shields.io/badge/Licencia-GPL--3.0-34A853?style=flat-square" /></a>
 </p>
 
 <p align="center">
-  <a href="#demostración-del-producto">Demostración</a> ·
+  <a href="#wallpaper-engine--lee-e-instala-tu-biblioteca">Wallpaper Engine</a> ·
+  <a href="#capturas-reales-de-antigravity">Capturas reales</a> ·
   <a href="#inicio-rápido">Inicio rápido</a> ·
   <a href="#matriz-de-funciones">Funciones</a> ·
   <a href="#16-temas-de-diseño">16 Temas</a> ·
-  <a href="#carga-local-y-wallpaper-engine">Fondos</a> ·
+  <a href="#carga-local-y-modo-acrylic-del-escritorio">Carga local</a> ·
   <a href="#desinstalación-y-solución-de-problemas">Desinstalar</a>
 </p>
 
 ---
 
-## Demostración del producto
+## Wallpaper Engine — Lee e instala tu biblioteca
+
+¿Ya tienes **Wallpaper Engine** en Steam (o instalación independiente)? Antigravity Enhanced detecta tu biblioteca automáticamente y te permite instalar y aplicar cualquier fondo en Antigravity con **un solo clic**.
 
 <p align="center">
-  <a href="media/antigravity-enhanced-promo.mp4">
-    <img src="media/promo-preview.gif" alt="Antigravity Enhanced — Vista previa promocional de transformación Antes → Después del espacio de trabajo Antigravity" width="100%" />
+  <a href="media/studio-wallpaper-engine.png">
+    <img src="media/studio-wallpaper-engine.png" alt="Config Studio — Biblioteca de Steam Wallpaper Engine (AppID 431960) autodetectada" width="100%" />
   </a>
-</p>
-
-<p align="center">
-  <strong>
-    <a href="media/antigravity-enhanced-promo.mp4">Ver video de presentación</a>
-  </strong>
-  &nbsp;·&nbsp;
-  <a href="media/README.md">Explorar el directorio de medios demo y capturas en alta resolución</a>
   <br />
-  <sub>Transformación Antes → Después en 6 actos del espacio de trabajo Antigravity: interfaz monocroma plana → onda prismática de 4 colores → Midnight Glass + Swarm Side Panel esmerilado → Sakura + Quick Panel M3 en vivo → Crimson Customizations con desvanecimiento progresivo → App nativa de escritorio con 16 temas y carga local de 512 MiB.</sub>
+  <strong>Biblioteca Steam Wallpaper Engine (AppID 431960) — Detección automática en Config Studio</strong><br />
+  <sub>Explora miniaturas de tu propio Steam Workshop y carpetas personalizadas, filtra por <code>Video</code> / <code>Web</code> / <code>Scene</code> / <code>Installed</code>, identifica cuál está <code>On Desktop</code> o pega una URL/ID de Workshop y pulsa <strong>Install &amp; Use</strong>.</sub>
 </p>
 
-### Galería visual
+- **Descubrimiento automático sin configuración (`<50ms`):** Escanea el Registro de Windows, todas las unidades (`C:\`–`Z:\`), `libraryfolders.vdf` de Steam, instalaciones independientes, procesos activos `wallpaper64.exe`/`wallpaper32.exe` y `config.json` (incluido tu fondo activo de escritorio).
+- **Instalación en 1 clic para Video, Scene y Web:**
+  - **Video:** Reproducción fluida por HTTP Range 206 con opción de 1 clic **Convert to Eco Video** (`720p24` / `1080p30` / `1440p30`) y **Reversión** sin pérdida.
+  - **Scene (`scene.pkg`):** Extrae capas y spritesheets animados automáticamente, además de **Capture scene as Eco video** en 1 clic desde Wallpaper Engine.
+  - **Web:** Importa fondos web interactivos directamente a tu Vault local.
+- **Cambio en vivo sin salir de Antigravity:** Abre el **Quick Panel** (`Ctrl+Shift+Alt+T` o el engranaje `⚙` inferior derecho) → pestaña **Wallpaper** para alternar entre tus fondos instalados de Wallpaper Engine, ajustar Opacity / Blur / Dim Scrim o elegir **Fondo de escritorio (Desenfocado)**.
+- **Protección inteligente de hardware:** El **Asesor de recursos** evalúa tu CPU, RAM y VRAM, advierte sobre archivos 4K/MKV pesados y pausa la reproducción al minimizar Antigravity (**Eco Mode**).
+
+---
+
+## Capturas reales de Antigravity
+
+Cada imagen a continuación fue capturada directamente de una ventana real de **Antigravity** ejecutando **Antigravity Enhanced** con fondos reales de Steam **Wallpaper Engine**.
 
 <p align="center">
   <a href="media/antigravity-workspace-midnight.png">
-    <img src="media/antigravity-workspace-midnight.png" alt="Espacio de trabajo Antigravity — Midnight Glass + Swarm Side Panel esmerilado" width="100%" />
+    <img src="media/antigravity-workspace-midnight.png" alt="Antigravity real — Midnight Glass + Ado Music Wallpaper" width="100%" />
   </a>
   <br />
-  <strong>Espacio de trabajo Antigravity — Midnight Glass + Swarm Side Panel esmerilado</strong><br />
-  <sub>Renderizado real con hojas de estilo y runtime compilados sobre fondo aurora encuadrado bajo la barra superior de <code>30px</code>: barra lateral y burbujas esmeriladas, diff <code>+42 -8</code> + botón <code>Review</code>, compositor flotante (<code>Extra High</code> animado en 4 colores, anillo de contexto blanco, indicador <code>Turbo</code> rojo) y Swarm UI Side Panel con bordes orbitales de 4 colores.</sub>
+  <strong>Midnight Glass + Ado Music Wallpaper (Wallpaper Engine)</strong><br />
+  <sub>Ventana real de Antigravity con barra lateral de vidrio esmerilado, barra de compositor Gemini flotante, lanzador blanco <code>⚙</code> y fondo encuadrado bajo la barra superior <code>#111114</code>.</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <a href="media/antigravity-workspace-sakura.png">
-        <img src="media/antigravity-workspace-sakura.png" alt="Espacio de trabajo Antigravity — Sakura Glass + Quick Panel M3 en vivo" width="100%" />
+        <img src="media/antigravity-workspace-sakura.png" alt="Antigravity real — Sakura + Frieren Pagoda of Flowers 4K + Quick Panel Theme" width="100%" />
       </a>
       <br />
-      <strong>Vidrio esmerilado Sakura + Quick Panel M3 en vivo</strong><br />
-      <sub>Fondo crepuscular de cerezos en flor, barra lateral y conversación con vidrio rosado y Quick Panel translúcido abierto en vivo (<code>Sakura ✓</code>, 16 temas desplazables, deslizador <code>Glass Blur</code>, Custom CSS y <code>Open Setting ↗</code>).</sub>
+      <strong>Sakura + Frieren: Pagoda of Flowers [4K] + Quick Panel</strong><br />
+      <sub>Vidrio esmerilado rosado con el Quick Panel Material 3 abierto en vivo en la pestaña <strong>Theme</strong> (<code>Sakura ✓</code>, 16 presets desplazables, Glass Blur, Custom CSS, <code>Open Setting ↗</code>).</sub>
     </td>
     <td width="50%" valign="top">
-      <a href="media/antigravity-customizations-fade.png">
-        <img src="media/antigravity-customizations-fade.png" alt="Crimson Customizations — Desvanecimiento progresivo bajo cabecera fija" width="100%" />
+      <a href="media/quick-panel-showcase.png">
+        <img src="media/quick-panel-showcase.png" alt="Antigravity real — Tokyo Night + video your name + Quick Panel Wallpaper" width="100%" />
       </a>
       <br />
-      <strong>Crimson Customizations — Desvanecimiento progresivo de cabecera fija</strong><br />
-      <sub>Vidrio esmerilado borgoña obsidiana sobre ondas carmesí donde las tarjetas de plugins/Marketplace se disuelven suavemente al deslizarse bajo la cabecera fija de búsqueda y pestañas.</sub>
+      <strong>Tokyo Night + <code>your name</code> (Video en vivo) + Selector de fondos</strong><br />
+      <sub>Video de Wallpaper Engine reproduciéndose tras el cristal esmerilado con el Quick Panel en la pestaña <strong>Wallpaper</strong> (estado <code>Playing</code>, selector instalado y controles Opacity / Blur / Dim Scrim).</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-workspace-cyberpunk.png">
+        <img src="media/antigravity-workspace-cyberpunk.png" alt="Antigravity real — Cyberpunk + Cyberpunk Edgerunners 2K" width="100%" />
+      </a>
+      <br />
+      <strong>Cyberpunk + Cyberpunk Edgerunners [2K]</strong><br />
+      <sub>Barra lateral translúcida synthwave y compositor flotante sobre una escena real de Steam Workshop.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-workspace-emerald.png">
+        <img src="media/antigravity-workspace-emerald.png" alt="Antigravity real — Emerald Forest + Alpine Village 21:9" width="100%" />
+      </a>
+      <br />
+      <strong>Emerald Forest + Alpine Village 21:9</strong><br />
+      <sub>Vidrio esmeralda que se integra con fondos diurnos manteniendo la máxima legibilidad en la barra lateral y el compositor.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-customizations-fade.png">
+        <img src="media/antigravity-customizations-fade.png" alt="Antigravity Customizations real — Crimson + Elden Ring 4K desvanecimiento progresivo" width="100%" />
+      </a>
+      <br />
+      <strong>Customizations — Crimson + Elden Ring [4K]</strong><br />
+      <sub>Página real de Marketplace / Customizations desplazándose suavemente bajo la cabecera fija esmerilada con desvanecimiento progresivo.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="media/studio-wallpaper-upload.png">
+        <img src="media/studio-wallpaper-upload.png" alt="Config Studio — Vault instalado, carga local y Asesor de recursos" width="100%" />
+      </a>
+      <br />
+      <strong>Vault instalado, Carga local (512 MiB) y Asesor de recursos</strong><br />
+      <sub>Gestiona fondos de Wallpaper Engine instalados, pulsa <code>Use Desktop Wallpaper (Blurred)</code>, captura escenas en Eco video o arrastra archivos locales.</sub>
     </td>
   </tr>
   <tr>
@@ -91,45 +135,24 @@
         <img src="media/studio-presets-dark.png" alt="Config Studio Modo Oscuro — Galería de 16 temas" width="100%" />
       </a>
       <br />
-      <strong>Config Studio Modo Oscuro — Galería de 16 Temas</strong><br />
-      <sub>Aplicación de escritorio sin marcos con emblema prismático <strong>A + Enhanced</strong>, tipografía Google Sans, filtros <code>All (16) / Dark (12) / Light (4)</code>, indicador <code>CDP</code> en vivo y selector de 6 idiomas.</sub>
+      <strong>Config Studio — 16 Temas de diseño</strong><br />
+      <sub>App de escritorio sin marcos con filtros <code>All (16) / Dark (12) / Light (4)</code>, estado <code>CDP</code> en vivo y selector de 6 idiomas.</sub>
     </td>
-    <td width="50%" valign="top">
-      <a href="media/studio-sakura-crimson.png">
-        <img src="media/studio-sakura-crimson.png" alt="Armonización dinámica de color Sakura y Crimson" width="100%" />
-      </a>
-      <br />
-      <strong>Armonización Dynamic Color en vivo (Sakura y Crimson)</strong><br />
-      <sub>Sincronización tonal inmediata de Material 3 en navegación, interruptores, tipografía y deslizadores de vidrio esmerilado (desenfoque y opacidad).</sub>
-    </td>
-  </tr>
-  <tr>
     <td width="50%" valign="top">
       <a href="media/studio-light-mode.png">
-        <img src="media/studio-light-mode.png" alt="Config Studio Material 3 Modo Claro" width="100%" />
+        <img src="media/studio-light-mode.png" alt="Config Studio Material 3 Modo Claro y Sakura Dawn" width="100%" />
       </a>
       <br />
       <strong>Material 3 Modo Claro y sincronización Windows 11 DWM</strong><br />
-      <sub>Superficies claras nítidas sincronizadas automáticamente con la barra de título nativa DWM de Windows 11 y temas claros verificados WCAG AA como <code>Sakura Dawn</code>.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <a href="media/studio-wallpaper-upload.png">
-        <img src="media/studio-wallpaper-upload.png" alt="Carga local de imágenes y videos + Asesor de recursos + Eco Video" width="100%" />
-      </a>
-      <br />
-      <strong>Carga local (512 MiB) y Asesor de recursos de hardware</strong><br />
-      <sub>Zona de arrastrar y soltar con interruptor <code>Apply immediately</code>, botón de 1 clic <code>Fondo de escritorio (Desenfocado)</code>, telemetría VRAM de GPU en vivo y conversión no destructiva a <code>Convert to Eco Video</code>.</sub>
+      <sub>Cambio Claro/Oscuro en 1 clic sincronizado con la barra DWM de Windows 11 y presets claros WCAG AA como <code>Sakura Dawn</code>.</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <a href="media/quick-panel-showcase.png">
-    <img src="media/quick-panel-showcase.png" alt="Detalle del Quick Panel M3 Expressive integrado" width="100%" />
-  </a>
-  <br />
-  <strong>Detalle del Quick Panel M3 Expressive integrado</strong><br />
-  <sub>Quick Panel flotante translúcido (<code>Ctrl+Shift+Alt+T</code> o engranaje blanco <code>⚙</code> inferior derecho) con los 16 temas desplazables, modo <code>Fondo de escritorio (Desenfocado)</code>, deslizador de desenfoque de vidrio, interruptor Custom CSS y botón <code>Open Setting ↗</code>.</sub>
+  <strong><a href="media/antigravity-enhanced-promo.mp4">Ver video de presentación</a></strong>
+  &nbsp;·&nbsp;
+  <a href="media/README.md">Explorar todos los archivos multimedia en resolución completa</a>
 </p>
 
 ---
@@ -176,16 +199,16 @@ node cli/install-plugin.mjs --agent --json --dry-run
 
 | Capacidad | Detalles clave |
 | --- | --- |
+| **Biblioteca Wallpaper Engine e instalación en 1 clic** | Detecta automáticamente Steam Workshop (`431960`) y carpetas independientes en Registro, unidades `C:`–`Z:`, `libraryfolders.vdf`, procesos activos y `config.json`. Instala **Video**, **Scene (`scene.pkg`)** o **Web** en 1 clic. |
+| **Asesor de recursos y Eco Video** | Perfilado de hardware (CPU/RAM/VRAM), 10 verificaciones, **Capture scene as Eco video** y conversión no destructiva **Convert to Eco Video** (`720p24` / `1080p30` / `1440p30`) con **Reversión** sin pérdida y pausa `ecoMode`. |
 | **16 Temas de diseño** | 12 oscuros + 4 claros con contraste WCAG AA verificado, chips de filtro `All / Dark / Light` y armonización Dynamic Color en vivo. |
 | **Cobertura completa de vidrio esmerilado** | Estilizado uniforme en el área principal, barra lateral unificada de Projects, Automations, Customizations (con desvanecimiento progresivo bajo la cabecera fija), diálogos, tooltips y Custom CSS con recarga en caliente. |
 | **Modo Fondo de escritorio (Desenfocado)** | Translucidez en vivo estilo Acrylic: selecciona **Fondo de escritorio (Desenfocado)** en el Quick Panel o Config Studio para difuminar suavemente y ver a través hacia tu fondo de pantalla real de Windows sin halos blancos en los bordes. |
-| **Encuadre exacto bajo la barra superior** | El fondo comienza justo debajo de la barra de menú superior (`--atelier-wp-top`) con recorte sincronizado para Browser Side Panel y terminales `xterm` aislados en GPU sin lag. |
+| **Encuadre exacto bajo la barra superior** | El fondo comienza justo debajo de la barra superior `#111114` (`--atelier-wp-top`) con recorte sincronizado para Browser Side Panel y terminales `xterm` aislados en GPU sin lag. |
 | **Carga local de imágenes y videos** | Arrastrar y soltar o selección múltiple con **12 formatos** hasta **512 MiB**, streaming sin búfer en RAM, progreso XHR en vivo, miniaturas automáticas de video y aplicación inmediata. |
-| **Descubrimiento automático de Wallpaper Engine** | Escaneo sin configuración en el Registro de Windows, unidades `C:`–`Z:`, `libraryfolders.vdf`, instalaciones independientes, procesos activos y `config.json`. |
-| **Asesor de recursos y Eco MP4** | Perfilado automático de hardware (CPU/RAM/VRAM), 10 verificaciones de riesgo, conversión Eco H.264 MP4 en 1 clic (`720p24` / `1080p30` / `1440p30`) con **Reversión** sin pérdida y pausa automática `ecoMode` al minimizar. |
 | **App nativa de escritorio para Windows** | Host C# WebView2 compilado sin dependencias externas (`dist/Antigravity Enhanced.exe`), marca prismática **A + Enhanced**, tipografía Google Sans / Google Sans Code, sincronización DWM claro/oscuro y foco de instancia única. |
 | **Swarm UI instantáneo y selector de modelos** | Monitor CDP pasivo (`Target.setDiscoverTargets`) aplica estilos a iframes Swarm en `<500ms` con borde orbital de 4 colores; logos SVG de proveedores, panel inline `Orchestrator`, texto animado de 4 colores en esfuerzo máximo y cuota real de cuenta. |
-| **Quick Panel y sincronización en 6 idiomas** | Panel flotante translúcido (`Ctrl+Shift+Alt+T` o engranaje blanco `⚙`) con los 16 temas desplazables y sincronización bidireccional en vivo entre **EN, VI, ZH, ES, FR, HI**. |
+| **Quick Panel y sincronización en 6 idiomas** | Panel flotante translúcido (`Ctrl+Shift+Alt+T` o engranaje blanco `⚙`) con los 16 temas desplazables, selector de fondos en vivo y sincronización bidireccional entre **EN, VI, ZH, ES, FR, HI**. |
 
 ---
 
@@ -214,37 +237,20 @@ Los 16 temas integrados en [`src/themes/presets.mjs`](../src/themes/presets.mjs)
 
 ---
 
-## Carga local y Wallpaper Engine
+## Carga local y modo Acrylic del escritorio
+
+¿No usas Wallpaper Engine? Tienes dos alternativas inmediatas para personalizar tu fondo:
 
 ### Fondo de escritorio (Desenfocado) — Modo Acrylic
 
-¿Quieres un efecto translúcido Windows Acrylic al instante sin subir archivos ni instalar Wallpaper Engine? Selecciona **`Fondo de escritorio (Desenfocado)`** en el **Quick Panel** o en **Config Studio**:
+Selecciona **`Fondo de escritorio (Desenfocado)`** en el **Quick Panel** o pulsa **Use Desktop Wallpaper (Blurred)** en **Config Studio** para ver a través hacia tu fondo real de Windows con desenfoque Acrylic sin halos blancos ni archivos que importar.
 
-- **Transparencia hacia tu escritorio real de Windows:** Resuelve automáticamente tu fondo de pantalla activo de Windows (con respaldo de vista previa de Wallpaper Engine), lo transmite vía `/api/desktop-wallpaper` y blobs CDP, y aplica desenfoque con sobre-escaneo para eliminar cualquier halo blanco en los bordes.
-- **Control total del vidrio:** Respeta fielmente tus ajustes de desenfoque, opacidad de superficie, atenuación de fondo, encuadre `--atelier-wp-top` y recorte del Browser Side Panel.
+### Carga local de imágenes y videos (Hasta 512 MiB)
 
-### Especificaciones de carga local de imágenes y videos
+Arrastra tus propios archivos directamente a Config Studio (`POST /api/wallpapers/upload?apply=1|0`):
 
-**No necesitas Wallpaper Engine** para usar fondos animados o de alta resolución. Arrastra archivos locales directamente a Config Studio (`POST /api/wallpapers/upload?apply=1|0`):
-
-- **12 formatos compatibles:**
-  - **Imágenes (7):** `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.bmp`
-  - **Videos (5):** `.mp4`, `.webm`, `.mov`, `.m4v`, `.mkv`
-- **Tamaño máximo:** **512 MiB** por archivo (`536,870,912` bytes), validado en `Content-Length` y flujos fragmentados con protección HTTP `413`.
-- **Streaming con contrapresión sin uso de RAM:** Los datos binarios se escriben directamente en `.tmp-uploads/*.part` dentro del volumen del Vault y se mueven atómicamente en O(1), con limpieza garantizada ante cancelaciones o errores.
-- **Miniaturas automáticas y reproducción Range 206:** Los videos subidos generan automáticamente una miniatura JPEG de 640px (`preview.jpg` vía `ffmpeg`, degradación segura si no existe) y se transmiten mediante HTTP `206 Partial Content` con caché inmutable `ETag`.
-- **Recomendaciones Eco inteligentes:** Los contenedores pesados (`.mkv`, `.mov`) o videos 4K/60fps reciben una alerta del **Asesor de recursos** con conversión en 1 clic a Eco H.264 MP4 (`libx264`, `yuv420p`, `-an`, `+faststart`) y opción **Revertir** sin pérdida.
-
-### Detección automática de Wallpaper Engine
-
-Si tienes Steam o Wallpaper Engine independiente, [`src/wallpaper/discovery.mjs`](../src/wallpaper/discovery.mjs) detecta tu biblioteca en `<50ms` (caché TTL de 30s) combinando 6 fuentes:
-
-1. **Registro de Windows:** Consulta `HKCU\Software\Valve\Steam`, `HKLM\SOFTWARE\WOW6432Node\Valve\Steam`, `HKLM\SOFTWARE\Valve\Steam`, `Uninstall\Steam App 431960` y `HKCU\Software\WallpaperEngine`.
-2. **Escaneo multiunidad (`C:\`–`Z:\`):** Verifica las unidades lógicas montadas buscando raíces de Steam, `SteamLibrary`, Workshop `431960` y carpetas independientes de Wallpaper Engine sin rastreos recursivos lentos.
-3. **Análisis de `libraryfolders.vdf`:** Resuelve iterativamente todos los manifiestos de bibliotecas Steam en unidades secundarias.
-4. **Detección de procesos activos:** Inspecciona `wallpaper64.exe` / `wallpaper32.exe` en ejecución para deducir rutas personalizadas.
-5. **Lectura de `config.json`:** Recupera fondos activos del escritorio (`selectedwallpapers`), listas de reproducción, carpetas personalizadas y `browser.folders`.
-6. **Soporte completo de escenas y Workshop:** Importa `video`, `web`, `scene-spritesheet` y `scene.pkg` (compositor multicapa v5 + `Capture Exact (WE)`), además de búsqueda directa por URL o ID de Steam Workshop.
+- **12 formatos compatibles:** `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.bmp` (imágenes) y `.mp4`, `.webm`, `.mov`, `.m4v`, `.mkv` (videos).
+- **Streaming sin uso de RAM:** Sube hasta **512 MiB** directo a disco con escritura atómica, miniaturas automáticas de 640px (`ffmpeg`), reproducción HTTP `206` Range y conversión en 1 clic a **Eco Video**.
 
 ---
 

@@ -14,75 +14,119 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  <strong>Antigravity</strong> के लिए थीम, फ्रॉस्टेड ग्लास और लाइव वॉलपेपर — ऐप की मूल फ़ाइलों को बदले बिना।
+  <strong>Antigravity</strong> में सीधे अपनी <strong>Wallpaper Engine</strong> लाइब्रेरी से वॉलपेपर पढ़ें और इंस्टॉल करें — फ्रॉस्टेड ग्लास व 16 थीम के साथ, ऐप की मूल फ़ाइलों को बदले बिना।
 </p>
 
 <p align="center">
+  <img alt="Wallpaper Engine" src="https://img.shields.io/badge/Wallpaper%20Engine-Auto%20Read%20%26%20Install-4285F4?style=flat-square" />
   <img alt="Zero-ASAR" src="https://img.shields.io/badge/Zero--ASAR-100%25%20Safe-34A853?style=flat-square" />
   <img alt="Zero Dependencies" src="https://img.shields.io/badge/Dependencies-0%20npm%20packages-4285F4?style=flat-square" />
-  <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-%3E%3D18%20(22%2B%20LTS)-FBBC04?style=flat-square" />
   <img alt="16 Theme Presets" src="https://img.shields.io/badge/Presets-16%20Themes-EA4335?style=flat-square" />
-  <img alt="6 Languages" src="https://img.shields.io/badge/Languages-6%20UI%20%26%20Docs-4285F4?style=flat-square" />
+  <img alt="6 Languages" src="https://img.shields.io/badge/Languages-6%20UI%20%26%20Docs-FBBC04?style=flat-square" />
   <a href="../LICENSE"><img alt="GPL-3.0 License" src="https://img.shields.io/badge/License-GPL--3.0-34A853?style=flat-square" /></a>
 </p>
 
 <p align="center">
-  <a href="#उत्पाद-प्रदर्शन">डेमो व वीडियो</a> ·
+  <a href="#wallpaper-engine--अपनी-लाइब्रेरी-सीधे-पढ़ें-और-इंस्टॉल-करें">Wallpaper Engine</a> ·
+  <a href="#वास्तविक-antigravity-स्क्रीनशॉट">स्क्रीनशॉट</a> ·
   <a href="#त्वरित-इंस्टॉलेशन">त्वरित शुरुआत</a> ·
   <a href="#मुख्य-विशेषताएं">विशेषताएं</a> ·
   <a href="#16-डिज़ाइनर-प्रीसेट">16 प्रीसेट</a> ·
-  <a href="#लोकल-मीडिया-अपलोड-और-wallpaper-engine">वॉलपेपर</a> ·
+  <a href="#लोकल-अपलोड-और-डेस्कटॉप-acrylic-मोड">लोकल अपलोड</a> ·
   <a href="#अनइंस्टॉल-और-समस्या-निवारण">अनइंस्टॉल</a>
 </p>
 
 ---
 
-## उत्पाद प्रदर्शन
+## Wallpaper Engine — अपनी लाइब्रेरी सीधे पढ़ें और इंस्टॉल करें
+
+क्या आपके पास Steam (या स्टैंडअलोन) पर **Wallpaper Engine** है? Antigravity Enhanced आपकी मौजूदा लाइब्रेरी को अपने आप पढ़ता है और किसी भी वॉलपेपर को **1 क्लिक** में Antigravity में इंस्टॉल व लागू करता है।
 
 <p align="center">
-  <a href="media/antigravity-enhanced-promo.mp4">
-    <img src="media/promo-preview.gif" alt="Antigravity Enhanced — Antigravity वर्कस्पेस के पहले → बाद रूपांतरण का एनिमेटेड प्रोमो प्रीव्यू" width="100%" />
+  <a href="media/studio-wallpaper-engine.png">
+    <img src="media/studio-wallpaper-engine.png" alt="Config Studio — स्वतः खोजी गई Steam Wallpaper Engine लाइब्रेरी (AppID 431960)" width="100%" />
   </a>
-</p>
-
-<p align="center">
-  <strong>
-    <a href="media/antigravity-enhanced-promo.mp4">प्रोडक्ट शोकेस वीडियो देखें</a>
-  </strong>
-  &nbsp;·&nbsp;
-  <a href="media/README.md">डेमो मीडिया डायरेक्टरी और हाई-रेज़ोल्यूशन एसेट्स देखें</a>
   <br />
-  <sub>6-एक्ट पहले → बाद Antigravity वर्कस्पेस रूपांतरण: सादा मोनोक्रोम IDE → 4-रंग प्रिज्मैटिक लाइट वेव → Midnight Glass + फ्रॉस्टेड Swarm साइड पैनल → Sakura + लाइव M3 Quick Panel → Crimson Customizations प्रोग्रेसिव स्टिकी फ़ेड → नेटिव डेस्कटॉप ऐप 16 प्रीसेट व 512 MiB लोकल अपलोड।</sub>
+  <strong>Steam Wallpaper Engine लाइब्रेरी (AppID 431960) — Config Studio में स्वतः खोज</strong><br />
+  <sub>अपने Steam Workshop व कस्टम फ़ोल्डर के थंबनेल ब्राउज़ करें, <code>Video</code> / <code>Web</code> / <code>Scene</code> / <code>Installed</code> से फ़िल्टर करें, <code>On Desktop</code> वॉलपेपर पहचानें, या कोई भी Workshop URL/ID पेस्ट करके <strong>Install &amp; Use</strong> क्लिक करें।</sub>
 </p>
 
-### विज़ुअल गैलरी
+- **बिना सेटअप ऑटो-डिस्कवरी (`<50ms`):** Windows Registry, सभी ड्राइव (`C:\`–`Z:\`), Steam `libraryfolders.vdf`, स्टैंडअलोन फ़ोल्डर, सक्रिय `wallpaper64.exe`/`wallpaper32.exe` प्रोसेस और `config.json` को अपने आप स्कैन करता है।
+- **Video, Scene और Web के लिए 1-क्लिक इंस्टॉल:**
+  - **Video:** HTTP Range 206 पर स्मूद प्लेबैक और लॉसलेस **Revert** के साथ 1-क्लिक **Convert to Eco Video** (`720p24` / `1080p30` / `1440p30`)।
+  - **Scene (`scene.pkg`):** हाई-रेज़ लेयर्स व एनिमेटेड स्प्राइटशीट स्वतः निकालता है, साथ ही Wallpaper Engine से 1-क्लिक **Capture scene as Eco video**।
+  - **Web:** इंटरैक्टिव वेब वॉलपेपर को सीधे आपके लोकल Vault में जोड़ता है।
+- **Antigravity छोड़े बिना लाइव स्विच:** इन-ऐप **Quick Panel** (`Ctrl+Shift+Alt+T` या नीचे-दाएँ `⚙`) → **Wallpaper** टैब से अपने सभी इंस्टॉल Wallpaper Engine वॉलपेपर बदलें, Opacity / Blur / Dim Scrim एडजस्ट करें या **डेस्कटॉप वॉलपेपर (ब्लर)** चुनें।
+- **स्मार्ट हार्डवेयर सुरक्षा:** **रिस्क एडवाइज़र** CPU, RAM और GPU VRAM की जाँच करता है, भारी 4K/MKV फ़ाइलों को चिह्नित करता है और विंडो मिनिमाइज़ होने पर प्लेबैक स्वतः रोक देता है (**Eco Mode**)।
+
+---
+
+## वास्तविक Antigravity स्क्रीनशॉट
+
+नीचे दिए गए सभी स्क्रीनशॉट सीधे एक वास्तविक, लाइव **Antigravity** विंडो से लिए गए हैं, जो असली Steam **Wallpaper Engine** वॉलपेपर के साथ **Antigravity Enhanced** चला रहा है।
 
 <p align="center">
   <a href="media/antigravity-workspace-midnight.png">
-    <img src="media/antigravity-workspace-midnight.png" alt="Antigravity वर्कस्पेस — Midnight Glass + फ्रॉस्टेड Swarm साइड पैनल" width="100%" />
+    <img src="media/antigravity-workspace-midnight.png" alt="वास्तविक Antigravity — Midnight Glass + Ado Music Wallpaper" width="100%" />
   </a>
   <br />
-  <strong>Antigravity वर्कस्पेस — Midnight Glass + फ्रॉस्टेड Swarm साइड पैनल</strong><br />
-  <sub><code>30px</code> टॉप मेनू बार के ठीक नीचे ऑरोरा बैकड्रॉप पर वास्तविक कंपाइल्ड स्टाइलशीट और रनटाइम: फ्रॉस्टेड साइडबार व चैट बबल्स, <code>+42 -8</code> कोड डिफ़ + <code>Review</code> पिल, फ़्लोटिंग कंपोज़र बार (4-रंग एनिमेटेड <code>Extra High</code>, सफेद कॉन्टेक्स्ट रिंग, लाल <code>Turbo</code>) और 4-रंग ऑर्बिटिंग बॉर्डर वाला फ्रॉस्टेड Swarm UI साइड पैनल।</sub>
+  <strong>Midnight Glass + Ado Music Wallpaper (Wallpaper Engine)</strong><br />
+  <sub>लाइव Antigravity विंडो: फ्रॉस्टेड ग्लास साइडबार, फ़्लोटिंग Gemini कंपोज़र बार, सफेद <code>⚙</code> बटन और <code>#111114</code> टॉप मेनू बार के ठीक नीचे सटीक फ़्रेम किया गया वॉलपेपर।</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <a href="media/antigravity-workspace-sakura.png">
-        <img src="media/antigravity-workspace-sakura.png" alt="Antigravity वर्कस्पेस — Sakura ग्लास + लाइव M3 Quick Panel" width="100%" />
+        <img src="media/antigravity-workspace-sakura.png" alt="वास्तविक Antigravity — Sakura + Frieren Pagoda of Flowers 4K + Quick Panel Theme" width="100%" />
       </a>
       <br />
-      <strong>Sakura फ्रॉस्टेड ग्लास + लाइव M3 Expressive Quick Panel</strong><br />
-      <sub>चेरी-ब्लॉसम ट्विलाइट वॉलपेपर, रोज़-टिंटेड फ्रॉस्टेड साइडबार व चैट स्ट्रीम, और लाइव खुला पारदर्शी Quick Panel (<code>Sakura ✓</code>, स्क्रॉल करने योग्य 16 प्रीसेट, <code>Glass Blur</code> स्लाइडर, Custom CSS, <code>Open Setting ↗</code>)।</sub>
+      <strong>Sakura + Frieren: Pagoda of Flowers [4K] + Quick Panel</strong><br />
+      <sub>रोज़-टिंटेड फ्रॉस्टेड ग्लास और <strong>Theme</strong> टैब पर खुला लाइव Material 3 Quick Panel (<code>Sakura ✓</code>, 16 स्क्रॉल करने योग्य प्रीसेट, Glass Blur, Custom CSS, <code>Open Setting ↗</code>)।</sub>
     </td>
     <td width="50%" valign="top">
-      <a href="media/antigravity-customizations-fade.png">
-        <img src="media/antigravity-customizations-fade.png" alt="Crimson Customizations — प्रोग्रेसिव स्टिकी हेडर फ़ेड" width="100%" />
+      <a href="media/quick-panel-showcase.png">
+        <img src="media/quick-panel-showcase.png" alt="वास्तविक Antigravity — Tokyo Night + your name लाइव वीडियो + Quick Panel Wallpaper" width="100%" />
       </a>
       <br />
-      <strong>Crimson Customizations — प्रोग्रेसिव स्टिकी हेडर फ़ेड</strong><br />
-      <sub>क्रिमसन सिल्क वेव्स पर ऑब्सिडियन-बरगंडी फ्रॉस्टेड ग्लास, जहाँ स्क्रॉल किए गए प्लगइन व Marketplace कार्ड स्टिकी सर्च और टैब बार के नीचे सहजता से घुलते हैं।</sub>
+      <strong>Tokyo Night + <code>your name</code> (लाइव वीडियो) + वॉलपेपर स्विचर</strong><br />
+      <sub>फ्रॉस्टेड ग्लास के पीछे चलता लाइव Wallpaper Engine वीडियो और <strong>Wallpaper</strong> टैब पर खुला Quick Panel (<code>Playing</code> बैज, इंस्टॉल्ड स्विचर, Opacity / Blur / Dim Scrim स्लाइडर)।</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-workspace-cyberpunk.png">
+        <img src="media/antigravity-workspace-cyberpunk.png" alt="वास्तविक Antigravity — Cyberpunk + Cyberpunk Edgerunners 2K" width="100%" />
+      </a>
+      <br />
+      <strong>Cyberpunk + Cyberpunk Edgerunners [2K]</strong><br />
+      <sub>गहरा सिंथवेव पारदर्शी साइडबार और फ़्लोटिंग कंपोज़र बार, वास्तविक Steam Workshop सीन वॉलपेपर के साथ।</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-workspace-emerald.png">
+        <img src="media/antigravity-workspace-emerald.png" alt="वास्तविक Antigravity — Emerald Forest + Alpine Village 21:9" width="100%" />
+      </a>
+      <br />
+      <strong>Emerald Forest + Alpine Village 21:9</strong><br />
+      <sub>उजले डेलाइट माउंटेन वॉलपेपर के साथ संतुलित एमराल्ड फ्रॉस्टेड ग्लास, जहाँ हर टेक्स्ट स्पष्ट दिखता है।</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="media/antigravity-customizations-fade.png">
+        <img src="media/antigravity-customizations-fade.png" alt="वास्तविक Antigravity Customizations — Crimson + Elden Ring 4K प्रोग्रेसिव स्टिकी फ़ेड" width="100%" />
+      </a>
+      <br />
+      <strong>Customizations — Crimson + Elden Ring [4K]</strong><br />
+      <sub>वास्तविक Antigravity Marketplace / Customizations पृष्ठ जो फ्रॉस्टेड स्टिकी सर्च और टैब बार के नीचे सहजता से फ़ेड होता है।</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="media/studio-wallpaper-upload.png">
+        <img src="media/studio-wallpaper-upload.png" alt="Config Studio — इंस्टॉल्ड Vault, लोकल अपलोड और रिस्क एडवाइज़र" width="100%" />
+      </a>
+      <br />
+      <strong>इंस्टॉल्ड Vault, लोकल अपलोड (512 MiB) व रिस्क एडवाइज़र</strong><br />
+      <sub>इंस्टॉल किए गए Wallpaper Engine वॉलपेपर प्रबंधित करें, <code>Use Desktop Wallpaper (Blurred)</code> चुनें, सीन को Eco वीडियो में कैप्चर करें या लोकल फ़ाइलें ड्रॉप करें।</sub>
     </td>
   </tr>
   <tr>
@@ -91,45 +135,24 @@
         <img src="media/studio-presets-dark.png" alt="Config Studio डार्क मोड — 16 थीम प्रीसेट गैलरी" width="100%" />
       </a>
       <br />
-      <strong>Config Studio डार्क मोड — 16 प्रीसेट गैलरी</strong><br />
-      <sub>फ्रेमलेस प्रिज्मैटिक <strong>A + Enhanced</strong> डेस्कटॉप शेल, Google Sans टाइपोग्राफी, फ़िल्टर योग्य <code>All (16) / Dark (12) / Light (4)</code> गैलरी, लाइव <code>CDP</code> स्टेटस और 6-भाषा स्विचर।</sub>
+      <strong>Config Studio — 16 डिज़ाइनर प्रीसेट</strong><br />
+      <sub>फ्रेमलेस नेटिव डेस्कटॉप ऐप जिसमें <code>All (16) / Dark (12) / Light (4)</code> फ़िल्टर, लाइव <code>CDP</code> स्टेटस और 6-भाषा स्विचर है।</sub>
     </td>
-    <td width="50%" valign="top">
-      <a href="media/studio-sakura-crimson.png">
-        <img src="media/studio-sakura-crimson.png" alt="Sakura और Crimson लाइव Dynamic Color सिंक" width="100%" />
-      </a>
-      <br />
-      <strong>लाइव Dynamic Color समन्वय (Sakura &amp; Crimson)</strong><br />
-      <sub>थीम चुनते ही नेविगेशन पिल्स, टॉगल, फ़ॉन्ट कंट्रोल और फ्रॉस्टेड-ग्लास स्लाइडर (ब्लर व ओपेसिटी) पर तुरंत Material 3 रंग सिंक्रनाइज़ेशन।</sub>
-    </td>
-  </tr>
-  <tr>
     <td width="50%" valign="top">
       <a href="media/studio-light-mode.png">
-        <img src="media/studio-light-mode.png" alt="Config Studio Material 3 लाइट मोड" width="100%" />
+        <img src="media/studio-light-mode.png" alt="Config Studio Material 3 लाइट मोड और Sakura Dawn" width="100%" />
       </a>
       <br />
-      <strong>Material 3 लाइट मोड और Windows 11 DWM सिंक</strong><br />
-      <sub>स्वच्छ डेलाइट टोनल सतहें जो नेटिव Windows 11 DWM टाइटल बार और <code>Sakura Dawn</code> जैसे WCAG AA प्रमाणित लाइट प्रीसेट के साथ स्वतः सिंक होती हैं।</sub>
-    </td>
-    <td width="50%" valign="top">
-      <a href="media/studio-wallpaper-upload.png">
-        <img src="media/studio-wallpaper-upload.png" alt="लोकल इमेज और वीडियो अपलोड + रिस्क एडवाइज़र + Eco Video" width="100%" />
-      </a>
-      <br />
-      <strong>लोकल मीडिया अपलोड (512 MiB) और हार्डवेयर रिस्क एडवाइज़र</strong><br />
-      <sub>ड्रैग-एंड-ड्रॉप ज़ोन, <code>Apply immediately</code> स्विच, 1-क्लिक <code>डेस्कटॉप वॉलपेपर (ब्लर)</code> मोड, लाइव GPU VRAM टेलीमेट्री और बिना गुणवत्ता नुकसान <code>Convert to Eco Video</code>।</sub>
+      <strong>Material 3 लाइट मोड व Windows 11 DWM सिंक</strong><br />
+      <sub>Windows 11 DWM टाइटल बार के साथ स्वतः सिंक होने वाला 1-क्लिक डार्क/लाइट टॉगल और <code>Sakura Dawn</code> जैसे WCAG AA लाइट प्रीसेट।</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <a href="media/quick-panel-showcase.png">
-    <img src="media/quick-panel-showcase.png" alt="इन-ऐप M3 Expressive Quick Panel क्लोज़-अप" width="100%" />
-  </a>
-  <br />
-  <strong>इन-ऐप M3 Expressive Quick Panel क्लोज़-अप</strong><br />
-  <sub>फ़्लोटिंग पारदर्शी Quick Panel (<code>Ctrl+Shift+Alt+T</code> या नीचे-दाएँ सफेद <code>⚙</code> आइकन) जिसमें स्क्रॉल करने योग्य 16 प्रीसेट, <code>डेस्कटॉप वॉलपेपर (ब्लर)</code> स्विचर, लाइव Glass Blur स्लाइडर, Custom CSS टॉगल और <code>Open Setting ↗</code> मिलता है।</sub>
+  <strong><a href="media/antigravity-enhanced-promo.mp4">प्रोडक्ट शोकेस वीडियो देखें</a></strong>
+  &nbsp;·&nbsp;
+  <a href="media/README.md">सभी हाई-रेज़ोल्यूशन मीडिया एसेट्स देखें</a>
 </p>
 
 ---
@@ -176,16 +199,16 @@ node cli/install-plugin.mjs --agent --json --dry-run
 
 | क्षमता | मुख्य विवरण |
 | --- | --- |
+| **Wallpaper Engine लाइब्रेरी व 1-क्लिक इंस्टॉल** | Windows Registry, `C:`–`Z:` ड्राइव, `libraryfolders.vdf`, स्टैंडअलोन इंस्टॉल, सक्रिय प्रोसेस और `config.json` से Steam Workshop (`431960`) स्वतः खोजकर **Video**, **Scene (`scene.pkg`)** और **Web** को 1 क्लिक में इंस्टॉल करता है। |
+| **रिस्क एडवाइज़र व Eco Video** | स्वचालित हार्डवेयर प्रोफ़ाइलिंग (CPU/RAM/GPU VRAM), 10 जोखिम जाँच, **Capture scene as Eco video** और लॉसलेस **Revert** के साथ 1-क्लिक **Convert to Eco Video** (`720p24` / `1080p30` / `1440p30`), तथा `ecoMode` ऑटो-पॉज़। |
 | **16 डिज़ाइनर प्रीसेट** | 12 डार्क + 4 लाइट WCAG AA प्रमाणित पैलेट, `All / Dark / Light` फ़िल्टर चिप्स और Studio व Antigravity दोनों में लाइव Dynamic Color सिंक। |
 | **संपूर्ण फ्रॉस्टेड-ग्लास कवरेज** | मुख्य चैट क्षेत्र, एकीकृत Projects साइडबार, Automations, Customizations (प्रोग्रेसिव स्टिकी हेडर स्क्रॉल फ़ेड के साथ), डायलॉग, टूलटिप्स और हॉट-रीलोड Custom CSS का पूरा समर्थन। |
 | **डेस्कटॉप वॉलपेपर (ब्लर) मोड** | Acrylic-शैली लाइव डेस्कटॉप पारदर्शिता: Quick Panel या Config Studio में **डेस्कटॉप वॉलपेपर (ब्लर)** चुनकर अपने लाइव Windows डेस्कटॉप वॉलपेपर को मुलायम फ्रॉस्टेड ग्लास की तरह बिना किसी सफेद किनारे के आर-पार देखें। |
-| **टॉप मेनू बार के ठीक नीचे सटीक फ़्रेमिंग** | वॉलपेपर ऊपरी मेनू बार के ठीक नीचे (`--atelier-wp-top`) से शुरू होता है; Browser Side Panel कटआउट समन्वित रहता है और `xterm` टर्मिनल GPU-आइसोलेशन से बिल्कुल लैग-फ्री चलते हैं। |
+| **टॉप मेनू बार के ठीक नीचे सटीक फ़्रेमिंग** | वॉलपेपर `#111114` ऊपरी मेनू बार के ठीक नीचे (`--atelier-wp-top`) से शुरू होता है; Browser Side Panel कटआउट समन्वित रहता है और `xterm` टर्मिनल GPU-आइसोलेशन से बिल्कुल लैग-फ्री चलते हैं। |
 | **लोकल इमेज व वीडियो अपलोड** | **12 फ़ॉर्मेट** और **512 MiB** तक ड्रैग-एंड-ड्रॉप व मल्टी-फ़ाइल अपलोड, ज़ीरो-RAM बैकप्रेशर स्ट्रीमिंग, लाइव XHR प्रोग्रेस, ऑटो वीडियो थंबनेल और तुरंत लागू करने का स्विच। |
-| **ऑटो Wallpaper Engine डिस्कवरी** | बिना मैन्युअल पाथ डाले Windows Registry, `C:`–`Z:` ड्राइव, `libraryfolders.vdf`, स्टैंडअलोन इंस्टॉल, सक्रिय `wallpaper64`/`wallpaper32` प्रोसेस और `config.json` की स्वतः पहचान। |
-| **रिस्क एडवाइज़र व Eco MP4** | स्वचालित हार्डवेयर प्रोफ़ाइलिंग (CPU/RAM/GPU VRAM), 10 जोखिम जाँच, 1-क्लिक नॉन-डिस्ट्रक्टिव Eco H.264 MP4 कन्वर्ज़न (`720p24` / `1080p30` / `1440p30`), लॉसलेस **Revert** और मिनिमाइज़ होने पर `ecoMode` ऑटो-पॉज़। |
 | **नेटिव Windows डेस्कटॉप ऐप** | बिना बाहरी निर्भरता कंपाइल किया गया C# WebView2 होस्ट (`dist/Antigravity Enhanced.exe`), प्रिज्मैटिक **A + Enhanced** मार्क, Google Sans व Google Sans Code फ़ॉन्ट, डार्क/लाइट DWM सिंक और सिंगल-इंस्टेंस फ़ोकस। |
 | **तुरंत Swarm UI व मॉडल सेलेक्टर** | पैसिव `Target.setDiscoverTargets` CDP वॉचर नए/रीलोड Swarm iframes को `<500ms` में फ्रॉस्टेड ग्लास व 4-रंग के ऑर्बिटिंग बॉर्डर के साथ थीम करता है; प्रदाता SVG लोगो, इनलाइन `Orchestrator` ड्रॉअर, मैक्स-एफर्ट 4-रंग एनिमेशन और लाइव अकाउंट कोटा सिंक। |
-| **Quick Panel व 6-भाषा लाइव सिंक** | पारदर्शी फ़्लोटिंग Quick Panel (`Ctrl+Shift+Alt+T` या नीचे-दाएँ सफेद `⚙` आइकन) जिसमें 16 स्क्रॉल करने योग्य प्रीसेट और SSE पर **EN, VI, ZH, ES, FR, HI** का दोतरफ़ा लाइव सिंक मिलता है। |
+| **Quick Panel व 6-भाषा लाइव सिंक** | पारदर्शी फ़्लोटिंग Quick Panel (`Ctrl+Shift+Alt+T` या नीचे-दाएँ सफेद `⚙` आइकन) जिसमें 16 स्क्रॉल करने योग्य प्रीसेट, लाइव वॉलपेपर स्विचर और **EN, VI, ZH, ES, FR, HI** का दोतरफ़ा सिंक मिलता है। |
 
 ---
 
@@ -214,37 +237,20 @@ node cli/install-plugin.mjs --agent --json --dry-run
 
 ---
 
-## लोकल मीडिया अपलोड और Wallpaper Engine
+## लोकल अपलोड और डेस्कटॉप Acrylic मोड
+
+Wallpaper Engine नहीं है? तब भी आपके पास दो आसान विकल्प हैं:
 
 ### डेस्कटॉप वॉलपेपर (ब्लर) — Acrylic मोड
 
-बिना कोई फ़ाइल अपलोड किए या Wallpaper Engine इंस्टॉल किए तुरंत Windows Acrylic पारदर्शी लुक चाहिए? इन-ऐप **Quick Panel** या **Config Studio** में **`डेस्कटॉप वॉलपेपर (ब्लर)`** चुनें:
+बिना कोई फ़ाइल अपलोड किए तुरंत Windows Acrylic पारदर्शी लुक के लिए **Quick Panel** में **`डेस्कटॉप वॉलपेपर (ब्लर)`** चुनें या **Config Studio** में **Use Desktop Wallpaper (Blurred)** क्लिक करें — बिना सफेद किनारों के आपके सक्रिय Windows वॉलपेपर को मुलायम ब्लर के साथ दिखाता है।
 
-- **लाइव Windows डेस्कटॉप आर-पार दृश्य:** आपके सक्रिय Windows डेस्कटॉप वॉलपेपर को स्वतः पहचानता है (Wallpaper Engine प्रीव्यू फ़ॉलबैक के साथ), इसे `/api/desktop-wallpaper` व CDP ब्लॉब्स से स्ट्रीम करता है, और ओवरस्कैन Acrylic ब्लर लागू कर किनारों पर सफेद हेलो को पूरी तरह रोकता है।
-- **संपूर्ण ग्लास नियंत्रण:** आपकी Glass Blur, सरफ़ेस ओपेसिटी, बैकड्रॉप डिम, `--atelier-wp-top` टॉप-बार फ़्रेमिंग और Browser Side Panel कटआउट के साथ पूरी तरह तालमेल रखता है।
+### लोकल इमेज और वीडियो अपलोड (512 MiB तक)
 
-### लोकल इमेज और वीडियो अपलोड विनिर्देश
+सीधे Config Studio में अपनी फ़ाइलें ड्रॉप करें (`POST /api/wallpapers/upload?apply=1|0`):
 
-एनिमेटेड या हाई-रेज़ोल्यूशन वॉलपेपर उपयोग करने के लिए Wallpaper Engine होना **अनिवार्य नहीं है**। सीधे Config Studio में फ़ाइलें ड्रॉप करें (`POST /api/wallpapers/upload?apply=1|0`):
-
-- **कुल 12 समर्थित फ़ॉर्मेट:**
-  - **इमेज (7):** `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.bmp`
-  - **वीडियो (5):** `.mp4`, `.webm`, `.mov`, `.m4v`, `.mkv`
-- **अधिकतम फ़ाइल आकार:** **512 MiB** प्रति अपलोड (`536,870,912` बाइट्स), `Content-Length` व चंक्ड स्ट्रीम दोनों पर HTTP `413` सुरक्षा के साथ।
-- **ज़ीरो-RAM बैकप्रेशर स्ट्रीमिंग:** बाइनरी डेटा सीधे वॉल्ट वॉल्यूम की `.tmp-uploads/*.part` में स्ट्रीम होकर O(1) एटॉमिक मूव होता है — पूरे फ़ाइल की RAM बफ़रिंग नहीं होती और रद्द/त्रुटि पर फ़ाइल सुरक्षित रूप से साफ़ हो जाती है।
-- **ऑटो वीडियो थंबनेल और Range 206 प्लेबैक:** अपलोड किए गए वीडियो से स्वतः 640px JPEG थंबनेल (`preview.jpg`, `ffmpeg` द्वारा, अनुपस्थित होने पर सुरक्षित फ़ॉलबैक) बनता है और HTTP `206 Partial Content` व `ETag` कैशिंग के साथ स्मूद प्लेबैक मिलता है।
-- **स्मार्ट Eco सुझाव:** भारी कंटेनर (`.mkv`, `.mov`) या 4K/60fps वीडियो को **रिस्क एडवाइज़र** चिह्नित कर 1-क्लिक Eco H.264 MP4 (`libx264`, `yuv420p`, `-an`, `+faststart`) व लॉसलेस **Revert** का विकल्प देता है।
-
-### स्वचालित Wallpaper Engine डिस्कवरी
-
-यदि Steam या स्टैंडअलोन Wallpaper Engine इंस्टॉल है, तो [`src/wallpaper/discovery.mjs`](../src/wallpaper/discovery.mjs) 6 स्रोतों से `<50ms` (30s कैश TTL) में आपकी लाइब्रेरी स्वतः खोज लेता है:
-
-1. **Windows Registry:** `HKCU\Software\Valve\Steam`, `HKLM\SOFTWARE\WOW6432Node\Valve\Steam`, `HKLM\SOFTWARE\Valve\Steam`, `Uninstall\Steam App 431960` और `HKCU\Software\WallpaperEngine` की जाँच।
-2. **मल्टी-ड्राइव स्कैन (`C:\`–`Z:\`):** धीमे रिकर्सिव क्रॉल के बिना सभी माउंटेड ड्राइव पर Steam रूट, `SteamLibrary`, Workshop `431960` और स्टैंडअलोन Wallpaper Engine फ़ोल्डर की पहचान।
-3. **`libraryfolders.vdf` पार्सिंग:** प्रत्येक Steam इंस्टॉलेशन से अन्य ड्राइव की गेम लाइब्रेरी स्वतः खोजता है।
-4. **सक्रिय प्रोसेस पहचान:** चल रहे `wallpaper64.exe` / `wallpaper32.exe` से कस्टम इंस्टॉल डायरेक्टरी निकालता है।
-5. **`config.json` एकीकरण:** सक्रिय डेस्कटॉप वॉलपेपर (`selectedwallpapers`), प्लेलिस्ट, कस्टम प्रोजेक्ट फ़ोल्डर और `browser.folders` पढ़ता है।
-6. **पूर्ण सीन व वर्कशॉप समर्थन:** `video`, `web`, `scene-spritesheet`, `scene.pkg` (v5 मल्टी-लेयर कम्पोज़िटर + `Capture Exact (WE)`) तथा सीधे Steam Workshop URL/ID लुकअप का समर्थन।
+- **12 समर्थित फ़ॉर्मेट:** `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.bmp` (इमेज) और `.mp4`, `.webm`, `.mov`, `.m4v`, `.mkv` (वीडियो)।
+- **ज़ीरो-RAM स्ट्रीमिंग:** **512 MiB** तक सीधे डिस्क पर एटॉमिक सेव, ऑटो 640px वीडियो थंबनेल (`ffmpeg`), HTTP `206` Range प्लेबैक और भारी `.mkv`/4K के लिए 1-क्लिक **Convert to Eco Video**।
 
 ---
 
