@@ -49,7 +49,7 @@
 
 <p align="center">
   <strong>
-    <a href="media/antigravity-enhanced-promo.mp4">观看完整 28 秒宣传视频 — 1920×1080 @ 60fps（H.264 + 立体声 AAC 配乐）</a>
+    <a href="media/antigravity-enhanced-promo.mp4">观看产品宣传视频</a>
   </strong>
   &nbsp;·&nbsp;
   <a href="media/README.md">浏览演示媒体目录与原始高清素材</a>

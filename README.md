@@ -49,7 +49,7 @@
 
 <p align="center">
   <strong>
-    <a href="docs/media/antigravity-enhanced-promo.mp4">Watch Full 28s Promo Video — 1920×1080 @ 60fps (H.264 + Stereo AAC Soundtrack)</a>
+    <a href="docs/media/antigravity-enhanced-promo.mp4">Watch Product Showcase</a>
   </strong>
   &nbsp;·&nbsp;
   <a href="docs/media/README.md">Browse Demo Media Directory &amp; Full-Resolution Assets</a>

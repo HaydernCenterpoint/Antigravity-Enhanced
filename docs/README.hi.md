@@ -49,7 +49,7 @@
 
 <p align="center">
   <strong>
-    <a href="media/antigravity-enhanced-promo.mp4">पूरा 28s प्रोमो वीडियो देखें — 1920×1080 @ 60fps (H.264 + स्टीरियो AAC साउंडट्रैक)</a>
+    <a href="media/antigravity-enhanced-promo.mp4">प्रोडक्ट शोकेस वीडियो देखें</a>
   </strong>
   &nbsp;·&nbsp;
   <a href="media/README.md">डेमो मीडिया डायरेक्टरी और हाई-रेज़ोल्यूशन एसेट्स देखें</a>

@@ -49,7 +49,7 @@
 
 <p align="center">
   <strong>
-    <a href="media/antigravity-enhanced-promo.mp4">Xem video quảng cáo 28 giây — 1920×1080 @ 60fps (H.264 + Nhạc nền AAC Stereo)</a>
+    <a href="media/antigravity-enhanced-promo.mp4">Xem video giới thiệu</a>
   </strong>
   &nbsp;·&nbsp;
   <a href="media/README.md">Mở thư mục Media Demo &amp; ảnh độ phân giải gốc</a>
