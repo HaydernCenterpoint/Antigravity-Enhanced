@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  analyzeWallpaperAudioAndMotion,
   buildMultiDriveCandidates,
   clearDiscoveryCache,
   discoverSteamRoots,
@@ -17,8 +18,10 @@ import {
   parseWindowsProbeOutput,
   probeWindowsWallpaperEngineHost,
   scanWallpaperEngineLibrary,
+  weColorToHex,
 } from '../src/wallpaper/discovery.mjs';
 import {
+  SCENE_BUNDLE_VERSION,
   decodeDxt1,
   decodeDxt3,
   decodeDxt5,
@@ -831,38 +834,44 @@ test('v4 exact-only extraction replaces v3 synthetic scene-bundle, preserves cap
       previewPath: path.join(sceneDir, 'preview.gif'),
     };
 
-    // 1. Fresh v5 install emits exact scene-image (NOT synthetic scene-bundle!)
+    // 1. Fresh v6 install emits scene-live with exact scene-bg.png + v6 scene-bundle.json + extracted mask
     const record = vault.installFromWallpaperEngine(weItem);
-    assert.equal(record.kind, 'scene-image');
+    assert.equal(record.kind, 'scene-live');
     assert.equal(record.extractorVersion, SCENE_EXTRACTOR_VERSION);
-    assert.equal(record.extractorVersion, 5);
-    assert.equal(record.bundlePath, undefined);
+    assert.equal(record.extractorVersion, 6);
+    assert.equal(record.manifestRel, 'scene-bundle.json');
+    assert.equal(record.hasMotion, true);
     assert.equal(record.sourceDir, sceneDir);
+    assert.ok(record.bundlePath && fs.existsSync(record.bundlePath));
+    const freshBundle = JSON.parse(fs.readFileSync(record.bundlePath, 'utf8'));
+    assert.equal(freshBundle.version, SCENE_BUNDLE_VERSION);
+    assert.equal(freshBundle.baseImage, record.mediaRel);
+    assert.ok(freshBundle.baseEffects.some((fx) => fx.type === 'waterripple' && fx.maskSrc === 'assets/mask-0.png'));
 
-    // 2. Simulate a legacy v3 scene-bundle entry -> v5 upgradeScenePreviews() converts it back to scene-image and cleans leftovers
+    // 2. Simulate a legacy v3 scene-bundle entry -> v6 upgradeScenePreviews() upgrades it cleanly to v6 scene-live
     const itemDir = path.join(vault.wallpapersDir, record.id);
     const fakeBundle = path.join(itemDir, 'scene-bundle.json');
     const fakeAssets = path.join(itemDir, 'assets');
     fs.mkdirSync(fakeAssets, { recursive: true });
     fs.writeFileSync(fakeBundle, '{"version":1,"layers":[]}', 'utf8');
-    fs.writeFileSync(path.join(fakeAssets, 'mask-0.png'), Buffer.from('PNG'));
+    fs.writeFileSync(path.join(fakeAssets, 'stale-mask.png'), Buffer.from('PNG'));
     vault.items[0].kind = 'scene-bundle';
     vault.items[0].extractorVersion = 3;
     vault.items[0].bundlePath = fakeBundle;
     vault.items[0].assetDir = fakeAssets;
     vault.items[0].sceneStats = { layerCount: 1, effectCount: 1, particleCount: 0, effectTypes: ['waterripple'] };
+    delete vault.items[0].manifestRel;
     vault.save();
 
     const upgCount = vault.upgradeScenePreviews([weItem]);
     assert.equal(upgCount, 1);
-    const cleaned = vault.get(record.id);
-    assert.equal(cleaned.kind, 'scene-image');
-    assert.equal(cleaned.extractorVersion, 5);
-    assert.equal(cleaned.bundlePath, undefined);
-    assert.equal(cleaned.assetDir, undefined);
-    assert.equal(cleaned.sceneStats, undefined);
-    assert.equal(fs.existsSync(fakeBundle), false);
-    assert.equal(fs.existsSync(fakeAssets), false);
+    const upgradedLive = vault.get(record.id);
+    assert.equal(upgradedLive.kind, 'scene-live');
+    assert.equal(upgradedLive.extractorVersion, 6);
+    assert.equal(upgradedLive.manifestRel, 'scene-bundle.json');
+    assert.equal(upgradedLive.hasMotion, true);
+    assert.equal(fs.existsSync(path.join(fakeAssets, 'stale-mask.png')), false);
+    assert.equal(JSON.parse(fs.readFileSync(fakeBundle, 'utf8')).version, 6);
     assert.equal(vault.upgradeScenePreviews([weItem]), 0); // Idempotent
 
     // 3. captureSceneWithWallpaperEngine upgrades to kind='video', capturedFromWe=true, and is NEVER overwritten by upgradeScenePreviews()
@@ -877,6 +886,7 @@ test('v4 exact-only extraction replaces v3 synthetic scene-bundle, preserves cap
     assert.equal(captured.kind, 'video');
     assert.equal(captured.mediaRel, 'we-capture.mp4');
     assert.equal(captured.capturedFromWe, true);
+    assert.equal(captured.manifestRel, undefined);
     assert.equal(vault.upgradeScenePreviews([weItem]), 0);
     assert.equal(vault.get(record.id).kind, 'video');
 
@@ -1260,7 +1270,10 @@ test('v5 multi-layer compositor handles BG + foreground alpha, additive blend, c
 
     const upgradedCount = vault.upgradeScenePreviews([weItem, { ...weItem, sourceKey: 'we-ws-555002', workshopId: '555002' }]);
     assert.equal(upgradedCount, 1);
-    assert.equal(vault.get('we-ws-555001').extractorVersion, 5);
+    assert.equal(vault.get('we-ws-555001').extractorVersion, SCENE_EXTRACTOR_VERSION);
+    assert.equal(vault.get('we-ws-555001').kind, 'scene-live');
+    assert.equal(vault.get('we-ws-555001').manifestRel, 'scene-bundle.json');
+    assert.equal(vault.get('we-ws-555001').hasMotion, true);
     assert.equal(vault.get('we-ws-555002').kind, 'video');
     assert.equal(vault.get('we-ws-555002').capturedFromWe, true);
     assert.equal(vault.upgradeScenePreviews([weItem]), 0); // Idempotent
@@ -1272,42 +1285,136 @@ test('v5 multi-layer compositor handles BG + foreground alpha, additive blend, c
   }
 });
 
-test('real Workshop v5 exact fixture check (Lonely Cat -> 2K composited scene-image, Bonfire -> scene-spritesheet, Hero X -> composited scene-image, grass -> video)', () => {
+test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren / Cyberpunk / Ado / Hero X -> scene-live, Bonfire -> spritesheet, grass -> video)', () => {
   const scan = scanWallpaperEngineLibrary();
-  const lonely = scan.items.find((i) => i.workshopId === '3299228616');
-  const bonfire = scan.items.find((i) => i.workshopId === '2325500626');
-  const heroX = scan.items.find((i) => i.workshopId === '3465847096');
-  const grass = scan.items.find((i) => i.workshopId === '3232161614');
+  const byId = (id) => scan.items.find((i) => i.workshopId === id);
+  const lonely = byId('3299228616');
+  const bonfire = byId('2325500626');
+  const heroX = byId('3465847096');
+  const grass = byId('3232161614');
+  const summer = byId('3000562427');
+  const frieren = byId('3426865175');
+  const cyberpunk = byId('2885492021');
+  const ado = byId('3531765756');
+  const elden = byId('2523184763');
+  const alpine = byId('3269762902');
   if (!lonely || !bonfire) return;
 
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-real-v5-'));
+  // 1. Verify discovery audio-sync & motion metadata on real Workshop items
+  assert.equal(lonely.supportsAudioSync, true);
+  assert.equal(lonely.hasMotion, true);
+  assert.equal(lonely.audioMeta.supported, true);
+  assert.equal(lonely.audioMeta.visualizerType, 'bars');
+  assert.ok(lonely.audioMeta.barCount >= 32 && lonely.audioMeta.barCount <= 64);
+  assert.ok(lonely.audioMeta.colors.includes('#FFFFFF'));
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-real-v6-'));
   try {
+    // Lonely Cat -> v6 scene-live (2560x1440 exact baseImage + base-plus-fx + waterripple/shake/pulse masks + particles + audio bars)
     const lonelyRes = extractSceneBundle(lonely.folderDir, path.join(tempDir, 'lonely'));
-    assert.equal(lonelyRes.kind, 'scene-image');
+    assert.equal(lonelyRes.kind, 'scene-live');
+    assert.equal(lonelyRes.manifestRel, 'scene-bundle.json');
     assert.equal(lonelyRes.width, 2560);
     assert.equal(lonelyRes.height, 1440);
+    assert.equal(lonelyRes.hasMotion, true);
+    assert.equal(lonelyRes.supportsAudioSync, true);
+    assert.equal(lonelyRes.bundle.version, 6);
+    assert.equal(lonelyRes.bundle.compositeMode, 'base-plus-fx');
+    assert.equal(lonelyRes.bundle.baseImage, lonelyRes.mediaRel);
+    assert.ok(lonelyRes.bundle.baseEffects.length >= 2, 'Lonely Cat should preserve real shader effects');
+    assert.ok(lonelyRes.bundle.particles.length >= 1, 'Lonely Cat should extract particle emitters');
+    assert.equal(lonelyRes.bundle.audioReactive.visualizerType, 'bars');
 
+    // Dark Souls Bonfire -> stays untouched pure scene-spritesheet
     const bonfireRes = extractSceneBundle(bonfire.folderDir, path.join(tempDir, 'bonfire'));
     assert.equal(bonfireRes.kind, 'scene-spritesheet');
     assert.equal(bonfireRes.width, 770);
     assert.equal(bonfireRes.height, 370);
     assert.equal(bonfireRes.spritesheet.frames.length, 16);
 
+    // Hero X -> v6 scene-live (base-plus-fx) while keeping v5 pixel-exact opaque chest/tie on scene-bg.png
     if (heroX) {
+      assert.equal(heroX.supportsAudioSync, true);
       const heroRes = extractSceneBundle(heroX.folderDir, path.join(tempDir, 'herox'));
-      assert.equal(heroRes.kind, 'scene-image');
+      assert.equal(heroRes.kind, 'scene-live');
       assert.equal(heroRes.width, 1366);
       assert.equal(heroRes.height, 768);
+      assert.equal(heroRes.bundle.compositeMode, 'base-plus-fx');
       const dec = decodePngToRgba(fs.readFileSync(heroRes.filePath));
-      // Center chest/tie region (x=660, y=220) must be opaque non-transparent composited artwork
       const o = (220 * dec.width + 660) * 4;
       assert.equal(dec.rgba[o + 3], 255);
     }
 
+    // grass -> stays untouched embedded MP4 video
     if (grass) {
       const grassRes = extractSceneBundle(grass.folderDir, path.join(tempDir, 'grass'));
       assert.equal(grassRes.kind, 'video');
       assert.equal(grassRes.mediaRel, 'media.mp4');
+    }
+
+    // Summer in the City -> supportsAudioSync + supportsMediaIntegration + scene-live with TEXS overlays
+    if (summer) {
+      assert.equal(summer.supportsAudioSync, true);
+      assert.equal(summer.supportsMediaIntegration, true);
+      const summerRes = extractSceneBundle(summer.folderDir, path.join(tempDir, 'summer'));
+      assert.equal(summerRes.kind, 'scene-live');
+      assert.equal(summerRes.bundle.version, 6);
+      assert.equal(summerRes.bundle.compositeMode, 'base-plus-fx');
+      assert.equal(summerRes.supportsAudioSync, true);
+      assert.equal(summerRes.supportsMediaIntegration, true);
+      assert.equal(summerRes.audioMeta.visualizerType, 'bars');
+    }
+
+    // Frieren-Pagoda -> puppet scene uses base-plus-fx + parallax + particles + audio pulse
+    if (frieren) {
+      assert.equal(frieren.supportsAudioSync, true);
+      const frierenRes = extractSceneBundle(frieren.folderDir, path.join(tempDir, 'frieren'));
+      assert.equal(frierenRes.kind, 'scene-live');
+      assert.equal(frierenRes.bundle.version, 6);
+      assert.equal(frierenRes.bundle.compositeMode, 'base-plus-fx');
+      assert.equal(frierenRes.bundle.stats.hasPuppets, true);
+      assert.equal(frierenRes.bundle.camera.parallax, true);
+      assert.ok(frierenRes.bundle.particles.length >= 1);
+      assert.equal(frierenRes.audioMeta.visualizerType, 'pulse');
+    }
+
+    // Cyberpunk Edgerunners -> puppet scene uses base-plus-fx + audio sync + particles/effects
+    if (cyberpunk) {
+      assert.equal(cyberpunk.supportsAudioSync, true);
+      const cpRes = extractSceneBundle(cyberpunk.folderDir, path.join(tempDir, 'cyberpunk'));
+      assert.equal(cpRes.kind, 'scene-live');
+      assert.equal(cpRes.bundle.version, 6);
+      assert.equal(cpRes.bundle.compositeMode, 'base-plus-fx');
+      assert.equal(cpRes.supportsAudioSync, true);
+    }
+
+    // Ado Music Wallpaper -> Music tag/title sets supportsAudioSync=true, godrays/foliagesway masks + sakura petals
+    if (ado) {
+      assert.equal(ado.supportsAudioSync, true);
+      assert.equal(ado.audioMeta.visualizerType, 'bars');
+      const adoRes = extractSceneBundle(ado.folderDir, path.join(tempDir, 'ado'));
+      assert.equal(adoRes.kind, 'scene-live');
+      assert.equal(adoRes.bundle.version, 6);
+      assert.equal(adoRes.supportsAudioSync, true);
+      assert.ok(adoRes.bundle.baseEffects.length >= 2);
+      assert.ok(adoRes.bundle.particles.length >= 1);
+    }
+
+    // Elden Ring -> godrays/waterwaves/waterflow + capped diversified particles
+    if (elden) {
+      const eldenRes = extractSceneBundle(elden.folderDir, path.join(tempDir, 'elden'));
+      assert.equal(eldenRes.kind, 'scene-live');
+      assert.equal(eldenRes.bundle.version, 6);
+      assert.ok(eldenRes.bundle.baseEffects.length >= 2);
+      assert.ok(eldenRes.bundle.particles.length >= 4 && eldenRes.bundle.particles.length <= 12);
+    }
+
+    // Alpine Village -> puppet scene uses base-plus-fx with parallax & particles
+    if (alpine) {
+      const alpineRes = extractSceneBundle(alpine.folderDir, path.join(tempDir, 'alpine'));
+      assert.equal(alpineRes.kind, 'scene-live');
+      assert.equal(alpineRes.bundle.compositeMode, 'base-plus-fx');
+      assert.equal(alpineRes.bundle.camera.parallax, true);
     }
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
@@ -1807,6 +1914,361 @@ test('discovery deduplicates case/slash variants, preserves customPaths priority
     assert.deepEqual(manualOnly.steamRoots, []);
     assert.deepEqual(manualOnly.extraCustomDirs, [normalizeDiscoveryPath(customDirect)]);
     assert.deepEqual(manualOnly.runningProcesses, []);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('weColorToHex and analyzeWallpaperAudioAndMotion parse WE RGB colors, audio visualizers, media integration, and motion flags', () => {
+  assert.equal(weColorToHex('0.14902 0.14902 0.35294'), '#26265A');
+  assert.equal(weColorToHex('1 1 1'), '#FFFFFF');
+  assert.equal(weColorToHex('255 128 0'), '#FF8000');
+  assert.equal(weColorToHex('#abc'), '#AABBCC');
+  assert.equal(weColorToHex({ value: '0 0.5 1' }), '#0080FF');
+  assert.equal(weColorToHex('not-a-color'), '');
+
+  // 1. Audio visualizer with barcolor*, barstyle*, and Simple_Audio_Bars Bar Count
+  const visMeta = analyzeWallpaperAudioAndMotion({
+    type: 'scene',
+    peekScene: false,
+    project: {
+      title: 'Chill Cat: Audio visualizer',
+      tags: ['Animal'],
+      general: {
+        supportsaudioprocessing: true,
+        properties: {
+          barcolor: { type: 'color', value: '0.2 0.8 1', text: 'Bar Color' },
+          barstyle: { type: 'combo', value: '1', text: 'Bar Style' },
+          schemecolor: { type: 'color', value: '0 0 0' },
+        },
+      },
+    },
+    sceneJson: {
+      general: { orthogonalprojection: { width: 1920, height: 1080 } },
+      objects: [
+        {
+          name: 'Bar 1',
+          origin: '960 120 0',
+          effects: [
+            {
+              file: 'effects/workshop/2084198056/Simple_Audio_Bars/effect.json',
+              passes: [{ constantshadervalues: { 'Bar Count': 42, 'Bar Color': { user: 'barcolor', value: '1 1 1' } } }],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  assert.equal(visMeta.supportsAudioSync, true);
+  assert.equal(visMeta.hasMotion, true);
+  assert.equal(visMeta.audioMeta.supported, true);
+  assert.equal(visMeta.audioMeta.visualizerType, 'bars');
+  assert.equal(visMeta.audioMeta.barCount, 42);
+  assert.equal(visMeta.audioMeta.position, 'bottom');
+  assert.equal(visMeta.audioMeta.colors[0], '#33CCFF');
+
+  // 2. Music wallpaper without supportsaudioprocessing flag (title + Music tag)
+  const musicMeta = analyzeWallpaperAudioAndMotion({
+    type: 'scene',
+    peekScene: false,
+    project: {
+      title: 'Ado Music Wallpaper',
+      tags: ['Music'],
+      general: {
+        properties: {
+          schemecolor: { type: 'color', value: '0.14902 0.14902 0.35294' },
+        },
+      },
+    },
+  });
+  assert.equal(musicMeta.supportsAudioSync, true);
+  assert.equal(musicMeta.audioMeta.visualizerType, 'bars');
+  assert.ok(musicMeta.audioMeta.colors.includes('#26265A'));
+
+  // 3. Atmospheric audio-reactive scene (supportsaudioprocessing + black schemecolor -> pulse + safe default accent)
+  const pulseMeta = analyzeWallpaperAudioAndMotion({
+    type: 'scene',
+    peekScene: false,
+    project: {
+      title: 'Atmospheric City',
+      tags: ['Cyberpunk'],
+      general: {
+        supportsaudioprocessing: true,
+        supportsmediaintegration: true,
+        properties: {
+          schemecolor: { type: 'color', value: '0 0 0' },
+        },
+      },
+    },
+  });
+  assert.equal(pulseMeta.supportsAudioSync, true);
+  assert.equal(pulseMeta.supportsMediaIntegration, true);
+  assert.ok(pulseMeta.audioMeta.colors.length >= 1);
+  assert.notEqual(pulseMeta.audioMeta.colors[0], '#000000');
+
+  // 4. Audio ring scene
+  const ringMeta = analyzeWallpaperAudioAndMotion({
+    type: 'scene',
+    peekScene: false,
+    project: {
+      title: 'Orbit Ring',
+      general: { supportsaudioprocessing: true },
+    },
+    sceneJson: {
+      objects: [{ name: 'Ring', effects: [{ file: 'effects/workshop/2504730727/audio_ring/effect.json', passes: [] }] }],
+    },
+  });
+  assert.equal(ringMeta.audioMeta.visualizerType, 'ring');
+  assert.equal(ringMeta.audioMeta.position, 'center');
+  assert.equal(ringMeta.audioMeta.barCount, 64);
+
+  // 5. Static image -> no motion, no audio sync
+  const staticMeta = analyzeWallpaperAudioAndMotion({
+    type: 'image',
+    peekScene: false,
+    project: { title: 'Mountain Photo', tags: ['Landscape'], general: {} },
+  });
+  assert.equal(staticMeta.supportsAudioSync, false);
+  assert.equal(staticMeta.hasMotion, false);
+  assert.equal(staticMeta.audioMeta.visualizerType, 'none');
+  assert.equal(staticMeta.audioMeta.barCount, 0);
+});
+
+test('v6 scene-live extraction handles dual R8+RG88 masks, audio-reactive effects, base-plus-fx vs full-layers, and non-destructive v5->v6 upgrade + backfill', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-v6-live-'));
+  try {
+    const makeTex = (w, h, r, g, b, a = 255) => {
+      const buf = Buffer.alloc(w * h * 4);
+      for (let i = 0; i < buf.length; i += 4) {
+        buf[i] = r;
+        buf[i + 1] = g;
+        buf[i + 2] = b;
+        buf[i + 3] = a;
+      }
+      return Buffer.concat([
+        buildTexHeader({ format: 0, flags: 2, texW: w, texH: h, imgW: w, imgH: h, texbVer: 'TEXB0003' }),
+        buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: w, height: h, data: buf }] }),
+      ]);
+    };
+
+    // 1. Animated single-layer scene with dual R8 mask + RG88 flowmap on shake + Audio Responsive Pulse + particle
+    const liveDir = path.join(tempDir, 'ws-live');
+    fs.mkdirSync(liveDir, { recursive: true });
+    fs.writeFileSync(path.join(liveDir, 'preview.gif'), Buffer.from('GIF89a'));
+    fs.writeFileSync(
+      path.join(liveDir, 'project.json'),
+      JSON.stringify({
+        title: 'Neon Cat: Audio visualizer',
+        type: 'scene',
+        file: 'scene.json',
+        preview: 'preview.gif',
+        tags: ['Music'],
+        general: {
+          supportsaudioprocessing: true,
+          supportsmediaintegration: true,
+          properties: {
+            barcolor: { type: 'color', value: '0.4 0.7 1', text: 'Bar Color' },
+          },
+        },
+      })
+    );
+
+    const r8MaskTex = Buffer.concat([
+      buildTexHeader({ format: 9, flags: 2, texW: 4, texH: 4, imgW: 4, imgH: 4, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 4, height: 4, data: Buffer.alloc(16, 220) }] }),
+    ]);
+    const rg88FlowTex = Buffer.concat([
+      buildTexHeader({ format: 8, flags: 2, texW: 4, texH: 4, imgW: 4, imgH: 4, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: 4, height: 4, data: Buffer.alloc(32, 180) }] }),
+    ]);
+    const particleJson = {
+      material: 'materials/spark.json',
+      maxcount: 24,
+      emitter: [{ name: 'boxrandom', rate: 6, distancemax: '100 100 0' }],
+      initializer: [{ name: 'lifetimerandom', min: 2, max: 4 }],
+      operator: [{ name: 'movement', gravity: '0 -10 0', drag: 0.2 }],
+    };
+    const liveSceneJson = {
+      general: { orthogonalprojection: { width: 64, height: 64 }, cameraparallax: true, cameraparallaxamount: 0.4 },
+      objects: [
+        {
+          id: 1,
+          name: 'Backdrop',
+          visible: true,
+          image: 'models/bg.json',
+          origin: '32 32 0',
+          size: '64 64',
+          parallaxDepth: '0.5 0.5',
+          effects: [
+            {
+              file: 'effects/shake/effect.json',
+              visible: true,
+              passes: [{ constantshadervalues: { speed: 1.1, strength: 0.12 }, textures: [null, 'masks/shake_r8', 'masks/shake_flow'] }],
+            },
+            {
+              file: 'effects/pulse/effect.json',
+              name: 'Audio Reponsive Pulse',
+              visible: true,
+              passes: [{ constantshadervalues: { audioamount: 0.9, frequencymin: 0, frequencymax: 2 } }],
+            },
+          ],
+        },
+        {
+          id: 2,
+          name: 'Fireflies',
+          visible: true,
+          particle: 'particles/spark.json',
+          origin: '32 32 0',
+        },
+      ],
+    };
+
+    const livePkg = buildSyntheticPkg([
+      { name: 'scene.json', data: Buffer.from(JSON.stringify(liveSceneJson)) },
+      { name: 'models/bg.json', data: Buffer.from(JSON.stringify({ material: 'materials/bg.json' })) },
+      { name: 'materials/bg.json', data: Buffer.from(JSON.stringify({ passes: [{ blending: 'translucent', textures: ['bg'] }] })) },
+      { name: 'materials/bg.tex', data: makeTex(64, 64, 30, 60, 120) },
+      { name: 'materials/masks/shake_r8.tex', data: r8MaskTex },
+      { name: 'materials/masks/shake_flow.tex', data: rg88FlowTex },
+      { name: 'particles/spark.json', data: Buffer.from(JSON.stringify(particleJson)) },
+      { name: 'materials/spark.json', data: Buffer.from(JSON.stringify({ passes: [{ blending: 'additive', textures: ['spark'] }] })) },
+      { name: 'materials/spark.tex', data: makeTex(8, 8, 255, 220, 100) },
+    ]);
+    fs.writeFileSync(path.join(liveDir, 'scene.pkg'), livePkg);
+
+    // 2. Truly static scene (0 effects, 0 particles, no camera, no audio) -> must stay scene-image!
+    const staticDir = path.join(tempDir, 'ws-static');
+    fs.mkdirSync(staticDir, { recursive: true });
+    fs.writeFileSync(path.join(staticDir, 'preview.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    fs.writeFileSync(
+      path.join(staticDir, 'project.json'),
+      JSON.stringify({ title: 'Still Painting', type: 'scene', file: 'scene.json', preview: 'preview.jpg' })
+    );
+    fs.writeFileSync(
+      path.join(staticDir, 'scene.pkg'),
+      buildSyntheticPkg([
+        {
+          name: 'scene.json',
+          data: Buffer.from(
+            JSON.stringify({
+              general: { orthogonalprojection: { width: 32, height: 32 } },
+              objects: [{ id: 1, name: 'Still', visible: true, image: 'models/still.json', origin: '16 16 0', size: '32 32' }],
+            })
+          ),
+        },
+        { name: 'models/still.json', data: Buffer.from(JSON.stringify({ material: 'materials/still.json' })) },
+        { name: 'materials/still.json', data: Buffer.from(JSON.stringify({ passes: [{ blending: 'translucent', textures: ['still'] }] })) },
+        { name: 'materials/still.tex', data: makeTex(32, 32, 80, 90, 100) },
+      ])
+    );
+
+    const staticOut = extractSceneBundle(staticDir, path.join(tempDir, 'out-static'));
+    assert.equal(staticOut.kind, 'scene-image');
+    assert.equal(staticOut.hasMotion, false);
+    assert.equal(staticOut.supportsAudioSync, false);
+
+    // 3. Direct v6 extraction of animated scene
+    const liveOut = extractSceneBundle(liveDir, path.join(tempDir, 'out-live'));
+    assert.equal(liveOut.kind, 'scene-live');
+    assert.equal(liveOut.manifestRel, 'scene-bundle.json');
+    assert.equal(liveOut.bundle.version, 6);
+    assert.equal(liveOut.bundle.compositeMode, 'full-layers');
+    assert.equal(liveOut.bundle.baseImage, 'scene-bg.png');
+    assert.equal(liveOut.bundle.camera.parallax, true);
+    assert.equal(liveOut.bundle.audioReactive.supported, true);
+    assert.equal(liveOut.bundle.audioReactive.visualizerType, 'bars');
+    assert.deepEqual(liveOut.bundle.audioReactive.colors, ['#66B3FF']);
+    assert.equal(liveOut.bundle.layers[0].src, 'scene-bg.png');
+    assert.deepEqual(liveOut.bundle.layers[0].parallaxDepth, [0.5, 0.5]);
+
+    const shakeFx = liveOut.bundle.baseEffects.find((f) => f.type === 'shake');
+    assert.ok(shakeFx, 'shake effect should be extracted');
+    assert.ok(shakeFx.maskSrc && shakeFx.maskSrc.startsWith('assets/mask-'), 'shake R8 mask extracted');
+    assert.ok(shakeFx.flowSrc && shakeFx.flowSrc.startsWith('assets/mask-'), 'shake RG88 flowmap extracted');
+    const pulseFx = liveOut.bundle.baseEffects.find((f) => f.type === 'pulse');
+    assert.ok(pulseFx && pulseFx.audio.reactive === true && pulseFx.audio.weight >= 0.8);
+    assert.equal(liveOut.bundle.particles.length, 1);
+    assert.ok(liveOut.bundle.particles[0].src.startsWith('assets/particle-'));
+
+    // 4. Vault auto-upgrade from v5 scene-image via sourceDir (even without weItems!) + audioMeta backfill on video/web items
+    const webDir = path.join(tempDir, 'ws-web-audio');
+    fs.mkdirSync(webDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(webDir, 'project.json'),
+      JSON.stringify({
+        title: 'Web Spectrum',
+        type: 'web',
+        file: 'index.html',
+        general: { supportsaudioprocessing: true, properties: { schemecolor: { type: 'color', value: '1 0.2 0.5' } } },
+      })
+    );
+    fs.writeFileSync(path.join(webDir, 'index.html'), '<html></html>');
+
+    const vaultDir = path.join(tempDir, 'vault-v6');
+    const vault = new WallpaperVault(vaultDir);
+    vault.load();
+    const v5ItemDir = path.join(vaultDir, 'we-ws-888001');
+    const webItemDir = path.join(vaultDir, 'we-ws-888002');
+    fs.mkdirSync(v5ItemDir, { recursive: true });
+    fs.mkdirSync(path.join(webItemDir, 'web'), { recursive: true });
+    fs.writeFileSync(path.join(v5ItemDir, 'scene-bg.png'), Buffer.from('OLD_V5_PNG'));
+    fs.writeFileSync(path.join(webItemDir, 'web', 'index.html'), '<html></html>');
+
+    vault.items = [
+      {
+        id: 'we-ws-888001',
+        sourceKey: 'we-ws-888001',
+        workshopId: '888001',
+        title: 'Neon Cat: Audio visualizer',
+        kind: 'scene-image',
+        originalType: 'scene',
+        mediaRel: 'scene-bg.png',
+        previewRel: 'preview.gif',
+        sourceDir: liveDir,
+        sizeBytes: 10,
+        width: 64,
+        height: 64,
+        extractorVersion: 5,
+      },
+      {
+        id: 'we-ws-888002',
+        sourceKey: 'we-ws-888002',
+        workshopId: '888002',
+        title: 'Web Spectrum',
+        kind: 'web',
+        originalType: 'web',
+        mediaRel: 'web/index.html',
+        previewRel: '',
+        sourceDir: webDir,
+        sizeBytes: 13,
+      },
+    ];
+    vault.save();
+
+    // Auto-upgrade runs using item.sourceDir even when weItems is empty!
+    const upg1 = vault.upgradeScenePreviews([]);
+    assert.equal(upg1, 1);
+
+    const upgradedCat = vault.get('we-ws-888001');
+    assert.equal(upgradedCat.kind, 'scene-live');
+    assert.equal(upgradedCat.extractorVersion, 6);
+    assert.equal(upgradedCat.manifestRel, 'scene-bundle.json');
+    assert.equal(upgradedCat.hasMotion, true);
+    assert.equal(upgradedCat.supportsAudioSync, true);
+    assert.equal(upgradedCat.supportsMediaIntegration, true);
+    assert.equal(upgradedCat.audioMeta.visualizerType, 'bars');
+    assert.ok(vault.resolveBundleFile('we-ws-888001'));
+    assert.ok(vault.resolveAssetFile('we-ws-888001', 'scene-bg.png'));
+
+    // Web item had audioMeta + supportsAudioSync + hasMotion backfilled non-destructively
+    const backfilledWeb = vault.get('we-ws-888002');
+    assert.equal(backfilledWeb.kind, 'web');
+    assert.equal(backfilledWeb.hasMotion, true);
+    assert.equal(backfilledWeb.supportsAudioSync, true);
+    assert.equal(backfilledWeb.audioMeta.colors[0], '#FF3380');
+
+    // Second pass is an instant 0-upgrade no-op
+    assert.equal(vault.upgradeScenePreviews([]), 0);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

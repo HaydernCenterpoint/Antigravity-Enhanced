@@ -88,6 +88,15 @@ function makeDesktopWindowSvg(className) {
   ]);
 }
 
+function makeUpdateIconSvg(className = 'sidebar-update-icon') {
+  return makeSvgIcon(className, [
+    { d: 'M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' },
+    { d: 'M3 3v5h5' },
+    { d: 'M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16' },
+    { d: 'M16 16h5v5' },
+  ]);
+}
+
 function makeSunMoonIcon(isLight) {
   if (isLight) {
     return makeSvgIcon('studio-theme-icon', [
@@ -308,6 +317,9 @@ const state = {
   desktopMode: IS_DESKTOP_HOST,
   desktopStatus: null,
   openingDesktopApp: false,
+  checkingUpdate: false,
+  applyingUpdate: false,
+  updateRestarting: false,
 };
 
 const studioShell = document.getElementById('atelier-app');
@@ -355,7 +367,9 @@ function syncLinearProgress() {
       state.autostartLoading ||
       state.autostartBusy ||
       state.capturingId ||
-      state.optimizingId
+      state.optimizingId ||
+      state.checkingUpdate ||
+      state.applyingUpdate
   );
   studioProgress.classList.toggle('active', busy);
   studioProgress.setAttribute('aria-hidden', busy ? 'false' : 'true');
@@ -777,6 +791,48 @@ function renderSidebarFooter() {
     );
     openBtn.disabled = state.openingDesktopApp;
     sidebarFooter.appendChild(openBtn);
+  }
+
+  const updateStatus = state.payload?.updateStatus || null;
+  const hasUpdate = Boolean(
+    (updateStatus && (updateStatus.updateAvailable || updateStatus.restartRequired)) ||
+      state.applyingUpdate ||
+      state.updateRestarting
+  );
+  if (hasUpdate) {
+    const busy = Boolean(
+      state.applyingUpdate ||
+        state.updateRestarting ||
+        updateStatus?.state === 'downloading' ||
+        updateStatus?.state === 'applying' ||
+        updateStatus?.state === 'restarting'
+    );
+    const labelText =
+      state.updateRestarting || updateStatus?.state === 'restarting'
+        ? tr.status.restartingBtn
+        : busy
+          ? tr.status.updatingBtn
+          : updateStatus?.restartRequired
+            ? tr.status.restartToUpdateBtn
+            : updateStatus?.latestVersion && updateStatus.latestVersion !== updateStatus.currentVersion
+              ? formatTemplate(tr.status.updateVersionBtn, { version: updateStatus.latestVersion })
+              : tr.status.updateBtn;
+    const updateBtn = el(
+      'button',
+      {
+        type: 'button',
+        id: 'sidebar-update-btn',
+        className: `sidebar-update-btn${busy ? ' is-busy' : ''}`,
+        title: labelText,
+        onClick: () => applyAppUpdate(),
+      },
+      [
+        makeUpdateIconSvg('sidebar-update-icon'),
+        el('span', { className: 'sidebar-update-label', textContent: labelText }),
+      ]
+    );
+    updateBtn.disabled = busy;
+    sidebarFooter.appendChild(updateBtn);
   }
 
   const targetCount = Number(cdp.targetCount || 0);
@@ -1824,6 +1880,138 @@ function buildAutostartCard(tr) {
   ]);
 }
 
+async function checkForAppUpdates() {
+  if (state.checkingUpdate || state.applyingUpdate) return;
+  const tr = t();
+  state.checkingUpdate = true;
+  renderAll();
+  try {
+    const status = await apiJson('/api/update/check', { method: 'POST' });
+    if (state.payload && status && typeof status === 'object') {
+      state.payload.updateStatus = status;
+    }
+    if (status?.updateAvailable || status?.restartRequired) {
+      const ver = status.latestVersion ? `v${status.latestVersion}` : status.latestSha?.slice(0, 7) || '';
+      showToast(formatTemplate(tr.toast.updateFoundToast, { version: ver || 'latest' }));
+    } else if (status?.error) {
+      showToast(status.error);
+    } else {
+      showToast(tr.toast.upToDateToast);
+    }
+  } catch (err) {
+    showToast(err?.message || tr.toast.updateFailedToast);
+  } finally {
+    state.checkingUpdate = false;
+    renderAll();
+  }
+}
+
+async function applyAppUpdate() {
+  if (state.applyingUpdate || state.updateRestarting) return;
+  const tr = t();
+  state.applyingUpdate = true;
+  renderAll();
+  showToast(tr.toast.updateApplyingToast);
+  try {
+    const res = await apiJson('/api/update/apply', {
+      method: 'POST',
+      body: JSON.stringify({ restartAntigravity: true }),
+    });
+    if (state.payload && res?.status && typeof res.status === 'object') {
+      state.payload.updateStatus = res.status;
+    }
+    if (res?.restarting) {
+      state.updateRestarting = true;
+      showToast(tr.toast.updateRestartingToast);
+    } else {
+      showToast(tr.toast.saved);
+    }
+  } catch (err) {
+    showToast(err?.message || tr.toast.updateFailedToast);
+  } finally {
+    state.applyingUpdate = false;
+    renderAll();
+  }
+}
+
+function buildUpdateCard(tr) {
+  const cfg = state.payload.config;
+  const us = state.payload.updateStatus || {};
+  const currentVer = us.currentVersion || '1.0.0';
+  const latestVer = us.latestVersion || currentVer;
+  const hasUpdate = Boolean(us.updateAvailable || us.restartRequired);
+  const busy = Boolean(
+    state.applyingUpdate ||
+      state.updateRestarting ||
+      us.state === 'downloading' ||
+      us.state === 'applying' ||
+      us.state === 'restarting'
+  );
+
+  let statusClass = 'meta-tag ok';
+  let statusLabel = tr.status.upToDateTag;
+  if (state.checkingUpdate || us.state === 'checking') {
+    statusClass = 'meta-tag';
+    statusLabel = tr.status.checkingUpdateBtn;
+  } else if (us.restartRequired) {
+    statusClass = 'meta-tag accent';
+    statusLabel = tr.status.restartRequiredTag;
+  } else if (us.updateAvailable) {
+    statusClass = 'meta-tag accent';
+    statusLabel = `${tr.status.updateAvailableTag}${latestVer && latestVer !== currentVer ? ` · v${latestVer}` : ''}`;
+  } else if (us.error) {
+    statusClass = 'meta-tag warn';
+    statusLabel = tr.toast.updateFailedToast;
+  }
+
+  const checkBtn = el('button', {
+    type: 'button',
+    className: 'btn sm',
+    id: 'btn-check-updates',
+    textContent: state.checkingUpdate ? tr.status.checkingUpdateBtn : tr.status.checkUpdateBtn,
+    onClick: () => checkForAppUpdates(),
+  });
+  checkBtn.disabled = state.checkingUpdate || busy;
+
+  const applyBtn = hasUpdate
+    ? el('button', {
+        type: 'button',
+        className: 'btn primary sm',
+        id: 'btn-apply-update',
+        textContent:
+          state.updateRestarting || us.state === 'restarting'
+            ? tr.status.restartingBtn
+            : busy
+              ? tr.status.updatingBtn
+              : us.restartRequired
+                ? tr.status.restartToUpdateBtn
+                : latestVer && latestVer !== currentVer
+                  ? formatTemplate(tr.status.updateVersionBtn, { version: latestVer })
+                  : tr.status.updateBtn,
+        onClick: () => applyAppUpdate(),
+      })
+    : null;
+  if (applyBtn) applyBtn.disabled = busy;
+
+  return el('section', { className: 'panel', id: 'update-card' }, [
+    el('div', { className: 'panel-head' }, [
+      el('div', null, [
+        el('div', { className: 'inline-group' }, [
+          el('h2', { className: 'panel-title', textContent: tr.status.updateTitle }),
+          el('span', { className: 'meta-tag mono', textContent: `v${currentVer}` }),
+        ]),
+        el('p', { className: 'panel-desc', textContent: tr.status.autoUpdateDesc }),
+      ]),
+      el('span', { className: statusClass, textContent: statusLabel }),
+    ]),
+    makeToggleRow(tr.status.autoUpdateTitle, '', cfg.ui?.autoUpdate !== false, (v) =>
+      patchConfig({ ui: { autoUpdate: v } }, tr.toast.saved)
+    ),
+    us.error ? el('p', { className: 'field-hint', textContent: String(us.error) }) : null,
+    el('div', { className: 'inline-group' }, [applyBtn, checkBtn]),
+  ]);
+}
+
 function renderStatusTab() {
   const tr = t();
   const cdp = state.payload.cdpStatus || {};
@@ -1904,7 +2092,7 @@ function renderStatusTab() {
   tabBody.appendChild(
     el('div', { className: 'workspace-grid-status' }, [
       buildAutostartCard(tr),
-      el('div', { className: 'stack-col' }, [cdpCard, backupCard]),
+      el('div', { className: 'stack-col' }, [buildUpdateCard(tr), cdpCard, backupCard]),
     ])
   );
 }
@@ -1920,7 +2108,7 @@ export async function refreshWeScan(force = false) {
 
 export function formatWallpaperKind(kind, item = null) {
   if (item?.capturedFromWe) return 'WE captured';
-  if (kind === 'scene-bundle') return 'Live scene';
+  if (kind === 'scene-live' || kind === 'scene-bundle') return 'Live scene';
   if (kind === 'scene-spritesheet') return 'Animated scene';
   if (kind === 'scene-image' || kind === 'scene-preview') return 'Scene';
   if (kind === 'video') return 'Video';
@@ -2000,6 +2188,18 @@ function connectEvents() {
     refreshAdvisor();
   });
   es.addEventListener('cdp-status', onUpdate);
+  es.addEventListener('update-status', (ev) => {
+    try {
+      const status = JSON.parse(ev.data);
+      if (state.payload && status && typeof status === 'object') {
+        state.payload.updateStatus = status;
+        renderSidebarFooter();
+        if (state.activeTab === 'status') renderAll();
+      }
+    } catch {
+      // Ignore malformed SSE update-status event
+    }
+  });
 }
 
 async function refreshDesktopStatus() {

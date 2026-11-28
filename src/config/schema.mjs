@@ -11,6 +11,7 @@ export const LIGHT_PRESET_IDS = Object.freeze(
   PRESET_LIST.filter((p) => p.appearance === 'light').map((p) => p.id)
 );
 export const SUPPORTED_LANGUAGES = Object.freeze(['vi', 'en', 'zh', 'es', 'fr', 'hi']);
+export const AUDIO_VISUALIZER_MODES = Object.freeze(['auto', 'bars', 'ring', 'glow', 'off']);
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const CHAT_WIDTH_NUM_RE = /^\d{3,4}$/;
@@ -22,6 +23,8 @@ export const DEFAULT_CONFIG = Object.freeze({
     language: 'vi',
     showQuickLauncher: true,
     studioPort: 19420,
+    translateHostUi: true,
+    autoUpdate: true,
   },
   theme: {
     enabled: true,
@@ -50,6 +53,11 @@ export const DEFAULT_CONFIG = Object.freeze({
     fit: 'cover',
     pauseOnBlur: false,
     ecoMode: true,
+    audioSync: true,
+    audioSensitivity: 1.2,
+    audioVisualizer: 'auto',
+    sceneMotion: true,
+    parallax: true,
   },
   wallpaperEngine: {
     autoDiscover: true,
@@ -158,6 +166,8 @@ export function validateConfig(raw) {
       language: SUPPORTED_LANGUAGES.includes(uiSrc.language) ? uiSrc.language : 'vi',
       showQuickLauncher: asBoolean(uiSrc.showQuickLauncher, DEFAULT_CONFIG.ui.showQuickLauncher),
       studioPort: clampNumber(uiSrc.studioPort, 1024, 65535, DEFAULT_CONFIG.ui.studioPort),
+      translateHostUi: asBoolean(uiSrc.translateHostUi, DEFAULT_CONFIG.ui.translateHostUi),
+      autoUpdate: asBoolean(uiSrc.autoUpdate, DEFAULT_CONFIG.ui.autoUpdate),
     },
     theme: {
       enabled: asBoolean(themeSrc.enabled, DEFAULT_CONFIG.theme.enabled),
@@ -188,6 +198,13 @@ export function validateConfig(raw) {
       fit: wpSrc.fit === 'contain' ? 'contain' : 'cover',
       pauseOnBlur: asBoolean(wpSrc.pauseOnBlur, DEFAULT_CONFIG.wallpaper.pauseOnBlur),
       ecoMode: asBoolean(wpSrc.ecoMode, DEFAULT_CONFIG.wallpaper.ecoMode),
+      audioSync: asBoolean(wpSrc.audioSync, DEFAULT_CONFIG.wallpaper.audioSync),
+      audioSensitivity: clampNumber(wpSrc.audioSensitivity, 0.2, 3.0, DEFAULT_CONFIG.wallpaper.audioSensitivity, 2),
+      audioVisualizer: AUDIO_VISUALIZER_MODES.includes(wpSrc.audioVisualizer)
+        ? wpSrc.audioVisualizer
+        : DEFAULT_CONFIG.wallpaper.audioVisualizer,
+      sceneMotion: asBoolean(wpSrc.sceneMotion, DEFAULT_CONFIG.wallpaper.sceneMotion),
+      parallax: asBoolean(wpSrc.parallax, DEFAULT_CONFIG.wallpaper.parallax),
     },
     wallpaperEngine: {
       autoDiscover: asBoolean(weSrc.autoDiscover, DEFAULT_CONFIG.wallpaperEngine.autoDiscover),

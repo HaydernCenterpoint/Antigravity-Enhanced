@@ -15,6 +15,7 @@ import { CdpSession, discoverCdpPort, isEligibleSwarmTarget, listAllEligibleTarg
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SCENE_RENDERER_SCRIPT_PATH = path.resolve(__dirname, '..', 'runtime', 'scene-webgl-renderer.js');
+const HOST_I18N_SCRIPT_PATH = path.resolve(__dirname, '..', 'runtime', 'host-i18n.js');
 const RUNTIME_SCRIPT_PATH = path.resolve(__dirname, '..', 'runtime', 'in-app-runtime.js');
 
 const MAX_CDP_BLOB_BYTES = 8 * 1024 * 1024; // 8 MiB eager CDP blob bridge limit
@@ -29,15 +30,24 @@ function buildFileSig(filePath) {
 
 /**
  * Loads and caches the assembled in-app runtime source + SHA-256 version digest.
- * By default (`includeExperimentalWebgl: false`), omits the unused ~52 KB WebGL2
- * scene renderer so every injected Antigravity tab stays lean and fast to parse.
+ * By default (`includeExperimentalWebgl: false, includeSceneRenderer: false, includeHostI18n: false`),
+ * omits optional modules (`scene-webgl-renderer.js`, `host-i18n.js`) so every injected Antigravity tab
+ * stays lean and fast to parse unless live scene rendering or non-English host translation is active.
  */
-export function getRuntimeBundle({ includeExperimentalWebgl = false } = {}) {
-  const useWebgl = Boolean(includeExperimentalWebgl);
-  const cacheKey = useWebgl ? 'webgl' : 'lean';
+export function getRuntimeBundle({
+  includeExperimentalWebgl = false,
+  includeSceneRenderer = false,
+  includeHostI18n = false,
+} = {}) {
+  const useWebgl = Boolean(includeExperimentalWebgl || includeSceneRenderer);
+  const useHostI18n = Boolean(includeHostI18n);
+  const cacheKey = `${useWebgl ? 'webgl' : 'lean'}|${useHostI18n ? 'i18n' : 'noi18n'}`;
   const files = [];
   if (useWebgl && fs.existsSync(SCENE_RENDERER_SCRIPT_PATH)) {
     files.push(SCENE_RENDERER_SCRIPT_PATH);
+  }
+  if (useHostI18n && fs.existsSync(HOST_I18N_SCRIPT_PATH)) {
+    files.push(HOST_I18N_SCRIPT_PATH);
   }
   files.push(RUNTIME_SCRIPT_PATH);
 
@@ -55,6 +65,8 @@ export function getRuntimeBundle({ includeExperimentalWebgl = false } = {}) {
     version,
     bytes: Buffer.byteLength(source, 'utf8'),
     includeExperimentalWebgl: useWebgl,
+    includeSceneRenderer: useWebgl,
+    includeHostI18n: useHostI18n,
   };
   runtimeBundleCache.set(cacheKey, entry);
   return entry;
@@ -62,13 +74,19 @@ export function getRuntimeBundle({ includeExperimentalWebgl = false } = {}) {
 
 export class AtelierInjector {
   constructor(options = {}) {
-    this.includeExperimentalWebgl = Boolean(options.includeExperimentalWebgl);
+    this.includeExperimentalWebgl = Boolean(options.includeExperimentalWebgl || options.includeSceneRenderer);
+    this.includeHostI18n = Boolean(options.includeHostI18n);
+    this._hasCustomRuntimeSource = Boolean(options.runtimeSource);
     if (options.runtimeSource) {
       this.runtimeSource = String(options.runtimeSource);
       this.runtimeVersion = crypto.createHash('sha256').update(this.runtimeSource).digest('hex').slice(0, 12);
       this.runtimeBytes = Buffer.byteLength(this.runtimeSource, 'utf8');
     } else {
-      const bundle = getRuntimeBundle({ includeExperimentalWebgl: this.includeExperimentalWebgl });
+      const bundle = getRuntimeBundle({
+        includeExperimentalWebgl: this.includeExperimentalWebgl,
+        includeSceneRenderer: this.includeExperimentalWebgl,
+        includeHostI18n: this.includeHostI18n,
+      });
       this.runtimeSource = bundle.source;
       this.runtimeVersion = bundle.version;
       this.runtimeBytes = bundle.bytes;
@@ -91,6 +109,7 @@ export class AtelierInjector {
     this._lastSwarmCss = '';
     this._lastSwarmDigest = 'empty';
     this._bootstrapCache = { digest: '', source: '' };
+    this._bootstrapCacheByDigest = new Map();
     this._swarmSnippetCache = { digest: '', source: '' };
     this.stats = {
       injectCount: 0,
@@ -156,46 +175,115 @@ export class AtelierInjector {
     return `(function(){try{var el=document.getElementById('ag-atelier-swarm-css');if(el&&el.parentNode)el.parentNode.removeChild(el);delete window.__AG_ATELIER_SWARM_DIGEST__;}catch(_){}})();`;
   }
 
-  computePayloadDigest(payload, preSerializedRaw) {
+  needsSceneRenderer(payload) {
+    if (this.includeExperimentalWebgl) return true;
+    const wpCfg = payload?.config?.wallpaper;
+    if (!wpCfg || wpCfg.enabled !== true) return false;
+    const activeId = wpCfg.activeId;
+    if (!activeId || !Array.isArray(payload?.vault)) return false;
+    const activeWp = payload.vault.find((item) => item && item.id === activeId);
+    if (!activeWp) return false;
+    return activeWp.kind === 'scene-live' || activeWp.kind === 'scene-bundle';
+  }
+
+  needsHostI18n(payload) {
+    if (this.includeHostI18n) return true;
+    const uiCfg = payload?.config?.ui;
+    if (!uiCfg || typeof uiCfg !== 'object') return false;
+    const lang = typeof uiCfg.language === 'string' ? uiCfg.language.trim().toLowerCase() : '';
+    if (!lang || lang === 'en') return false;
+    if (uiCfg.translateHostUi === false) return false;
+    return true;
+  }
+
+  resolveRuntimeForPayload(payload) {
+    if (this._hasCustomRuntimeSource) {
+      return {
+        source: this.runtimeSource,
+        version: this.runtimeVersion,
+        bytes: this.runtimeBytes,
+        includeExperimentalWebgl: this.includeExperimentalWebgl,
+        includeSceneRenderer: this.includeExperimentalWebgl,
+        includeHostI18n: this.includeHostI18n,
+      };
+    }
+    const useScene = this.needsSceneRenderer(payload);
+    const useI18n = this.needsHostI18n(payload);
+    return getRuntimeBundle({
+      includeExperimentalWebgl: useScene,
+      includeSceneRenderer: useScene,
+      includeHostI18n: useI18n,
+    });
+  }
+
+  computePayloadDigest(payload, preSerializedRaw, runtime = null) {
+    const rt = runtime || this.resolveRuntimeForPayload(payload);
     const rawJson =
       typeof preSerializedRaw === 'string'
         ? preSerializedRaw
         : JSON.stringify(this.normalizeStablePayload(payload));
     return crypto
       .createHash('sha256')
-      .update(`${this.runtimeVersion}:${rawJson}`)
+      .update(`${rt.version}:${rawJson}`)
       .digest('hex')
       .slice(0, 16);
   }
 
-  serializePayload(payload) {
+  serializePayload(payload, runtime = null) {
+    const rt = runtime || this.resolveRuntimeForPayload(payload);
     const stablePayload = this.normalizeStablePayload(payload);
     const rawJson = JSON.stringify(stablePayload);
     const safeJson = rawJson.replace(/<\//g, '<\\/');
-    const digest = this.computePayloadDigest(stablePayload, rawJson);
-    return { rawJson, safeJson, digest };
+    const digest = this.computePayloadDigest(stablePayload, rawJson, rt);
+    return { rawJson, safeJson, digest, runtime: rt };
   }
 
-  buildBootstrapSource(payload, preSerialized) {
+  buildBootstrapSource(payload, preSerialized, runtime = null) {
     const serialized =
       preSerialized && typeof preSerialized.safeJson === 'string' && typeof preSerialized.digest === 'string'
         ? preSerialized
-        : this.serializePayload(payload);
-    if (this._bootstrapCache.digest === serialized.digest && this._bootstrapCache.source) {
-      return this._bootstrapCache.source;
+        : this.serializePayload(payload, runtime);
+    const rt = runtime || serialized.runtime || this.resolveRuntimeForPayload(payload);
+    const cachedSource = this._bootstrapCacheByDigest.get(serialized.digest);
+    if (cachedSource) {
+      return cachedSource;
     }
     const source = [
-      this.runtimeSource,
-      `window.__AG_ATELIER_VERSION__ = ${JSON.stringify(this.runtimeVersion)};`,
+      rt.source,
+      `window.__AG_ATELIER_VERSION__ = ${JSON.stringify(rt.version)};`,
       `window.__AG_ATELIER_DIGEST__ = ${JSON.stringify(serialized.digest)};`,
       `try { window.__AG_ATELIER__?.applyUpdate(${serialized.safeJson}); } catch (_) {}`,
     ].join('\n');
+    if (this._bootstrapCacheByDigest.size >= 8) {
+      const oldestKey = this._bootstrapCacheByDigest.keys().next().value;
+      if (oldestKey !== undefined) this._bootstrapCacheByDigest.delete(oldestKey);
+    }
+    this._bootstrapCacheByDigest.set(serialized.digest, source);
     this._bootstrapCache = { digest: serialized.digest, source };
     return source;
   }
 
-  buildRuntimeOnlySource() {
-    return `${this.runtimeSource}\nwindow.__AG_ATELIER_VERSION__ = ${JSON.stringify(this.runtimeVersion)};`;
+  buildRuntimeOnlySource(runtime = null) {
+    const rt = runtime || {
+      source: this.runtimeSource,
+      version: this.runtimeVersion,
+      includeSceneRenderer: this.includeExperimentalWebgl,
+      includeHostI18n: this.includeHostI18n,
+    };
+    const parts = [];
+    if (!this._hasCustomRuntimeSource) {
+      parts.push(
+        'try { if (window.__AG_ATELIER_HOST_I18N__) { window.__AG_ATELIER_HOST_I18N__.destroy?.(); delete window.__AG_ATELIER_HOST_I18N__; } } catch (_) {}'
+      );
+    }
+    parts.push(rt.source);
+    if (!this._hasCustomRuntimeSource && !rt.includeSceneRenderer) {
+      parts.push(
+        'try { delete window.__AG_ATELIER_SCENE_RENDERER__; delete window.__AG_ATELIER_SCENE_ENGINE__; } catch (_) {}'
+      );
+    }
+    parts.push(`window.__AG_ATELIER_VERSION__ = ${JSON.stringify(rt.version)};`);
+    return parts.join('\n');
   }
 
   async openSession(wsUrl) {
@@ -625,7 +713,7 @@ export class AtelierInjector {
     return removedCount;
   }
 
-  async ensureBootstrapScriptOnNewDocument(session, targetId, payload, serialized) {
+  async ensureBootstrapScriptOnNewDocument(session, targetId, payload, serialized, runtime = null) {
     const existingId = this.scriptIdsByTarget.get(targetId);
     const existingDigest = this.scriptDigestByTarget.get(targetId);
     if (existingId && existingDigest === serialized.digest) {
@@ -636,7 +724,7 @@ export class AtelierInjector {
       this.scriptIdsByTarget.delete(targetId);
       this.scriptDigestByTarget.delete(targetId);
     }
-    const source = this.buildBootstrapSource(payload, serialized);
+    const source = this.buildBootstrapSource(payload, serialized, runtime);
     const added = await session.send('Page.addScriptToEvaluateOnNewDocument', { source });
     if (added && added.identifier) {
       this.scriptIdsByTarget.set(targetId, added.identifier);
@@ -738,13 +826,14 @@ export class AtelierInjector {
     return pushedAny;
   }
 
-  async injectTargetSession(session, target, payload, serialized, options = {}) {
-    await this.ensureBootstrapScriptOnNewDocument(session, target.id, payload, serialized);
+  async injectTargetSession(session, target, payload, serialized, options = {}, runtime = null) {
+    const rt = runtime || serialized?.runtime || this.resolveRuntimeForPayload(payload);
+    await this.ensureBootstrapScriptOnNewDocument(session, target.id, payload, serialized, rt);
 
     // Mount runtime definition first (document_start safe), hydrate any small media blobs in RAM,
     // then invoke applyUpdate() ONCE to avoid double-apply media flicker on first attach.
     await session.send('Runtime.evaluate', {
-      expression: this.buildRuntimeOnlySource(),
+      expression: this.buildRuntimeOnlySource(rt),
       awaitPromise: false,
       returnByValue: true,
     });
@@ -765,7 +854,8 @@ export class AtelierInjector {
     const { pageTargets: targets, swarmTargets } = await listAllEligibleTargets(port, options);
     this.pruneStaleTargets(targets);
     this.pruneStaleSwarmTargets(swarmTargets);
-    const serialized = this.serializePayload(payload);
+    const runtime = this.resolveRuntimeForPayload(payload);
+    const serialized = this.serializePayload(payload, runtime);
     let injectedCount = 0;
     let lastTargetError = null;
 
@@ -773,7 +863,7 @@ export class AtelierInjector {
       let session = null;
       try {
         session = await this.openSession(target.webSocketDebuggerUrl);
-        await this.injectTargetSession(session, target, payload, serialized, options);
+        await this.injectTargetSession(session, target, payload, serialized, options, runtime);
         injectedCount++;
       } catch (err) {
         lastTargetError = err;
@@ -803,7 +893,8 @@ export class AtelierInjector {
     const { pageTargets: targets, swarmTargets } = await listAllEligibleTargets(port, options);
     this.pruneStaleTargets(targets);
     this.pruneStaleSwarmTargets(swarmTargets);
-    const serialized = this.serializePayload(payload);
+    const runtime = this.resolveRuntimeForPayload(payload);
+    const serialized = this.serializePayload(payload, runtime);
     let updatedCount = 0;
     let mutatedCount = 0;
     let lastTargetError = null;
@@ -813,7 +904,7 @@ export class AtelierInjector {
       try {
         session = await this.openSession(target.webSocketDebuggerUrl);
         const check = await session.send('Runtime.evaluate', {
-          expression: `Boolean(window.__AG_ATELIER__ && typeof window.__AG_ATELIER__.applyUpdate === 'function' && window.__AG_ATELIER_VERSION__ === ${JSON.stringify(this.runtimeVersion)})`,
+          expression: `Boolean(window.__AG_ATELIER__ && typeof window.__AG_ATELIER__.applyUpdate === 'function' && window.__AG_ATELIER_VERSION__ === ${JSON.stringify(runtime.version)})`,
           returnByValue: true,
         });
 
@@ -836,7 +927,7 @@ export class AtelierInjector {
             if (liveDigestCheck?.result?.value === true) {
               this.lastPushedDigestByTarget.set(target.id, serialized.digest);
               if (!this.scriptIdsByTarget.has(target.id)) {
-                await this.ensureBootstrapScriptOnNewDocument(session, target.id, payload, serialized);
+                await this.ensureBootstrapScriptOnNewDocument(session, target.id, payload, serialized, runtime);
               }
               this.stats.noopReconcileCount++;
               updatedCount++;
@@ -849,14 +940,14 @@ export class AtelierInjector {
             expression: `window.__AG_ATELIER_DIGEST__ = ${JSON.stringify(serialized.digest)}; window.__AG_ATELIER__.applyUpdate(${serialized.safeJson});`,
             returnByValue: true,
           });
-          await this.ensureBootstrapScriptOnNewDocument(session, target.id, payload, serialized);
+          await this.ensureBootstrapScriptOnNewDocument(session, target.id, payload, serialized, runtime);
           this.lastPushedDigestByTarget.set(target.id, serialized.digest);
           this.stats.updateCount++;
           mutatedCount++;
           updatedCount++;
         } else {
-          // Brand-new or reloaded target — inject immediately on first discovery
-          await this.injectTargetSession(session, target, payload, serialized, options);
+          // Brand-new, reloaded, or runtime-tier-switched target (lean <-> webgl / host-i18n) — inject immediately
+          await this.injectTargetSession(session, target, payload, serialized, options, runtime);
           mutatedCount++;
           updatedCount++;
         }
@@ -904,7 +995,7 @@ export class AtelierInjector {
         session = await this.openSession(target.webSocketDebuggerUrl);
         await session
           .send('Runtime.evaluate', {
-            expression: `window.__AG_ATELIER__?.destroy();`,
+            expression: `window.__AG_ATELIER__?.destroy(); try { if (window.__AG_ATELIER_HOST_I18N__) { window.__AG_ATELIER_HOST_I18N__.destroy?.(); delete window.__AG_ATELIER_HOST_I18N__; } } catch (_) {}`,
             returnByValue: true,
           })
           .catch(() => {});

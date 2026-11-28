@@ -12,11 +12,133 @@ function buildVaultThumbUrl(vItem) {
   }
   if (
     vItem.mediaRel &&
-    (vItem.kind === 'video' || vItem.kind === 'image' || vItem.kind === 'scene-bundle' || vItem.kind === 'scene-image')
+    (vItem.kind === 'video' ||
+      vItem.kind === 'image' ||
+      vItem.kind === 'scene-live' ||
+      vItem.kind === 'scene-bundle' ||
+      vItem.kind === 'scene-image')
   ) {
     return `/api/media/${encodeURIComponent(vItem.id)}/${encodeRelPath(vItem.mediaRel)}?thumb=1${verParam}`;
   }
   return '';
+}
+
+let studioAudioEs = null;
+let studioAudioCapability = null;
+let studioAudioStatusFetchedAt = 0;
+let studioMeterBinding = null;
+let studioAudioVisHooked = false;
+
+function closeStudioAudioStream() {
+  if (studioAudioEs) {
+    try {
+      studioAudioEs.close();
+    } catch {
+      // Ignore close failures
+    }
+    studioAudioEs = null;
+  }
+}
+
+function updateStudioMeterVisual(active, bands, enabled) {
+  if (!studioMeterBinding || !studioMeterBinding.pill?.isConnected) {
+    studioMeterBinding = null;
+    closeStudioAudioStream();
+    return;
+  }
+  const { pill, labelEl, bars, labels } = studioMeterBinding;
+  const unsupported = studioAudioCapability && studioAudioCapability.supported === false;
+  if (unsupported) {
+    pill.className = 'wp-audio-meter-pill is-warn';
+    labelEl.textContent = labels.unsupported;
+  } else if (!enabled) {
+    pill.className = 'wp-audio-meter-pill';
+    labelEl.textContent = labels.off;
+  } else if (active) {
+    pill.className = 'wp-audio-meter-pill is-active';
+    labelEl.textContent = labels.active;
+  } else {
+    pill.className = 'wp-audio-meter-pill';
+    labelEl.textContent = labels.listening;
+  }
+
+  const binIndices = [1, 4, 9, 16, 26, 39, 54];
+  for (let i = 0; i < bars.length; i++) {
+    let level = 0.16;
+    if (enabled && active && Array.isArray(bands) && bands.length > 0) {
+      const idx = Math.min(bands.length - 1, binIndices[i] ?? i);
+      const v = Number(bands[idx]) || 0;
+      level = Math.max(0.16, Math.min(1, 0.16 + v * 0.92));
+    }
+    bars[i].style.transform = `scaleY(${level.toFixed(3)})`;
+  }
+}
+
+function syncStudioAudioMeter(enabled, labels, apiJson) {
+  if (!studioAudioVisHooked && typeof document !== 'undefined') {
+    studioAudioVisHooked = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        closeStudioAudioStream();
+      }
+    });
+  }
+
+  const now = Date.now();
+  if (!studioAudioCapability || now - studioAudioStatusFetchedAt > 12000) {
+    studioAudioStatusFetchedAt = now;
+    if (typeof apiJson === 'function') {
+      apiJson('/api/audio/status')
+        .then((res) => {
+          if (res && res.capability) {
+            studioAudioCapability = res.capability;
+            if (res.capability.supported === false) {
+              closeStudioAudioStream();
+            }
+          }
+          updateStudioMeterVisual(Boolean(res?.latestFrame?.active), res?.latestFrame?.bands, enabled);
+        })
+        .catch(() => {
+          // Non-fatal status probe failure
+        });
+    }
+  }
+
+  const unsupported = studioAudioCapability && studioAudioCapability.supported === false;
+  if (!enabled || unsupported || (typeof document !== 'undefined' && document.hidden)) {
+    closeStudioAudioStream();
+    updateStudioMeterVisual(false, null, enabled);
+    return;
+  }
+
+  updateStudioMeterVisual(false, null, enabled);
+  if (typeof EventSource !== 'function') return;
+  if (!studioAudioEs || studioAudioEs.readyState === EventSource.CLOSED) {
+    closeStudioAudioStream();
+    try {
+      const es = new EventSource('/api/audio/stream');
+      es.onmessage = (ev) => {
+        if (!studioMeterBinding || !studioMeterBinding.pill?.isConnected || document.hidden) {
+          closeStudioAudioStream();
+          return;
+        }
+        try {
+          const frame = JSON.parse(ev.data);
+          updateStudioMeterVisual(Boolean(frame?.active), frame?.bands, true);
+        } catch {
+          // Ignore malformed audio frame
+        }
+      };
+      es.onerror = () => {
+        if (!studioMeterBinding || !studioMeterBinding.pill?.isConnected || document.hidden) {
+          closeStudioAudioStream();
+        }
+      };
+      studioAudioEs = es;
+    } catch {
+      // Ignore EventSource init error
+    }
+  }
 }
 
 function severityMeta(severity, tr) {
@@ -99,6 +221,30 @@ function makeVideoIconSvg(className = 'btn-icon') {
   ]);
 }
 
+function makeAudioWaveIconSvg(className = 'meta-tag-icon') {
+  return makeWpSvgIcon(
+    className,
+    [
+      { d: 'M4 10v4' },
+      { d: 'M8 6v12' },
+      { d: 'M12 4v16' },
+      { d: 'M16 7v10' },
+      { d: 'M20 10v4' },
+    ],
+    '2.1'
+  );
+}
+
+function makeLiveSparkIconSvg(className = 'meta-tag-icon') {
+  return makeWpSvgIcon(
+    className,
+    [
+      { d: 'M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6-5.6-1.9 5.6-1.9L12 3z' },
+    ],
+    '1.9'
+  );
+}
+
 function makeThumbNode(el, src, alt, fallbackText, activeLabel) {
   const wrap = el('div', { className: 'we-thumb' });
   if (src) {
@@ -146,8 +292,11 @@ export function renderWallpaperTab(container, state, ctx) {
     formatTemplate,
   } = ctx;
 
-  const formatKind = typeof formatWallpaperKind === 'function' ? formatWallpaperKind : (k) => String(k || '');
   const tr = t();
+  const formatKind = (k, item) => {
+    if (k === 'scene-live') return tr.wp.badgeLiveScene;
+    return typeof formatWallpaperKind === 'function' ? formatWallpaperKind(k, item) : String(k || '');
+  };
   const cfg = state.payload.config;
   const isEn = cfg.ui?.language !== 'vi';
   const vault = state.payload.vault || [];
@@ -251,6 +400,89 @@ export function renderWallpaperTab(container, state, ctx) {
       ]),
     ])
   );
+
+  // 1.5 Music Sync & Live Scene Motion Controls
+  const audioSyncEnabled = cfg.wallpaper.audioSync !== false;
+  const audioSensitivity = Number.isFinite(Number(cfg.wallpaper.audioSensitivity))
+    ? Number(cfg.wallpaper.audioSensitivity)
+    : 1.2;
+  const audioVisualizer = cfg.wallpaper.audioVisualizer || 'auto';
+  const sceneMotionEnabled = cfg.wallpaper.sceneMotion !== false;
+  const parallaxEnabled = cfg.wallpaper.parallax !== false;
+
+  const meterBars = Array.from({ length: 7 }, () => el('span', { className: 'wp-audio-meter-bar' }));
+  const audioStatusText = el('span', {
+    textContent: audioSyncEnabled ? tr.wp.audioStatusListening : tr.wp.audioStatusOff,
+  });
+  const audioMeterPill = el(
+    'span',
+    { className: 'wp-audio-meter-pill', id: 'wp-audio-meter-pill' },
+    [el('span', { className: 'wp-audio-meter-bars', 'aria-hidden': 'true' }, meterBars), audioStatusText]
+  );
+
+  const visualizerOptions = [
+    { value: 'auto', label: tr.wp.vizAuto },
+    { value: 'bars', label: tr.wp.vizBars },
+    { value: 'ring', label: tr.wp.vizRing },
+    { value: 'glow', label: tr.wp.vizGlow },
+    { value: 'off', label: tr.wp.vizOff },
+  ];
+  const visualizerControl =
+    typeof makeConnectedGroup === 'function'
+      ? makeConnectedGroup({
+          value: audioVisualizer,
+          ariaLabel: tr.wp.audioVisualizer,
+          options: visualizerOptions,
+          onChange: (v) => patchConfig({ wallpaper: { audioVisualizer: v } }, tr.toast.saved),
+        })
+      : makeCustomSelect({
+          value: audioVisualizer,
+          options: visualizerOptions,
+          onChange: (v) => patchConfig({ wallpaper: { audioVisualizer: v } }, tr.toast.saved),
+        });
+
+  container.appendChild(
+    el('section', { className: 'panel panel-compact', id: 'audio-motion-panel' }, [
+      el('div', { className: 'panel-head' }, [
+        el('h2', { className: 'panel-title', textContent: tr.wp.audioMotionTitle }),
+        audioMeterPill,
+      ]),
+      el('div', { className: 'toggle-grid-3' }, [
+        makeToggleRow(tr.wp.audioSync, tr.wp.audioSyncDesc, audioSyncEnabled, (v) =>
+          patchConfig({ wallpaper: { audioSync: v } }, tr.toast.saved)
+        ),
+        makeToggleRow(tr.wp.sceneMotion, tr.wp.sceneMotionDesc, sceneMotionEnabled, (v) =>
+          patchConfig({ wallpaper: { sceneMotion: v } }, tr.toast.saved)
+        ),
+        makeToggleRow(tr.wp.parallax, tr.wp.parallaxDesc, parallaxEnabled, (v) =>
+          patchConfig({ wallpaper: { parallax: v } }, tr.toast.saved)
+        ),
+      ]),
+      el('hr', { className: 'panel-divider' }),
+      el('div', { className: 'wp-audio-controls-grid' }, [
+        makeRangeField(tr.wp.audioSensitivity, audioSensitivity, 'x', 0.2, 3.0, 0.05, (v) =>
+          patchConfig({ wallpaper: { audioSensitivity: v } }, tr.toast.saved)
+        ),
+        el('div', { className: 'field-col' }, [
+          el('span', { className: 'field-label', textContent: tr.wp.audioVisualizer }),
+          visualizerControl,
+        ]),
+      ]),
+    ])
+  );
+
+  studioMeterBinding = {
+    pill: audioMeterPill,
+    labelEl: audioStatusText,
+    bars: meterBars,
+    labels: {
+      active: tr.wp.audioStatusActive,
+      listening: tr.wp.audioStatusListening,
+      off: tr.wp.audioStatusOff,
+      unsupported: tr.wp.audioStatusUnsupported,
+    },
+  };
+  syncStudioAudioMeter(audioSyncEnabled, studioMeterBinding.labels, apiJson);
 
   // 2. System Profile & Risk Advisor Bar
   const profileSelect = makeCustomSelect({
@@ -650,7 +882,7 @@ export function renderWallpaperTab(container, state, ctx) {
               estPct > 0 ? `${convertLabelBase} (${formatTemplate(tr.wp.advisorEstSave, { pct: Math.round(estPct) })})` : convertLabelBase;
 
             const canCaptureWe =
-              (vItem.kind === 'scene-image' || vItem.kind === 'scene-preview') &&
+              (vItem.kind === 'scene-image' || vItem.kind === 'scene-preview' || vItem.kind === 'scene-live') &&
               report?.conversion?.strategy !== 'we-scene-capture-video';
 
             const ecoTooltip =
@@ -658,8 +890,26 @@ export function renderWallpaperTab(container, state, ctx) {
                 ? `${formatBytes(vItem.originalSizeBytes)} → ${formatBytes(vItem.ecoSizeBytes || vItem.sizeBytes)} (${formatTemplate(tr.wp.ecoSaved, { saved: formatBytes(vItem.savedBytes) })})`
                 : tr.wp.ecoBadge;
 
+            const isLiveAnimated = Boolean(
+              vItem.kind === 'scene-live' ||
+                vItem.kind === 'scene-bundle' ||
+                vItem.kind === 'scene-spritesheet'
+            );
+            const hasAudioSync = Boolean(vItem.supportsAudioSync || vItem.audioMeta?.supported);
+
             const metaTags = [
-              el('span', { className: 'meta-tag', textContent: kindLabel }),
+              isLiveAnimated
+                ? el('span', { className: 'meta-tag live-motion' }, [
+                    makeLiveSparkIconSvg('meta-tag-icon'),
+                    el('span', { textContent: kindLabel }),
+                  ])
+                : el('span', { className: 'meta-tag', textContent: kindLabel }),
+              hasAudioSync
+                ? el('span', { className: 'meta-tag audio-sync' }, [
+                    makeAudioWaveIconSvg('meta-tag-icon'),
+                    el('span', { textContent: tr.wp.badgeAudioSync }),
+                  ])
+                : null,
               vItem.sizeBytes > 0
                 ? el('span', { className: 'meta-tag mono', textContent: formatBytes(vItem.sizeBytes) })
                 : null,
@@ -1040,8 +1290,22 @@ export function renderWallpaperTab(container, state, ctx) {
     const cards = items.map((item) => {
       const previewUrl = item.hasPreview ? `/api/we/preview?id=${encodeURIComponent(item.id)}` : '';
       const kindText = formatKind(item.type);
+      const isAnimatedScene = Boolean(item.hasMotion && item.type === 'scene');
+      const hasAudioSync = Boolean(item.supportsAudioSync || item.audioMeta?.supported);
       const tags = [
         el('span', { className: 'meta-tag', textContent: kindText }),
+        isAnimatedScene
+          ? el('span', { className: 'meta-tag live-motion' }, [
+              makeLiveSparkIconSvg('meta-tag-icon'),
+              el('span', { textContent: tr.wp.badgeLiveScene }),
+            ])
+          : null,
+        hasAudioSync
+          ? el('span', { className: 'meta-tag audio-sync' }, [
+              makeAudioWaveIconSvg('meta-tag-icon'),
+              el('span', { textContent: tr.wp.badgeAudioSync }),
+            ])
+          : null,
         item.sizeBytes > 0 ? el('span', { className: 'meta-tag mono', textContent: formatBytes(item.sizeBytes) }) : null,
         item.activeOnDesktop ? el('span', { className: 'meta-tag ok', textContent: tr.wp.badgeDesktop }) : null,
         item.installedInVault ? el('span', { className: 'meta-tag accent', textContent: tr.wp.badgeInstalled }) : null,

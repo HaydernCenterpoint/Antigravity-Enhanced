@@ -1454,6 +1454,478 @@ function findFallbackPreview(folderDir) {
   return '';
 }
 
+const DEFAULT_AUDIO_ACCENT_COLORS = Object.freeze(['#7C9BFF', '#A855F7']);
+
+const AUDIO_TITLE_VIS_RE =
+  /(?:audio[\s_-]*visualiz|media[\s_-]*visualiz|music[\s_-]*visualiz|sound[\s_-]*bar|audio[\s_-]*bar|spectrum|equalizer|audio[\s_-]*react|频谱|音频)/i;
+const AUDIO_TITLE_MUSIC_RE =
+  /(?:music[\s_-]*(?:wallpaper|sync|player)|media[\s_-]*integration)/i;
+const MEDIA_INTEGRATION_TITLE_RE = /media[\s_-]*integration/i;
+const AUDIO_PROP_BAR_KEY_RE =
+  /(?:barcolor|audiocolor|visualizercolor|spectrumcolor|soundbarcolor|eqcolor|ringcolor|barstyle|musicbar|audiobar|soundbar|visualizer|spectrum|equalizer|audiovis|audioresponsive)/i;
+const AUDIO_PROP_BAR_TEXT_RE =
+  /(?:bar\s*color|bar\s*style|màu\s*thanh|kiểu\s*thanh|条形颜色|频谱颜色|audio\s*bar|sound\s*bar|visualizer|频谱|音频条|color\s*de\s*la\s*barra|couleur\s*de\s*la\s*barre)/i;
+const AUDIO_PROP_COLOR_KEY_RE =
+  /(?:barcolor|audiocolor|visualizercolor|spectrumcolor|soundbarcolor|eqcolor|ringcolor)/i;
+const AUDIO_PROP_COLOR_TEXT_RE =
+  /(?:bar\s*color|màu\s*thanh|条形颜色|频谱颜色|audio\s*color|visualizer\s*color|color\s*de\s*la\s*barra|couleur\s*de\s*la\s*barre)/i;
+const AUDIO_PROP_GENERIC_KEY_RE =
+  /^(?:audio|audiosync|audioprocessing|audioreactive|audio_?effect|audio_?visualizer|music|musicplayer)$/i;
+const MEDIA_PROP_KEY_RE = /(?:albumcover|mediaintegration|songtitle|spotify|mediathumbnail|musicinfo)/i;
+const SCENE_AUDIO_BAR_FX_RE = /(?:audio_?bar|simple_audio_bars|audioline|visualizer|spectrum)/i;
+const SCENE_AUDIO_RING_FX_RE = /(?:audio_?ring|effects\/huan\/effect\.json)/i;
+const SCENE_MOTION_FX_RE =
+  /(?:shake|swing|waterwaves|waterripple|waterflow|reflection|cursorripple|foliagesway|scroll|pulse|glitter|shimmer|fire|godrays|lightshafts|shine|spin|twirl|depthparallax|filmgrain|vhs|cloudmotion|clouds|iris|blur|tint|perspective|chromatic|bloom|wavegfx|rotate|caustics|glitch|crt_screen)/i;
+
+/**
+ * Converts a Wallpaper Engine RGB color (`"0.15 0.5 1"`, `"255 128 0"`, `[r,g,b]`, or `#RRGGBB`)
+ * safely into an uppercase `#RRGGBB` hex string. Returns `''` for invalid input.
+ */
+export function weColorToHex(rawColor) {
+  let val = rawColor;
+  if (val && typeof val === 'object' && !Array.isArray(val) && 'value' in val) {
+    val = val.value;
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return '';
+    const hex6 = /^#([0-9a-f]{6})$/i.exec(trimmed);
+    if (hex6) return `#${hex6[1].toUpperCase()}`;
+    const hex3 = /^#([0-9a-f]{3})$/i.exec(trimmed);
+    if (hex3) {
+      const [a, b, c] = hex3[1].toUpperCase();
+      return `#${a}${a}${b}${b}${c}${c}`;
+    }
+    const parts = trimmed.split(/[\s,]+/).map(Number);
+    if (parts.length < 3 || !parts.slice(0, 3).every(Number.isFinite)) return '';
+    val = parts.slice(0, 3);
+  }
+  if (Array.isArray(val) && val.length >= 3) {
+    const nums = val.slice(0, 3).map(Number);
+    if (!nums.every(Number.isFinite)) return '';
+    const scale255 = nums.some((n) => n > 1.01);
+    const bytes = nums.map((n) => {
+      const unit = scale255 ? n / 255 : n;
+      const clamped = Math.min(1, Math.max(0, unit));
+      return Math.round(clamped * 255)
+        .toString(16)
+        .padStart(2, '0')
+        .toUpperCase();
+    });
+    return `#${bytes[0]}${bytes[1]}${bytes[2]}`;
+  }
+  return '';
+}
+
+function isNearBlackHex(hex) {
+  if (typeof hex !== 'string' || !/^#[0-9A-F]{6}$/i.test(hex)) return true;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return r + g + b < 28;
+}
+
+function pushUniqueHex(list, hex) {
+  if (!hex || typeof hex !== 'string') return;
+  const upper = hex.toUpperCase();
+  if (!list.includes(upper)) list.push(upper);
+}
+
+/**
+ * Lightweight, zero-copy-style reader that peeks ONLY `scene.json` from a scene folder or
+ * `scene.pkg` header table without reading large `.tex` binary payloads (<1ms per item).
+ */
+export function peekSceneJsonFromFolder(folderDir) {
+  if (!folderDir || typeof folderDir !== 'string') return null;
+
+  const loosePath = path.join(folderDir, 'scene.json');
+  try {
+    if (fs.existsSync(loosePath)) {
+      const st = fs.statSync(loosePath);
+      if (st.isFile() && st.size > 0 && st.size <= 8 * 1024 * 1024) {
+        const rawText = fs.readFileSync(loosePath, 'utf8');
+        return { sceneJson: JSON.parse(rawText), rawText, isGifScene: false };
+      }
+    }
+  } catch {
+    // Fall through to scene.pkg
+  }
+
+  const pkgPath = path.join(folderDir, 'scene.pkg');
+  if (!fs.existsSync(pkgPath)) {
+    const gifPath = path.join(folderDir, 'gifscene.pkg');
+    if (fs.existsSync(gifPath)) {
+      return { sceneJson: null, rawText: '', isGifScene: true };
+    }
+    return null;
+  }
+
+  let fd = null;
+  try {
+    const st = fs.statSync(pkgPath);
+    if (!st.isFile() || st.size < 24 || st.size > 256 * 1024 * 1024) return null;
+
+    fd = fs.openSync(pkgPath, 'r');
+    const initLen = Math.min(st.size, 128 * 1024);
+    let hdrBuf = Buffer.allocUnsafe(initLen);
+    fs.readSync(fd, hdrBuf, 0, initLen, 0);
+
+    const magicLen = hdrBuf.readInt32LE(0);
+    if (magicLen < 4 || magicLen > 16 || 4 + magicLen + 4 > hdrBuf.length) return null;
+    const magic = hdrBuf.subarray(4, 4 + magicLen).toString('utf8');
+    if (!magic.startsWith('PKGV')) return null;
+
+    let off = 4 + magicLen;
+    const count = hdrBuf.readInt32LE(off);
+    off += 4;
+    if (count <= 0 || count > 5000) return null;
+
+    const ensureBytes = (neededEnd) => {
+      if (neededEnd <= hdrBuf.length) return true;
+      const target = Math.min(st.size, Math.max(neededEnd, hdrBuf.length * 2));
+      if (target > 4 * 1024 * 1024 || target < neededEnd) return false;
+      const grown = Buffer.allocUnsafe(target);
+      hdrBuf.copy(grown, 0, 0, hdrBuf.length);
+      fs.readSync(fd, grown, hdrBuf.length, target - hdrBuf.length, hdrBuf.length);
+      hdrBuf = grown;
+      return true;
+    };
+
+    let sceneEntry = null;
+    for (let i = 0; i < count; i++) {
+      if (!ensureBytes(off + 4)) return null;
+      const nLen = hdrBuf.readInt32LE(off);
+      off += 4;
+      if (nLen <= 0 || nLen > 1024 || !ensureBytes(off + nLen + 8)) return null;
+      const name = hdrBuf.subarray(off, off + nLen).toString('utf8');
+      off += nLen;
+      const eOff = hdrBuf.readInt32LE(off);
+      const eLen = hdrBuf.readInt32LE(off + 4);
+      off += 8;
+      if (name.replace(/\\/g, '/').toLowerCase() === 'scene.json') {
+        sceneEntry = { eOff, eLen };
+      }
+    }
+
+    const dataStart = off;
+    if (!sceneEntry || sceneEntry.eOff < 0 || sceneEntry.eLen <= 0 || sceneEntry.eLen > 8 * 1024 * 1024) {
+      return { sceneJson: null, rawText: '', isGifScene: false };
+    }
+    if (dataStart + sceneEntry.eOff + sceneEntry.eLen > st.size) return null;
+
+    const sceneBuf = Buffer.allocUnsafe(sceneEntry.eLen);
+    fs.readSync(fd, sceneBuf, 0, sceneEntry.eLen, dataStart + sceneEntry.eOff);
+    const rawText = sceneBuf.toString('utf8');
+    return { sceneJson: JSON.parse(rawText), rawText, isGifScene: false };
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close error
+      }
+    }
+  }
+}
+
+/**
+ * Analyzes `project.json` (and optional `scene.json`) to produce accurate audio-sync,
+ * media-integration, motion, and visualizer color/layout metadata for both discovery and vault records.
+ */
+export function analyzeWallpaperAudioAndMotion(input = {}) {
+  const {
+    folderDir = '',
+    type = 'scene',
+    previewPath = '',
+    peekScene = true,
+  } = input;
+
+  let project = input.project || null;
+  if (!project && folderDir) {
+    try {
+      const pjPath = path.join(folderDir, 'project.json');
+      if (fs.existsSync(pjPath)) {
+        project = JSON.parse(fs.readFileSync(pjPath, 'utf8'));
+      }
+    } catch {
+      project = null;
+    }
+  }
+
+  let sceneJson = input.sceneJson || null;
+  let rawSceneText = typeof input.rawSceneText === 'string' ? input.rawSceneText : '';
+  let isGifScene = false;
+  if (!sceneJson && peekScene && folderDir && (type === 'scene' || !type)) {
+    const peeked = peekSceneJsonFromFolder(folderDir);
+    if (peeked) {
+      sceneJson = peeked.sceneJson;
+      rawSceneText = peeked.rawText || '';
+      isGifScene = Boolean(peeked.isGifScene);
+    }
+  }
+
+  const general = project?.general && typeof project.general === 'object' ? project.general : {};
+  const props = general.properties && typeof general.properties === 'object' ? general.properties : {};
+  const title = typeof project?.title === 'string' ? project.title.trim() : '';
+  const tags = Array.isArray(project?.tags) ? project.tags.filter((t) => typeof t === 'string') : [];
+
+  const barColors = [];
+  const audioColors = [];
+  const schemeColors = [];
+  let hasBarProp = false;
+  let hasAudioProp = false;
+  let hasMediaProp = false;
+
+  for (const [key, def] of Object.entries(props)) {
+    if (!def || typeof def !== 'object') continue;
+    const keyLower = key.toLowerCase();
+    const textLower = String(def.text || '').toLowerCase();
+
+    if (keyLower === 'schemecolor') {
+      const hex = weColorToHex(def.value);
+      if (hex) pushUniqueHex(schemeColors, hex);
+    }
+    if (AUDIO_PROP_COLOR_KEY_RE.test(keyLower) || AUDIO_PROP_COLOR_TEXT_RE.test(textLower)) {
+      hasBarProp = true;
+      hasAudioProp = true;
+      const hex = weColorToHex(def.value);
+      if (hex) pushUniqueHex(barColors, hex);
+    }
+    if (AUDIO_PROP_BAR_KEY_RE.test(keyLower) || AUDIO_PROP_BAR_TEXT_RE.test(textLower)) {
+      hasBarProp = true;
+      hasAudioProp = true;
+    } else if (AUDIO_PROP_GENERIC_KEY_RE.test(keyLower) || keyLower.includes('audio')) {
+      hasAudioProp = true;
+    }
+    if (MEDIA_PROP_KEY_RE.test(keyLower)) {
+      hasMediaProp = true;
+    }
+  }
+
+  let sceneHasAudioBars = false;
+  let sceneHasAudioRing = false;
+  let sceneHasAudioPulse = false;
+  let sceneHasAudioScript = false;
+  let sceneHasMediaRef = false;
+  let sceneHasMotion = isGifScene;
+  let detectedBarCount = 0;
+  let detectedPosition = '';
+
+  if (sceneJson && typeof sceneJson === 'object') {
+    const sGen = sceneJson.general || {};
+    const orthoH = Math.max(64, Number(sGen?.orthogonalprojection?.height) || 1080);
+
+    const resolveBool = (raw) => {
+      if (raw === true) return true;
+      if (raw && typeof raw === 'object') {
+        const uk = typeof raw.user === 'string' ? raw.user : raw.user?.name;
+        if (uk && props[uk] !== undefined) return Boolean(props[uk]?.value);
+        return raw.value === true;
+      }
+      return false;
+    };
+
+    if (resolveBool(sGen.cameraparallax) || resolveBool(sGen.camerashake)) {
+      sceneHasMotion = true;
+    }
+
+    const rawText = rawSceneText || '';
+    if (rawText) {
+      if (rawText.includes('registerAudioBuffers') || rawText.includes('registerAudioListener')) {
+        sceneHasAudioScript = true;
+      }
+      if (
+        rawText.includes('$mediaThumbnail') ||
+        rawText.includes('mediaStatusChanged') ||
+        rawText.includes('mediaPropertiesChanged') ||
+        rawText.includes('mediaTimelineChanged')
+      ) {
+        sceneHasMediaRef = true;
+      }
+    }
+
+    const objects = Array.isArray(sceneJson.objects) ? sceneJson.objects : [];
+    for (const obj of objects) {
+      if (!obj || typeof obj !== 'object') continue;
+      if (obj.particle) sceneHasMotion = true;
+      if (Array.isArray(obj.animationlayers) && obj.animationlayers.length > 0) sceneHasMotion = true;
+
+      const effects = Array.isArray(obj.effects) ? obj.effects : [];
+      for (const ef of effects) {
+        if (!ef || typeof ef !== 'object') continue;
+        const efFile = String(ef.file || '').toLowerCase();
+        const efName = String(ef.name || '').toLowerCase();
+        const combined = `${efFile} ${efName}`;
+
+        if (SCENE_MOTION_FX_RE.test(efFile) || SCENE_MOTION_FX_RE.test(efName)) {
+          sceneHasMotion = true;
+        }
+
+        const isBarFx = SCENE_AUDIO_BAR_FX_RE.test(combined);
+        const isRingFx = SCENE_AUDIO_RING_FX_RE.test(combined);
+        if (isBarFx) {
+          sceneHasAudioBars = true;
+          sceneHasMotion = true;
+          if (typeof obj.origin === 'string') {
+            const oy = Number(obj.origin.trim().split(/\s+/)[1]);
+            if (Number.isFinite(oy)) {
+              const normY = oy / orthoH;
+              if (normY >= 0.35 && normY <= 0.65 && !detectedPosition) detectedPosition = 'center';
+              else if (normY < 0.35) detectedPosition = 'bottom';
+            }
+          }
+        }
+        if (isRingFx) {
+          sceneHasAudioRing = true;
+          sceneHasMotion = true;
+        }
+
+        const passes = Array.isArray(ef.passes) ? ef.passes : [];
+        for (const pass of passes) {
+          if (Array.isArray(pass?.usertextures)) {
+            for (const ut of pass.usertextures) {
+              const uName = String(ut?.name || '');
+              if (uName === '$mediaThumbnail' || uName === '$mediaPreviousThumbnail') {
+                sceneHasMediaRef = true;
+              }
+            }
+          }
+          const csv = pass?.constantshadervalues;
+          if (!csv || typeof csv !== 'object') continue;
+          for (const [ck, cv] of Object.entries(csv)) {
+            const ckLower = ck.toLowerCase();
+            if (ckLower === 'audioamount' || ckLower === 'audiobounds' || ckLower === 'audioexponent') {
+              sceneHasAudioPulse = true;
+              sceneHasMotion = true;
+            }
+            if (isBarFx && (ckLower === 'bar count' || ckLower === 'barcount')) {
+              const countVal = Number(typeof cv === 'object' && cv !== null ? cv.value : cv);
+              if (Number.isFinite(countVal) && countVal >= 8) {
+                detectedBarCount = Math.max(detectedBarCount, Math.min(96, Math.round(countVal)));
+              }
+            }
+            if (
+              (isBarFx || isRingFx || sceneHasAudioPulse) &&
+              /(?:bar\s*color|频谱颜色|曲线颜色|圆环颜色|tinthigh)/i.test(ck)
+            ) {
+              let colorVal = cv;
+              if (cv && typeof cv === 'object') {
+                const uk = typeof cv.user === 'string' ? cv.user : cv.user?.name;
+                colorVal = uk && props[uk] ? props[uk].value : cv.value;
+              }
+              const hex = weColorToHex(colorVal);
+              if (hex) {
+                if (isBarFx || isRingFx) pushUniqueHex(barColors, hex);
+                else pushUniqueHex(audioColors, hex);
+              }
+            }
+            if (!sceneHasAudioScript && cv && typeof cv === 'object' && typeof cv.script === 'string') {
+              if (cv.script.includes('registerAudioBuffers') || cv.script.includes('registerAudioListener')) {
+                sceneHasAudioScript = true;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const titleHasVisualizer = AUDIO_TITLE_VIS_RE.test(title);
+  const titleHasMusicCue = AUDIO_TITLE_MUSIC_RE.test(title);
+  const tagsHasMusic = tags.some((t) => /^(?:music|audio|visualizer|sound)$/i.test(t.trim()));
+
+  const supportsMediaIntegration = Boolean(
+    general.supportsmediaintegration === true ||
+    MEDIA_INTEGRATION_TITLE_RE.test(title) ||
+    hasMediaProp ||
+    sceneHasMediaRef
+  );
+
+  const supportsAudioSync = Boolean(
+    general.supportsaudioprocessing === true ||
+    hasBarProp ||
+    hasAudioProp ||
+    sceneHasAudioBars ||
+    sceneHasAudioRing ||
+    sceneHasAudioPulse ||
+    sceneHasAudioScript ||
+    titleHasVisualizer ||
+    titleHasMusicCue ||
+    tagsHasMusic
+  );
+
+  let visualizerType = 'none';
+  if (supportsAudioSync) {
+    if (sceneHasAudioRing && !sceneHasAudioBars && !hasBarProp) {
+      visualizerType = 'ring';
+    } else if (
+      sceneHasAudioBars ||
+      hasBarProp ||
+      titleHasVisualizer ||
+      titleHasMusicCue ||
+      tagsHasMusic ||
+      supportsMediaIntegration
+    ) {
+      visualizerType = 'bars';
+    } else {
+      visualizerType = 'pulse';
+    }
+  }
+
+  const colors = [];
+  for (const hex of barColors) {
+    if (!isNearBlackHex(hex)) pushUniqueHex(colors, hex);
+  }
+  for (const hex of audioColors) {
+    if (!isNearBlackHex(hex)) pushUniqueHex(colors, hex);
+  }
+  for (const hex of schemeColors) {
+    if (!isNearBlackHex(hex)) pushUniqueHex(colors, hex);
+  }
+  if (colors.length === 0 && supportsAudioSync) {
+    for (const fallbackHex of DEFAULT_AUDIO_ACCENT_COLORS) {
+      pushUniqueHex(colors, fallbackHex);
+    }
+  }
+
+  let barCount = 0;
+  let position = 'bottom';
+  if (visualizerType === 'ring') {
+    barCount = detectedBarCount > 0 ? Math.min(96, Math.max(16, detectedBarCount)) : 64;
+    position = 'center';
+  } else if (visualizerType === 'bars') {
+    barCount = detectedBarCount > 0 ? Math.min(96, Math.max(16, detectedBarCount)) : 48;
+    position = detectedPosition || 'bottom';
+  } else if (visualizerType === 'pulse') {
+    barCount = 32;
+    position = 'edges';
+  }
+
+  const previewIsGif = typeof previewPath === 'string' && /\.gif$/i.test(previewPath);
+  const hasMotion = Boolean(
+    type === 'video' ||
+    type === 'web' ||
+    type === 'scene-live' ||
+    type === 'scene-spritesheet' ||
+    (type === 'scene' && (sceneHasMotion || supportsAudioSync || previewIsGif))
+  );
+
+  return {
+    supportsAudioSync,
+    supportsMediaIntegration,
+    hasMotion,
+    audioMeta: {
+      supported: supportsAudioSync,
+      visualizerType,
+      colors,
+      barCount,
+      position,
+    },
+  };
+}
+
 function readWallpaperEntry(folderDir, sourceKind, activeDesktop, installedSourceKeys) {
   const projectPath = path.join(folderDir, 'project.json');
   if (!fs.existsSync(projectPath)) return null;
@@ -1498,6 +1970,14 @@ function readWallpaperEntry(folderDir, sourceKind, activeDesktop, installedSourc
     ? project.tags.filter((t) => typeof t === 'string').slice(0, 10)
     : [];
 
+  const audioMotion = analyzeWallpaperAudioAndMotion({
+    project,
+    folderDir,
+    type,
+    previewPath: safePreviewAbs,
+    peekScene: type === 'scene',
+  });
+
   return {
     id: sourceKey,
     sourceKey,
@@ -1517,6 +1997,10 @@ function readWallpaperEntry(folderDir, sourceKind, activeDesktop, installedSourc
     activeOnDesktop,
     installedInVault: installedSourceKeys.has(sourceKey),
     installable: Boolean(safeFileAbs || safePreviewAbs),
+    supportsAudioSync: audioMotion.supportsAudioSync,
+    supportsMediaIntegration: audioMotion.supportsMediaIntegration,
+    hasMotion: audioMotion.hasMotion,
+    audioMeta: audioMotion.audioMeta,
   };
 }
 
@@ -1675,6 +2159,7 @@ export function scanWallpaperEngineLibrary(options = {}) {
     scene: items.filter((i) => i.type === 'scene').length,
     image: items.filter((i) => i.type === 'image').length,
     installed: items.filter((i) => i.installedInVault).length,
+    audioSync: items.filter((i) => i.supportsAudioSync).length,
   };
 
   return {

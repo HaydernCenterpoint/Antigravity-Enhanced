@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 import { ConfigStore } from '../src/config/store.mjs';
 import { AtelierServer, MAX_MEDIA_UPLOAD_BODY } from '../src/server/http-server.mjs';
 import { WallpaperVault } from '../src/wallpaper/vault.mjs';
 import { findFfmpegPath } from '../src/wallpaper/video-optimizer.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 function rawHttpRequest(port, method, reqPath, headers = {}) {
   return new Promise((resolve, reject) => {
@@ -841,4 +847,1174 @@ test('POST /api/wallpapers/upload supports raw binary local image & video upload
     if (server) await server.close();
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
+});
+
+test('AtelierServer exposes /api/audio/status, /api/audio/stream SSE refcount lifecycle, safe scene-live bundle/assets serving, and web audio shim', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-audio-api-'));
+  const dataDir = path.join(tempDir, 'data');
+  let server = null;
+
+  class MockAudioSync extends EventEmitter {
+    constructor() {
+      super();
+      this.consumers = 0;
+      this.stopped = false;
+      this.lastConfig = null;
+      this.latestFrame = null;
+    }
+    setConfig(cfg) {
+      this.lastConfig = cfg;
+    }
+    addConsumer() {
+      this.consumers++;
+    }
+    removeConsumer() {
+      this.consumers = Math.max(0, this.consumers - 1);
+    }
+    getStatus() {
+      return {
+        supported: true,
+        running: this.consumers > 0,
+        active: Boolean(this.latestFrame?.active),
+        consumers: this.consumers,
+      };
+    }
+    getLatestFrame() {
+      return this.latestFrame;
+    }
+    emitSampleFrame(frame) {
+      this.latestFrame = frame;
+      this.emit('frame', frame);
+    }
+    stop() {
+      this.stopped = true;
+      this.consumers = 0;
+    }
+  }
+
+  try {
+    const store = new ConfigStore({ dataDir });
+    store.load();
+    const vault = new WallpaperVault(store.paths.wallpapersDir);
+    vault.load();
+
+    // Seed a v6 scene-live vault item with scene-bundle.json and assets/particle.png
+    const sceneId = 'we-ws-999001';
+    const sceneDir = path.join(store.paths.wallpapersDir, sceneId);
+    fs.mkdirSync(path.join(sceneDir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(sceneDir, 'scene-bg.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9]));
+    fs.writeFileSync(
+      path.join(sceneDir, 'scene-bundle.json'),
+      JSON.stringify({ version: 6, compositeMode: 'base-plus-fx', baseImage: 'scene-bg.jpg', layers: [] }),
+      'utf8'
+    );
+    fs.writeFileSync(path.join(sceneDir, 'assets', 'particle.png'), buildMinimalPng(16, 16));
+
+    // Seed a web wallpaper item
+    const webId = 'we-ws-999002';
+    const webDir = path.join(store.paths.wallpapersDir, webId, 'web');
+    fs.mkdirSync(webDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(webDir, 'index.html'),
+      '<!doctype html><html><head><title>Audio Web</title></head><body><canvas></canvas></body></html>',
+      'utf8'
+    );
+
+    vault.items.push(
+      {
+        id: sceneId,
+        sourceKey: sceneId,
+        workshopId: '999001',
+        title: 'Lonely Cat Audio',
+        kind: 'scene-live',
+        originalType: 'scene',
+        mediaRel: 'scene-bg.jpg',
+        previewRel: 'scene-bg.jpg',
+        manifestRel: 'scene-bundle.json',
+        supportsAudioSync: true,
+        supportsMediaIntegration: true,
+        hasMotion: true,
+        audioMeta: { supported: true, visualizerType: 'bars', colors: ['#38BDF8'], barCount: 64, position: 'bottom' },
+        sizeBytes: 8,
+        extractorVersion: 6,
+      },
+      {
+        id: webId,
+        sourceKey: webId,
+        workshopId: '999002',
+        title: 'Web Visualizer',
+        kind: 'web',
+        originalType: 'web',
+        mediaRel: 'web/index.html',
+        previewRel: '',
+        supportsAudioSync: true,
+        hasMotion: true,
+        sizeBytes: 96,
+      }
+    );
+    vault.save();
+
+    const mockAudio = new MockAudioSync();
+    server = new AtelierServer({
+      store,
+      vault,
+      defaultSteamRoots: [],
+      audioSync: mockAudio,
+      detectAudioSyncCapability: () => ({ supported: true, cscPath: 'mock-csc', binaryPath: 'mock.exe', reason: '' }),
+    });
+    const { port, url: baseUrl } = await server.listen(0);
+
+    // 1. GET /api/audio/status returns { capability, status, latestFrame } and enforces Origin allowlist
+    const statusRes = await fetch(`${baseUrl}/api/audio/status`, {
+      headers: { Origin: 'vscode-file://vscode-app' },
+    });
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.headers.get('access-control-allow-origin'), 'vscode-file://vscode-app');
+    const statusJson = await statusRes.json();
+    assert.equal(statusJson.capability.supported, true);
+    assert.equal(statusJson.status.consumers, 0);
+    assert.equal(statusJson.latestFrame, null);
+
+    const badOriginStatus = await rawHttpRequest(port, 'GET', '/api/audio/status', {
+      Host: `127.0.0.1:${port}`,
+      Origin: 'https://evil.example.com',
+    });
+    assert.equal(badOriginStatus.status, 403);
+
+    const badOriginStream = await rawHttpRequest(port, 'GET', '/api/audio/stream', {
+      Host: `127.0.0.1:${port}`,
+      Origin: 'https://evil.example.com',
+    });
+    assert.equal(badOriginStream.status, 403);
+
+    // 2. PUT /api/config updates new audio/motion/host-i18n fields & syncs AudioSyncService
+    const cfgRes = await fetch(`${baseUrl}/api/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ui: { language: 'en', translateHostUi: false },
+        wallpaper: {
+          audioSync: true,
+          audioSensitivity: 1.85,
+          audioVisualizer: 'bars',
+          sceneMotion: true,
+          parallax: false,
+        },
+      }),
+    });
+    assert.equal(cfgRes.status, 200);
+    const cfgJson = await cfgRes.json();
+    assert.equal(cfgJson.config.ui.translateHostUi, false);
+    assert.equal(cfgJson.config.wallpaper.audioSensitivity, 1.85);
+    assert.equal(cfgJson.config.wallpaper.audioVisualizer, 'bars');
+    assert.equal(cfgJson.config.wallpaper.parallax, false);
+    assert.equal(cfgJson.audioSyncStatus.supported, true);
+    assert.equal(mockAudio.lastConfig.sensitivity, 1.85);
+    assert.equal(mockAudio.lastConfig.enabled, true);
+
+    // 3. Vault listing includes audioSyncStatus + manifestRel / supportsAudioSync / supportsMediaIntegration / hasMotion / audioMeta
+    const vaultRes = await (await fetch(`${baseUrl}/api/wallpapers`)).json();
+    assert.ok(vaultRes.audioSyncStatus);
+    const liveEntry = vaultRes.vault.find((v) => v.id === sceneId);
+    assert.equal(liveEntry.kind, 'scene-live');
+    assert.equal(liveEntry.manifestRel, 'scene-bundle.json');
+    assert.equal(liveEntry.supportsAudioSync, true);
+    assert.equal(liveEntry.supportsMediaIntegration, true);
+    assert.equal(liveEntry.hasMotion, true);
+    assert.equal(liveEntry.audioMeta.visualizerType, 'bars');
+
+    // 4. Safe serving of scene-bundle.json, assets/*, and baseImage under /api/wallpapers/:id/... + traversal protection
+    const bundleRes = await fetch(`${baseUrl}/api/wallpapers/${sceneId}/scene-bundle.json`);
+    assert.equal(bundleRes.status, 200);
+    assert.equal(bundleRes.headers.get('access-control-allow-origin'), '*');
+    const bundleJson = await bundleRes.json();
+    assert.equal(bundleJson.version, 6);
+    assert.equal(bundleJson.compositeMode, 'base-plus-fx');
+
+    const assetRes = await fetch(`${baseUrl}/api/wallpapers/${sceneId}/assets/particle.png`);
+    assert.equal(assetRes.status, 200);
+    assert.equal(assetRes.headers.get('content-type'), 'image/png');
+
+    const baseRes = await fetch(`${baseUrl}/api/wallpapers/${sceneId}/scene-bg.jpg`);
+    assert.equal(baseRes.status, 200);
+    assert.equal(baseRes.headers.get('content-type'), 'image/jpeg');
+
+    for (const evilPath of [
+      `/api/wallpapers/${sceneId}/assets/%2e%2e/%2e%2e/vault.json`,
+      `/api/wallpapers/${sceneId}/%2e%2e/vault.json`,
+      `/api/wallpapers/${sceneId}/assets/../../vault.json`,
+      `/api/media/${sceneId}/assets/%2e%2e/vault.json`,
+    ]) {
+      const evilRes = await rawHttpRequest(port, 'GET', evilPath, { Host: `127.0.0.1:${port}` });
+      assert.equal(evilRes.status, 403, `Expected 403 for traversal ${evilPath}, got ${evilRes.status}`);
+    }
+
+    // 5. Web wallpaper HTML receives wallpaperRegisterAudioListener postMessage bridge shim
+    const webHtmlRes = await fetch(`${baseUrl}/api/media/${webId}/web/index.html`);
+    assert.equal(webHtmlRes.status, 200);
+    const webHtml = await webHtmlRes.text();
+    assert.equal(webHtml.includes('wallpaperRegisterAudioListener'), true);
+    assert.equal(webHtml.includes('ag-atelier-audio'), true);
+
+    // 6. GET /api/audio/stream SSE consumer refcount + live frame streaming + detach cleanup
+    const sampleFrame = {
+      ts: 123456,
+      active: true,
+      rms: 0.42,
+      bass: 0.78,
+      mid: 0.35,
+      treble: 0.21,
+      beat: 0.9,
+      bands: Array.from({ length: 64 }, () => 0.25),
+      bands128: Array.from({ length: 128 }, () => 0.25),
+    };
+
+    const receivedFrame = await new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'GET',
+          path: '/api/audio/stream',
+          headers: {
+            Host: `127.0.0.1:${port}`,
+            Origin: 'app://antigravity',
+          },
+        },
+        (res) => {
+          assert.equal(res.statusCode, 200);
+          assert.equal(res.headers['content-type'].includes('text/event-stream'), true);
+          assert.equal(res.headers['access-control-allow-origin'], 'app://antigravity');
+          let buf = '';
+          res.on('data', (chunk) => {
+            buf += chunk.toString('utf8');
+            if (buf.includes(': connected') && mockAudio.consumers === 1 && !mockAudio.latestFrame) {
+              mockAudio.emitSampleFrame(sampleFrame);
+            }
+            const m = /data: (\{[^\n]+\})\n\n/.exec(buf);
+            if (m) {
+              const parsed = JSON.parse(m[1]);
+              req.destroy();
+              resolve(parsed);
+            }
+          });
+        }
+      );
+      req.on('error', (err) => {
+        if (err.code !== 'ECONNRESET') reject(err);
+      });
+      req.end();
+    });
+
+    assert.equal(receivedFrame.active, true);
+    assert.equal(receivedFrame.bass, 0.78);
+    assert.equal(receivedFrame.bands.length, 64);
+    assert.equal(receivedFrame.bands128.length, 128);
+
+    // Wait briefly for socket close event to propagate removeConsumer()
+    for (let i = 0; i < 20 && mockAudio.consumers > 0; i++) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    assert.equal(mockAudio.consumers, 0);
+
+    await server.close();
+    server = null;
+    assert.equal(mockAudio.stopped, true);
+
+    // 7. Verify real lazy dynamic import of src/wallpaper/audio-sync.mjs without mock DI
+    const realAudioServer = new AtelierServer({
+      store,
+      vault,
+      defaultSteamRoots: [],
+    });
+    try {
+      const { url: realUrl } = await realAudioServer.listen(0);
+      assert.equal(realAudioServer.audioSync, null, 'AudioSyncService must remain lazy until requested');
+      const realStatus = await (await fetch(`${realUrl}/api/audio/status`)).json();
+      assert.equal(typeof realStatus.capability.supported, 'boolean');
+      assert.equal(typeof realStatus.status.running, 'boolean');
+      assert.equal(realStatus.status.running, false);
+    } finally {
+      await realAudioServer.close();
+    }
+  } finally {
+    if (server) await server.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('in-app-runtime wires scene-live mount, audio SSE lifecycle, web iframe bridge, host-i18n hook, and has zero HTML sinks', async () => {
+  const runtimeSrc = fs.readFileSync(path.resolve(__dirname, '../src/runtime/in-app-runtime.js'), 'utf8');
+  const wpUiSrc = fs.readFileSync(path.resolve(__dirname, '../studio/wallpaper-ui.js'), 'utf8');
+  const appUiSrc = fs.readFileSync(path.resolve(__dirname, '../studio/app.js'), 'utf8');
+
+  // Hard security rule: zero innerHTML / outerHTML / insertAdjacentHTML sinks
+  for (const [label, src] of [
+    ['in-app-runtime.js', runtimeSrc],
+    ['studio/wallpaper-ui.js', wpUiSrc],
+    ['studio/app.js', appUiSrc],
+  ]) {
+    assert.equal(/\.\s*(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(src), false, `Forbidden HTML sink in ${label}`);
+  }
+
+  // Minimal safe DOM mock to verify scene-live + audio EventSource + host-i18n wiring
+  class MockEl {
+    constructor(tag) {
+      this.tagName = String(tag).toUpperCase();
+      this.nodeType = 1;
+      this.attrs = new Map();
+      this.style = {
+        props: new Map(),
+        setProperty: (k, v) => this.style.props.set(k, v),
+        getPropertyValue: (k) => this.style.props.get(k) || '',
+        removeProperty: (k) => this.style.props.delete(k),
+      };
+      this.children = [];
+      this.parentNode = null;
+      this.listeners = new Map();
+      this.className = '';
+      this.id = '';
+      this.dataset = {};
+      this.classList = {
+        contains: (c) => String(this.className).split(/\s+/).includes(c),
+        add: () => {},
+        remove: () => {},
+        toggle: () => {},
+      };
+    }
+    get isConnected() {
+      return Boolean(this.parentNode);
+    }
+    get firstChild() {
+      return this.children[0] || null;
+    }
+    setAttribute(k, v) {
+      this.attrs.set(k, String(v));
+      if (k === 'id') this.id = String(v);
+    }
+    getAttribute(k) {
+      return this.attrs.has(k) ? this.attrs.get(k) : null;
+    }
+    hasAttribute(k) {
+      return this.attrs.has(k);
+    }
+    removeAttribute(k) {
+      this.attrs.delete(k);
+    }
+    appendChild(child) {
+      if (child && typeof child === 'object') {
+        child.parentNode = this;
+        this.children.push(child);
+      }
+      return child;
+    }
+    insertBefore(child, ref) {
+      if (!child) return child;
+      child.parentNode = this;
+      const idx = ref ? this.children.indexOf(ref) : -1;
+      if (idx >= 0) this.children.splice(idx, 0, child);
+      else this.children.push(child);
+      return child;
+    }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) {
+        this.children.splice(idx, 1);
+        child.parentNode = null;
+      }
+      return child;
+    }
+    remove() {
+      if (this.parentNode) this.parentNode.removeChild(this);
+    }
+    addEventListener(ev, fn) {
+      if (!this.listeners.has(ev)) this.listeners.set(ev, []);
+      this.listeners.get(ev).push(fn);
+    }
+    removeEventListener(ev, fn) {
+      const arr = this.listeners.get(ev);
+      if (!arr) return;
+      const idx = arr.indexOf(fn);
+      if (idx >= 0) arr.splice(idx, 1);
+    }
+    attachShadow() {
+      const shadow = new MockEl('shadow-root');
+      shadow.parentNode = this;
+      return shadow;
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (n) => {
+        for (const c of n.children || []) {
+          if (
+            (sel.includes('.ag-atelier-wp-media') && c.classList?.contains('ag-atelier-wp-media')) ||
+            (sel === 'video' && c.tagName === 'VIDEO') ||
+            (sel === 'img' && c.tagName === 'IMG')
+          ) {
+            out.push(c);
+          }
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    }
+  }
+
+  const head = new MockEl('head');
+  const body = new MockEl('body');
+  const docEl = new MockEl('html');
+  docEl.appendChild(head);
+  docEl.appendChild(body);
+  const docListeners = new Map();
+
+  const findById = (node, id) => {
+    if (node.id === id) return node;
+    for (const c of node.children || []) {
+      const found = findById(c, id);
+      if (found) return found;
+    }
+    return null;
+  };
+
+  const esInstances = [];
+  class MockEventSource {
+    constructor(url) {
+      this.url = url;
+      this.readyState = 1;
+      this.closed = false;
+      this.onmessage = null;
+      this.onerror = null;
+      esInstances.push(this);
+    }
+    addEventListener() {}
+    close() {
+      this.closed = true;
+      this.readyState = 2;
+    }
+  }
+
+  const sceneMountCalls = [];
+  const sceneFrames = [];
+  let scenePaused = false;
+  let sceneDestroyed = false;
+
+  const hostI18nCalls = [];
+  let hostI18nDestroyed = false;
+
+  const webMessages = [];
+  const win = {
+    innerWidth: 1280,
+    innerHeight: 720,
+    EventSource: MockEventSource,
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    setTimeout,
+    clearTimeout,
+    addEventListener() {},
+    removeEventListener() {},
+    fetch: async (url) => {
+      if (String(url).includes('scene-bundle.json')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ version: 6, compositeMode: 'base-plus-fx', baseImage: 'scene-bg.jpg', layers: [] }),
+        };
+      }
+      return { ok: false, status: 404 };
+    },
+    __AG_ATELIER_SCENE_RENDERER__: {
+      mount(container, opts) {
+        sceneMountCalls.push({ container, opts });
+        return {
+          ready: Promise.resolve(),
+          setAudioFrame(frame) {
+            sceneFrames.push(frame);
+          },
+          setOptions() {},
+          setPaused(p) {
+            scenePaused = Boolean(p);
+          },
+          setMouse() {},
+          resize() {},
+          getStats() {
+            return { ok: true };
+          },
+          destroy() {
+            sceneDestroyed = true;
+          },
+        };
+      },
+    },
+    __AG_ATELIER_HOST_I18N__: {
+      setLanguage(lang, enabled) {
+        hostI18nCalls.push({ lang, enabled });
+      },
+      destroy() {
+        hostI18nDestroyed = true;
+      },
+    },
+    document: {
+      title: 'Antigravity',
+      hidden: false,
+      head,
+      body,
+      documentElement: docEl,
+      getElementById: (id) => findById(docEl, id),
+      createElement: (tag) => {
+        const node = new MockEl(tag);
+        if (String(tag).toLowerCase() === 'iframe') {
+          node.contentWindow = {
+            postMessage(payload) {
+              webMessages.push(payload);
+            },
+          };
+        }
+        return node;
+      },
+      createElementNS: (_ns, tag) => new MockEl(tag),
+      createTextNode: (txt) => ({ nodeType: 3, nodeValue: String(txt) }),
+      querySelector: (sel) => docEl.querySelector(sel),
+      querySelectorAll: (sel) => docEl.querySelectorAll(sel),
+      addEventListener: (ev, fn) => {
+        if (!docListeners.has(ev)) docListeners.set(ev, []);
+        docListeners.get(ev).push(fn);
+      },
+      removeEventListener: (ev, fn) => {
+        const arr = docListeners.get(ev);
+        if (!arr) return;
+        const idx = arr.indexOf(fn);
+        if (idx >= 0) arr.splice(idx, 1);
+      },
+    },
+  };
+  win.window = win;
+  win.globalThis = win;
+
+  vm.runInNewContext(runtimeSrc, win);
+  assert.ok(win.__AG_ATELIER__);
+
+  win.__AG_ATELIER__.applyUpdate({
+    studioUrl: 'http://127.0.0.1:19420',
+    compiledCss: 'body{}',
+    config: {
+      ui: { language: 'vi', showQuickLauncher: true, translateHostUi: true },
+      theme: { enabled: true, preset: 'midnight-glass', mode: 'dark', glassBlur: 18, customCssEnabled: false },
+      wallpaper: {
+        enabled: true,
+        activeId: 'wp-live-1',
+        opacity: 0.72,
+        blur: 0,
+        dim: 0.16,
+        fit: 'cover',
+        ecoMode: true,
+        audioSync: true,
+        audioSensitivity: 1.4,
+        audioVisualizer: 'auto',
+        sceneMotion: true,
+        parallax: true,
+      },
+      composer: { showContextMeter: false, showModelLogos: false },
+    },
+    vault: [
+      {
+        id: 'wp-live-1',
+        title: 'Lonely Cat',
+        kind: 'scene-live',
+        mediaRel: 'scene-bg.jpg',
+        manifestRel: 'scene-bundle.json',
+        supportsAudioSync: true,
+        hasMotion: true,
+        sizeBytes: 1234,
+      },
+    ],
+  });
+
+  // Let async scene-bundle.json fetch resolve
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.equal(hostI18nCalls.length >= 1, true);
+  assert.deepEqual(hostI18nCalls[hostI18nCalls.length - 1], { lang: 'vi', enabled: true });
+  assert.equal(sceneMountCalls.length, 1);
+  // AudioSyncService scales /api/audio/stream frames once; runtime passes 1.0 to prevent squaring
+  assert.equal(sceneMountCalls[0].opts.audioSensitivity, 1.0);
+  // baseImg uses crossOrigin='anonymous' to share CORS Blink MemoryCache with WebGL2 texture loads
+  const baseImgNode = findById(docEl, 'ag-atelier-wallpaper-root')?.querySelector?.('img');
+  assert.equal(baseImgNode?.crossOrigin, 'anonymous');
+
+  const audioEs = esInstances.find((e) => e.url === 'http://127.0.0.1:19420/api/audio/stream');
+  assert.ok(audioEs, 'Expected EventSource to connect to /api/audio/stream');
+  assert.equal(audioEs.closed, false);
+
+  // Incoming SSE audio frame flows into live scene controller
+  audioEs.onmessage({ data: JSON.stringify({ ts: 1, active: true, bass: 0.65, mid: 0.4, treble: 0.2, beat: 0.8, bands: [0.5], bands128: [] }) });
+  assert.equal(sceneFrames.length, 1);
+  assert.equal(sceneFrames[0].bass, 0.65);
+
+  // Hiding document immediately pauses WebGL scene & disconnects /api/audio/stream (0% idle overhead)
+  win.document.hidden = true;
+  for (const fn of docListeners.get('visibilitychange') || []) fn();
+  assert.equal(scenePaused, true);
+  assert.equal(audioEs.closed, true);
+
+  // Unhiding + switching to a web wallpaper bridges 128-float bands via postMessage
+  win.document.hidden = false;
+  win.__AG_ATELIER__.applyUpdate({
+    studioUrl: 'http://127.0.0.1:19420',
+    compiledCss: 'body{}',
+    config: {
+      ui: { language: 'en', showQuickLauncher: true, translateHostUi: true },
+      theme: { enabled: true, preset: 'midnight-glass', mode: 'dark', glassBlur: 18, customCssEnabled: false },
+      wallpaper: {
+        enabled: true,
+        activeId: 'wp-web-1',
+        opacity: 0.72,
+        blur: 0,
+        dim: 0.16,
+        fit: 'cover',
+        ecoMode: true,
+        audioSync: true,
+        audioSensitivity: 1.2,
+        audioVisualizer: 'auto',
+        sceneMotion: true,
+        parallax: true,
+      },
+      composer: { showContextMeter: false, showModelLogos: false },
+    },
+    vault: [
+      {
+        id: 'wp-web-1',
+        title: 'Web Audio',
+        kind: 'web',
+        mediaRel: 'web/index.html',
+        supportsAudioSync: true,
+        hasMotion: true,
+        sizeBytes: 512,
+      },
+    ],
+  });
+  const webAudioEs = esInstances.filter((e) => e.url === 'http://127.0.0.1:19420/api/audio/stream').pop();
+  assert.ok(webAudioEs && !webAudioEs.closed);
+  webAudioEs.onmessage({
+    data: JSON.stringify({
+      ts: 2,
+      active: true,
+      bass: 0.5,
+      mid: 0.3,
+      treble: 0.1,
+      beat: 0.7,
+      bands: Array.from({ length: 64 }, () => 0.4),
+    }),
+  });
+  assert.equal(webMessages.length >= 1, true);
+  assert.equal(webMessages[0].type, 'ag-atelier-audio');
+  assert.equal(webMessages[0].bands128.length, 128);
+
+  // Destroying runtime tears down scene renderer and host-i18n cleanly
+  win.__AG_ATELIER__.destroy();
+  assert.equal(sceneDestroyed, true);
+  assert.equal(hostI18nDestroyed, true);
+  assert.equal(webAudioEs.closed, true);
+});
+
+test('AtelierServer wires Auto-Update endpoints, config sync, SSE update-status, real lazy AutoUpdater, and Quick Panel .update-pill', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-update-api-'));
+  const dataDir = path.join(tempDir, 'data');
+  let server = null;
+
+  class MockAutoUpdater extends EventEmitter {
+    constructor() {
+      super();
+      this.autoUpdate = true;
+      this.checkCalls = [];
+      this.applyCalls = [];
+      this.periodicStarted = false;
+      this.stopped = false;
+      this.nextApplyResult = null;
+      this.status = {
+        currentVersion: '1.0.0',
+        currentSha: '1111111111111111111111111111111111111111',
+        latestVersion: null,
+        latestSha: null,
+        latestTag: null,
+        releaseUrl: null,
+        releaseNotes: null,
+        publishedAt: null,
+        updateAvailable: false,
+        restartRequired: false,
+        state: 'idle',
+        progress: 0,
+        error: null,
+        lastCheckedAt: null,
+        autoUpdate: true,
+        installMode: 'git',
+      };
+    }
+    getStatus() {
+      return { ...this.status };
+    }
+    setAutoUpdate(enabled) {
+      this.autoUpdate = Boolean(enabled);
+      this.status.autoUpdate = this.autoUpdate;
+      this.emit('status', this.getStatus());
+      return this.getStatus();
+    }
+    async checkForUpdates(opts = {}) {
+      this.checkCalls.push(opts);
+      this.status = {
+        ...this.status,
+        latestVersion: '2.1.0',
+        latestSha: '2222222222222222222222222222222222222222',
+        latestTag: 'v2.1.0',
+        updateAvailable: true,
+        state: 'available',
+        lastCheckedAt: '2026-11-28T00:00:00.000Z',
+      };
+      this.emit('status', this.getStatus());
+      return this.getStatus();
+    }
+    async applyUpdate(opts = {}) {
+      this.applyCalls.push(opts);
+      if (this.nextApplyResult) {
+        const res = this.nextApplyResult;
+        this.nextApplyResult = null;
+        return res;
+      }
+      this.status = {
+        ...this.status,
+        currentVersion: '2.1.0',
+        updateAvailable: false,
+        restartRequired: true,
+        state: opts.restartDaemon || opts.restartAntigravity ? 'restarting' : 'up-to-date',
+        progress: 100,
+      };
+      this.emit('status', this.getStatus());
+      return {
+        ok: true,
+        updatedVersion: '2.1.0',
+        updatedSha: '2222222222222222222222222222222222222222',
+        restarting: Boolean(opts.restartDaemon || opts.restartAntigravity),
+        status: this.getStatus(),
+      };
+    }
+    startPeriodicChecks() {
+      this.periodicStarted = true;
+    }
+    stop() {
+      this.stopped = true;
+    }
+  }
+
+  try {
+    const store = new ConfigStore({ dataDir });
+    store.load();
+    const vault = new WallpaperVault(store.paths.wallpapersDir);
+    vault.load();
+
+    const mockUpdater = new MockAutoUpdater();
+    let cdpSyncCount = 0;
+    const mockInjector = {
+      getStatus: () => ({ connected: true, port: 9222, targetCount: 1 }),
+      syncAuto: async () => {
+        cdpSyncCount++;
+        return { connected: true, port: 9222, targetCount: 1 };
+      },
+    };
+
+    server = new AtelierServer({
+      store,
+      vault,
+      injector: mockInjector,
+      defaultSteamRoots: [],
+      autoUpdater: mockUpdater,
+    });
+    const { port, url: baseUrl } = await server.listen(0);
+
+    // 1. Periodic checks are skipped automatically in test context
+    assert.equal(mockUpdater.periodicStarted, false);
+
+    // 2. GET /api/update/status honors Origin allowlist and returns updater snapshot
+    const statusRes = await fetch(`${baseUrl}/api/update/status`, {
+      headers: { Origin: 'vscode-file://vscode-app' },
+    });
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.headers.get('access-control-allow-origin'), 'vscode-file://vscode-app');
+    const statusJson = await statusRes.json();
+    assert.equal(statusJson.currentVersion, '1.0.0');
+    assert.equal(statusJson.updateAvailable, false);
+    assert.equal(statusJson.autoUpdate, true);
+
+    const badOriginRes = await rawHttpRequest(port, 'GET', '/api/update/status', {
+      Host: `127.0.0.1:${port}`,
+      Origin: 'https://evil.example.com',
+    });
+    assert.equal(badOriginRes.status, 403);
+
+    // 3. GET /api/config includes updateStatus, and PUT /api/config syncs ui.autoUpdate
+    const initCfg = await (await fetch(`${baseUrl}/api/config`)).json();
+    assert.equal(initCfg.config.ui.autoUpdate, true);
+    assert.equal(initCfg.updateStatus.currentVersion, '1.0.0');
+
+    const putCfg = await (
+      await fetch(`${baseUrl}/api/config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ui: { autoUpdate: false } }),
+      })
+    ).json();
+    assert.equal(putCfg.config.ui.autoUpdate, false);
+    assert.equal(mockUpdater.autoUpdate, false);
+    assert.equal(putCfg.updateStatus.autoUpdate, false);
+
+    // 4. POST /api/update/check broadcasts SSE `update-status` event & triggers CDP sync
+    const sseReceived = new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'GET',
+          path: '/api/events',
+          headers: { Host: `127.0.0.1:${port}` },
+        },
+        (res) => {
+          let buf = '';
+          res.on('data', (chunk) => {
+            buf += chunk.toString('utf8');
+            if (buf.includes('event: connected') && mockUpdater.checkCalls.length === 0) {
+              fetch(`${baseUrl}/api/update/check`, { method: 'POST' }).catch(reject);
+            }
+            const m = /event: update-status\ndata: (\{[^\n]+\})\n\n/.exec(buf);
+            if (m) {
+              req.destroy();
+              resolve(JSON.parse(m[1]));
+            }
+          });
+        }
+      );
+      req.on('error', (err) => {
+        if (err.code !== 'ECONNRESET') reject(err);
+      });
+      req.end();
+    });
+
+    const sseStatus = await sseReceived;
+    assert.equal(mockUpdater.checkCalls.length, 1);
+    assert.equal(mockUpdater.checkCalls[0].force, true);
+    assert.equal(sseStatus.updateAvailable, true);
+    assert.equal(sseStatus.latestVersion, '2.1.0');
+    assert.equal(cdpSyncCount >= 1, true);
+
+    // 5. POST /api/update/apply forwards flags & maps ok:false to 409
+    mockUpdater.nextApplyResult = {
+      ok: false,
+      code: 'DIRTY_WORKTREE',
+      error: 'Uncommitted changes',
+      status: { ...mockUpdater.getStatus(), state: 'error', error: 'Uncommitted changes' },
+    };
+    const conflictRes = await fetch(`${baseUrl}/api/update/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restartAntigravity: true }),
+    });
+    assert.equal(conflictRes.status, 409);
+    const conflictJson = await conflictRes.json();
+    assert.equal(conflictJson.code, 'DIRTY_WORKTREE');
+
+    const applyRes = await fetch(`${baseUrl}/api/update/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restartAntigravity: true, restartDaemon: true, dryRun: false, force: true }),
+    });
+    assert.equal(applyRes.status, 200);
+    const applyJson = await applyRes.json();
+    assert.equal(applyJson.ok, true);
+    assert.equal(applyJson.restarting, true);
+    assert.deepEqual(mockUpdater.applyCalls[mockUpdater.applyCalls.length - 1], {
+      restartAntigravity: true,
+      restartDaemon: true,
+      dryRun: false,
+      force: true,
+    });
+
+    await server.close();
+    server = null;
+    assert.equal(mockUpdater.stopped, true);
+
+    // 6. Verify real lazy dynamic import of src/updater/auto-updater.mjs without mock DI
+    const realServer = new AtelierServer({
+      store,
+      vault,
+      defaultSteamRoots: [],
+    });
+    try {
+      const { url: realUrl } = await realServer.listen(0);
+      assert.equal(realServer.autoUpdater, null, 'AutoUpdater must remain lazy until requested in test mode');
+      const realStatus = await (await fetch(`${realUrl}/api/update/status`)).json();
+      assert.equal(typeof realStatus.currentVersion, 'string');
+      assert.equal(realStatus.state, 'idle');
+      assert.equal(realStatus.updateAvailable, false);
+      assert.equal(realStatus.restartRequired, false);
+      assert.equal(realStatus.installMode === 'git' || realStatus.installMode === 'zip', true);
+    } finally {
+      await realServer.close();
+    }
+  } finally {
+    if (server) await server.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+
+  // 7. Quick Panel .update-pill visibility, placement right before .lang-wrap, and 1-click apply
+  const runtimeSrc = fs.readFileSync(path.resolve(__dirname, '../src/runtime/in-app-runtime.js'), 'utf8');
+  class QpEl {
+    constructor(tag) {
+      this.tagName = String(tag).toUpperCase();
+      this.nodeType = 1;
+      this.attrs = new Map();
+      this.style = {
+        display: '',
+        props: new Map(),
+        setProperty: (k, v) => this.style.props.set(k, v),
+        getPropertyValue: (k) => this.style.props.get(k) || '',
+        removeProperty: (k) => this.style.props.delete(k),
+      };
+      this.children = [];
+      this.parentNode = null;
+      this.listeners = new Map();
+      this.className = '';
+      this.id = '';
+      this.textContent = '';
+      this.hidden = false;
+      this.disabled = false;
+      this.title = '';
+      this.dataset = {};
+      this.shadowRoot = null;
+      this.classList = {
+        contains: (c) => String(this.className).split(/\s+/).filter(Boolean).includes(c),
+        add: (...cs) => {
+          const set = new Set(String(this.className).split(/\s+/).filter(Boolean));
+          for (const c of cs) set.add(c);
+          this.className = Array.from(set).join(' ');
+        },
+        remove: (...cs) => {
+          const set = new Set(String(this.className).split(/\s+/).filter(Boolean));
+          for (const c of cs) set.delete(c);
+          this.className = Array.from(set).join(' ');
+        },
+        toggle: (c, force) => {
+          const has = this.classList.contains(c);
+          const next = force === undefined ? !has : Boolean(force);
+          if (next) this.classList.add(c);
+          else this.classList.remove(c);
+          return next;
+        },
+      };
+    }
+    get isConnected() {
+      return Boolean(this.parentNode);
+    }
+    get firstChild() {
+      return this.children[0] || null;
+    }
+    setAttribute(k, v) {
+      this.attrs.set(k, String(v));
+      if (k === 'id') this.id = String(v);
+      if (k === 'class') this.className = String(v);
+    }
+    getAttribute(k) {
+      return this.attrs.has(k) ? this.attrs.get(k) : null;
+    }
+    hasAttribute(k) {
+      return this.attrs.has(k);
+    }
+    removeAttribute(k) {
+      this.attrs.delete(k);
+    }
+    appendChild(child) {
+      if (child && typeof child === 'object') {
+        child.parentNode = this;
+        this.children.push(child);
+      }
+      return child;
+    }
+    insertBefore(child, ref) {
+      if (!child) return child;
+      child.parentNode = this;
+      const idx = ref ? this.children.indexOf(ref) : -1;
+      if (idx >= 0) this.children.splice(idx, 0, child);
+      else this.children.push(child);
+      return child;
+    }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) {
+        this.children.splice(idx, 1);
+        child.parentNode = null;
+      }
+      return child;
+    }
+    remove() {
+      if (this.parentNode) this.parentNode.removeChild(this);
+    }
+    addEventListener(ev, fn) {
+      if (!this.listeners.has(ev)) this.listeners.set(ev, []);
+      this.listeners.get(ev).push(fn);
+    }
+    removeEventListener(ev, fn) {
+      const arr = this.listeners.get(ev);
+      if (!arr) return;
+      const idx = arr.indexOf(fn);
+      if (idx >= 0) arr.splice(idx, 1);
+    }
+    click() {
+      const fns = this.listeners.get('click') || [];
+      for (const fn of fns) fn({ stopPropagation() {}, preventDefault() {}, target: this });
+    }
+    attachShadow() {
+      const shadow = new QpEl('shadow-root');
+      shadow.parentNode = this;
+      this.shadowRoot = shadow;
+      return shadow;
+    }
+    _matches(sel) {
+      if (sel.startsWith('.')) {
+        return this.classList.contains(sel.slice(1));
+      }
+      if (sel.startsWith('#')) {
+        return this.id === sel.slice(1);
+      }
+      return this.tagName === sel.toUpperCase();
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (n) => {
+        for (const c of n.children || []) {
+          if (c._matches && c._matches(sel)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    }
+  }
+
+  const head = new QpEl('head');
+  const body = new QpEl('body');
+  const docEl = new QpEl('html');
+  docEl.appendChild(head);
+  docEl.appendChild(body);
+  const findById = (n, id) => {
+    if (n.id === id) return n;
+    for (const c of n.children || []) {
+      const r = findById(c, id);
+      if (r) return r;
+    }
+    return null;
+  };
+
+  const fetchCalls = [];
+  const qpWin = {
+    innerWidth: 1280,
+    innerHeight: 720,
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    setTimeout,
+    clearTimeout,
+    addEventListener() {},
+    removeEventListener() {},
+    fetch: async (url, init) => {
+      fetchCalls.push({ url, init });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, restarting: true, status: { state: 'restarting', restartRequired: true } }),
+      };
+    },
+    document: {
+      title: 'Antigravity',
+      hidden: false,
+      head,
+      body,
+      documentElement: docEl,
+      getElementById: (id) => findById(docEl, id),
+      createElement: (tag) => new QpEl(tag),
+      createElementNS: (_ns, tag) => new QpEl(tag),
+      createTextNode: (txt) => ({ nodeType: 3, nodeValue: String(txt) }),
+      querySelector: (sel) => docEl.querySelector(sel),
+      querySelectorAll: (sel) => docEl.querySelectorAll(sel),
+      addEventListener() {},
+      removeEventListener() {},
+    },
+  };
+  qpWin.window = qpWin;
+  qpWin.globalThis = qpWin;
+
+  vm.runInNewContext(runtimeSrc, qpWin);
+  const basePayload = {
+    studioUrl: 'http://127.0.0.1:19420',
+    compiledCss: 'body{}',
+    config: {
+      ui: { language: 'en', showQuickLauncher: true, translateHostUi: true, autoUpdate: true },
+      theme: { enabled: true, preset: 'midnight-glass', mode: 'dark', glassBlur: 18, customCssEnabled: false },
+      wallpaper: { enabled: false, activeId: '', opacity: 0.72, blur: 0, dim: 0.16, fit: 'cover', ecoMode: true },
+      composer: { showContextMeter: false, showModelLogos: false },
+    },
+    vault: [],
+  };
+
+  // Up-to-date: .update-pill must stay hidden
+  qpWin.__AG_ATELIER__.applyUpdate({
+    ...basePayload,
+    updateStatus: { currentVersion: '1.0.0', latestVersion: '1.0.0', updateAvailable: false, restartRequired: false, state: 'up-to-date' },
+  });
+  const panelHost = findById(docEl, 'ag-atelier-panel-host');
+  assert.ok(panelHost?.shadowRoot);
+  const launcherBtn = panelHost.shadowRoot.querySelector('.launcher');
+  assert.ok(launcherBtn);
+  launcherBtn.click();
+  const headActions = panelHost.shadowRoot.querySelector('.head-actions');
+  assert.ok(headActions);
+  assert.equal(headActions.children[0].classList.contains('update-pill'), true);
+  assert.equal(headActions.children[1].classList.contains('lang-wrap'), true);
+  const updatePill = headActions.children[0];
+  assert.equal(updatePill.hidden, true);
+  assert.equal(updatePill.style.display, 'none');
+
+  // Update available: .update-pill becomes visible with "Update"
+  qpWin.__AG_ATELIER__.applyUpdate({
+    ...basePayload,
+    updateStatus: { currentVersion: '1.0.0', latestVersion: '2.1.0', updateAvailable: true, restartRequired: false, state: 'available' },
+  });
+  assert.equal(updatePill.hidden, false);
+  assert.equal(updatePill.style.display, 'inline-flex');
+  assert.equal(updatePill.querySelector('.update-pill-label').textContent, 'Update');
+
+  // Restart required (background auto-update completed): .update-pill shows restart label
+  qpWin.__AG_ATELIER__.applyUpdate({
+    ...basePayload,
+    updateStatus: { currentVersion: '2.1.0', latestVersion: '2.1.0', updateAvailable: false, restartRequired: true, state: 'up-to-date' },
+  });
+  assert.equal(updatePill.hidden, false);
+  assert.equal(updatePill.style.display, 'inline-flex');
+  assert.equal(updatePill.querySelector('.update-pill-label').textContent, 'Restart');
+
+  // Click .update-pill -> POST /api/update/apply with { restartAntigravity: true } -> label becomes "Restarting…"
+  updatePill.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const applyCall = fetchCalls.find((c) => String(c.url) === 'http://127.0.0.1:19420/api/update/apply');
+  assert.ok(applyCall, 'Expected .update-pill click to call POST /api/update/apply');
+  assert.equal(applyCall.init.method, 'POST');
+  assert.deepEqual(JSON.parse(applyCall.init.body), { restartAntigravity: true });
+  assert.equal(updatePill.querySelector('.update-pill-label').textContent, 'Restarting…');
+
+  qpWin.__AG_ATELIER__.destroy();
 });

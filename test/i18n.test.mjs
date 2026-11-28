@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { DICT, LANGUAGES } from '../studio/i18n.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 function assertDeepParity(a, b, langLabel, trail = '') {
   const keysA = Object.keys(a).sort();
@@ -66,4 +72,88 @@ test('Auto-Start with Antigravity keys exist in both English and Vietnamese', ()
   assert.equal(typeof DICT.vi.toast.autostartEnabled, 'string');
   assert.equal(typeof DICT.en.toast.autostartDisabled, 'string');
   assert.equal(typeof DICT.vi.toast.autostartDisabled, 'string');
+});
+
+test('Music Sync & Live Scene Motion keys exist in all 6 Studio languages and in Quick Panel runtime I18N', () => {
+  const requiredWpKeys = [
+    'audioMotionTitle',
+    'audioSync',
+    'audioSyncDesc',
+    'audioSensitivity',
+    'audioVisualizer',
+    'vizAuto',
+    'vizBars',
+    'vizRing',
+    'vizGlow',
+    'vizOff',
+    'sceneMotion',
+    'sceneMotionDesc',
+    'parallax',
+    'parallaxDesc',
+    'badgeAudioSync',
+    'badgeLiveScene',
+    'audioStatusActive',
+    'audioStatusListening',
+    'audioStatusOff',
+    'audioStatusUnsupported',
+  ];
+
+  for (const lang of LANGUAGES) {
+    for (const key of requiredWpKeys) {
+      const val = DICT[lang.code]?.wp?.[key];
+      assert.equal(typeof val, 'string', `Missing DICT.${lang.code}.wp.${key}`);
+      assert.equal(val.trim().length > 0, true, `Empty DICT.${lang.code}.wp.${key}`);
+    }
+  }
+
+  // Verify Quick Panel embedded I18N contains audioSync & sceneMotion for all 6 languages
+  const runtimeSrc = fs.readFileSync(path.resolve(__dirname, '../src/runtime/in-app-runtime.js'), 'utf8');
+  const audioSyncMatches = runtimeSrc.match(/\baudioSync\s*:\s*'[^']+'/g) || [];
+  const sceneMotionMatches = runtimeSrc.match(/\bsceneMotion\s*:\s*'[^']+'/g) || [];
+  assert.equal(audioSyncMatches.length >= 6, true, `Expected >=6 audioSync translations in in-app-runtime.js, got ${audioSyncMatches.length}`);
+  assert.equal(sceneMotionMatches.length >= 6, true, `Expected >=6 sceneMotion translations in in-app-runtime.js, got ${sceneMotionMatches.length}`);
+});
+
+test('Auto-Update & 1-Click Update keys exist across all 6 Studio languages and in Quick Panel runtime I18N', () => {
+  const requiredStatusKeys = [
+    'updateTitle',
+    'autoUpdateTitle',
+    'autoUpdateDesc',
+    'checkUpdateBtn',
+    'checkingUpdateBtn',
+    'updateBtn',
+    'updateVersionBtn',
+    'restartToUpdateBtn',
+    'updatingBtn',
+    'restartingBtn',
+    'updateAvailableTag',
+    'restartRequiredTag',
+    'upToDateTag',
+  ];
+  const requiredToastKeys = [
+    'upToDateToast',
+    'updateFoundToast',
+    'updateApplyingToast',
+    'updateRestartingToast',
+    'updateFailedToast',
+  ];
+
+  for (const lang of LANGUAGES) {
+    for (const key of requiredStatusKeys) {
+      const val = DICT[lang.code]?.status?.[key];
+      assert.equal(typeof val, 'string', `Missing DICT.${lang.code}.status.${key}`);
+      assert.equal(val.trim().length > 0, true, `Empty DICT.${lang.code}.status.${key}`);
+    }
+    for (const key of requiredToastKeys) {
+      const val = DICT[lang.code]?.toast?.[key];
+      assert.equal(typeof val, 'string', `Missing DICT.${lang.code}.toast.${key}`);
+      assert.equal(val.trim().length > 0, true, `Empty DICT.${lang.code}.toast.${key}`);
+    }
+  }
+
+  const runtimeSrc = fs.readFileSync(path.resolve(__dirname, '../src/runtime/in-app-runtime.js'), 'utf8');
+  for (const key of ['updateBtn', 'restartToUpdateBtn', 'updatingBtn', 'restartingBtn', 'updateFailed']) {
+    const matches = runtimeSrc.match(new RegExp(`\\b${key}\\s*:\\s*'[^']+'`, 'g')) || [];
+    assert.equal(matches.length >= 6, true, `Expected >=6 ${key} translations in in-app-runtime.js, got ${matches.length}`);
+  }
 });

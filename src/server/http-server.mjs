@@ -45,6 +45,14 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const STUDIO_DIR = path.join(REPO_ROOT, 'studio');
 const ASSETS_DIR = path.join(REPO_ROOT, 'assets');
+const REPO_PKG_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+    return typeof pkg?.version === 'string' && pkg.version ? pkg.version : '1.0.0';
+  } catch {
+    return '1.0.0';
+  }
+})();
 
 const ALLOWED_HOST_RE = /^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i;
 const ALLOWED_ORIGIN_RE = /^(?:https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?|app:\/\/.*|vscode-file:\/\/.*|file:\/\/.*|null)$/i;
@@ -53,6 +61,25 @@ const MAX_JSON_BODY = 1024 * 1024; // 1 MiB
 export const MAX_MEDIA_UPLOAD_BODY = MAX_UPLOAD_BYTES; // 512 MiB
 const MAX_JSON_UPLOAD_BODY = 64 * 1024 * 1024; // 64 MiB for legacy JSON base64 payloads
 const MAX_HOT_MEDIA_CACHE_BYTES = 20 * 1024 * 1024; // 20 MiB RAM hot cache for active wallpaper
+const WE_AUDIO_SHIM_SCRIPT =
+  '<script data-ag-we-audio-shim="1">(function(){if(window.__AG_WE_AUDIO_SHIM__)return;window.__AG_WE_AUDIO_SHIM__=1;var ls=[];window.wallpaperRegisterAudioListener=function(fn){if(typeof fn==="function"&&ls.indexOf(fn)<0)ls.push(fn);};window.addEventListener("message",function(e){var d=e&&e.data;if(!d||d.type!=="ag-atelier-audio"||!Array.isArray(d.bands128))return;for(var i=0;i<ls.length;i++){try{ls[i](d.bands128);}catch(_){}}});})();</script>';
+
+function injectWebAudioBridgeShim(html) {
+  const src = String(html || '');
+  if (!src || src.includes('data-ag-we-audio-shim="1"')) return src;
+  if (/<head(?:\s[^>]*)?>/i.test(src)) {
+    return src.replace(/<head(?:\s[^>]*)?>/i, (m) => `${m}${WE_AUDIO_SHIM_SCRIPT}`);
+  }
+  if (/<html(?:\s[^>]*)?>/i.test(src)) {
+    return src.replace(/<html(?:\s[^>]*)?>/i, (m) => `${m}${WE_AUDIO_SHIM_SCRIPT}`);
+  }
+  return `${WE_AUDIO_SHIM_SCRIPT}${src}`;
+}
+
+function hasRawTraversalSegment(rawUrl) {
+  const pathPart = String(rawUrl || '').split('?')[0];
+  return /(?:^|\/)\.\.(?:\/|$)|%2e%2e|%5c|\\/i.test(pathPart);
+}
 
 function createHttpError(statusCode, message, code) {
   const err = new Error(message);
@@ -662,6 +689,23 @@ export class AtelierServer {
     this.server = null;
     this.port = null;
     this.sseClients = new Set();
+    this.audioSseClients = new Set();
+    this.audioSyncBinDir = path.join(this.store.paths.dataDir, 'bin');
+    this.audioSync = options.audioSync || null;
+    this.audioCapabilityDetector =
+      typeof options.detectAudioSyncCapability === 'function' ? options.detectAudioSyncCapability : null;
+    this._audioSyncModule = null;
+    this._audioSyncModulePromise = null;
+    this._audioFrameListener = null;
+    this._audioCapabilityCache = null;
+    this.autoUpdater = options.autoUpdater || null;
+    this.disableAutoUpdateCheck = Boolean(
+      options.disableAutoUpdateCheck || options.autoUpdateCheck === false || process.env.NODE_TEST_CONTEXT
+    );
+    this._autoUpdaterModule = null;
+    this._autoUpdaterModulePromise = null;
+    this._autoUpdaterStatusListener = null;
+    this._lastUpdateCdpSig = '';
     this.heartbeatTimer = null;
     this.weIndex = new Map(); // item.id -> scanned item
     this.lastScan = null;
@@ -1119,6 +1163,266 @@ export class AtelierServer {
     };
   }
 
+  async ensureAudioSyncModule() {
+    if (this._audioSyncModule) return this._audioSyncModule;
+    if (!this._audioSyncModulePromise) {
+      this._audioSyncModulePromise = import('../wallpaper/audio-sync.mjs')
+        .then((mod) => {
+          this._audioSyncModule = mod;
+          return mod;
+        })
+        .catch(() => null);
+    }
+    return this._audioSyncModulePromise;
+  }
+
+  _attachAudioSyncListener(service) {
+    if (!service || typeof service.on !== 'function' || this._audioFrameListener) return;
+    this._audioFrameListener = (frame) => {
+      this._broadcastAudioFrame(frame);
+    };
+    service.on('frame', this._audioFrameListener);
+  }
+
+  _broadcastAudioFrame(frame) {
+    if (this.audioSseClients.size === 0 || !frame) return;
+    let payload;
+    try {
+      payload = `data: ${JSON.stringify(frame)}\n\n`;
+    } catch {
+      return;
+    }
+    for (const client of this.audioSseClients) {
+      if (!client || client.writableEnded || client.destroyed) {
+        this.audioSseClients.delete(client);
+        continue;
+      }
+      try {
+        client.write(payload);
+      } catch {
+        this.audioSseClients.delete(client);
+      }
+    }
+  }
+
+  async ensureAudioSync() {
+    if (this.audioSync) {
+      this._attachAudioSyncListener(this.audioSync);
+      return this.audioSync;
+    }
+    const mod = await this.ensureAudioSyncModule();
+    if (!mod || typeof mod.AudioSyncService !== 'function') {
+      return null;
+    }
+    const wpCfg = this.store.get()?.wallpaper || {};
+    this.audioSync = new mod.AudioSyncService({
+      binDir: this.audioSyncBinDir,
+      sensitivity: Number(wpCfg.audioSensitivity ?? 1.2),
+    });
+    if (typeof this.audioSync.setConfig === 'function') {
+      this.audioSync.setConfig({
+        enabled: wpCfg.audioSync !== false,
+        sensitivity: Number(wpCfg.audioSensitivity ?? 1.2),
+      });
+    }
+    this._attachAudioSyncListener(this.audioSync);
+    return this.audioSync;
+  }
+
+  syncAudioConfig(cfg = null) {
+    if (!this.audioSync || typeof this.audioSync.setConfig !== 'function') return;
+    const wpCfg = (cfg || this.store.get())?.wallpaper || {};
+    try {
+      this.audioSync.setConfig({
+        enabled: wpCfg.audioSync !== false,
+        sensitivity: Number(wpCfg.audioSensitivity ?? 1.2),
+      });
+    } catch {
+      // Non-fatal audio config sync error
+    }
+  }
+
+  getAudioSyncSummary(config = null) {
+    const wpCfg = (config || this.store.get())?.wallpaper || {};
+    const supported = this._audioCapabilityCache
+      ? Boolean(this._audioCapabilityCache.supported)
+      : this.audioSync && typeof this.audioSync.getStatus === 'function'
+        ? this.audioSync.getStatus()?.supported !== false
+        : process.platform === 'win32';
+    return {
+      supported,
+      enabled: wpCfg.audioSync !== false,
+      sensitivity: Number(wpCfg.audioSensitivity ?? 1.2),
+      visualizer: wpCfg.audioVisualizer || 'auto',
+    };
+  }
+
+  async getAudioStatusPayload() {
+    const mod = await this.ensureAudioSyncModule();
+    let capability;
+    try {
+      if (this.audioCapabilityDetector) {
+        capability = this.audioCapabilityDetector(this.audioSyncBinDir);
+      } else if (mod && typeof mod.detectAudioSyncCapability === 'function') {
+        capability = mod.detectAudioSyncCapability(this.audioSyncBinDir);
+      } else {
+        capability = {
+          supported: false,
+          cscPath: '',
+          binaryPath: path.join(this.audioSyncBinDir, 'atelier-audio-tap.exe'),
+          reason: 'Audio sync engine unavailable',
+        };
+      }
+    } catch (err) {
+      capability = {
+        supported: false,
+        cscPath: '',
+        binaryPath: path.join(this.audioSyncBinDir, 'atelier-audio-tap.exe'),
+        reason: err?.message || 'Audio sync capability check failed',
+      };
+    }
+    this._audioCapabilityCache = capability;
+
+    const wpCfg = this.store.get()?.wallpaper || {};
+    const status =
+      this.audioSync && typeof this.audioSync.getStatus === 'function'
+        ? this.audioSync.getStatus()
+        : {
+            running: false,
+            active: false,
+            consumers: this.audioSseClients.size,
+            supported: Boolean(capability?.supported),
+            enabled: wpCfg.audioSync !== false,
+            sensitivity: Number(wpCfg.audioSensitivity ?? 1.2),
+          };
+    const latestFrame =
+      this.audioSync && typeof this.audioSync.getLatestFrame === 'function'
+        ? this.audioSync.getLatestFrame()
+        : null;
+    return { capability, status, latestFrame };
+  }
+
+  formatVaultList() {
+    return this.vault.list().map((item) => {
+      const hasMotion =
+        typeof item.hasMotion === 'boolean'
+          ? item.hasMotion
+          : Boolean(
+              item.kind === 'video' ||
+                item.kind === 'web' ||
+                item.kind === 'scene-live' ||
+                item.kind === 'scene-bundle' ||
+                item.kind === 'scene-spritesheet'
+            );
+      const supportsAudioSync = Boolean(item.supportsAudioSync || item.audioMeta?.supported);
+      const supportsMediaIntegration = Boolean(item.supportsMediaIntegration);
+      const manifestRel =
+        typeof item.manifestRel === 'string' && item.manifestRel
+          ? item.manifestRel
+          : item.kind === 'scene-live' || item.kind === 'scene-bundle'
+            ? 'scene-bundle.json'
+            : '';
+      return {
+        ...item,
+        supportsAudioSync,
+        supportsMediaIntegration,
+        hasMotion,
+        ...(manifestRel ? { manifestRel } : {}),
+        ...(item.audioMeta ? { audioMeta: item.audioMeta } : {}),
+      };
+    });
+  }
+
+  async ensureAutoUpdaterModule() {
+    if (this._autoUpdaterModule) return this._autoUpdaterModule;
+    if (!this._autoUpdaterModulePromise) {
+      this._autoUpdaterModulePromise = import('../updater/auto-updater.mjs')
+        .then((mod) => {
+          this._autoUpdaterModule = mod;
+          return mod;
+        })
+        .catch(() => null);
+    }
+    return this._autoUpdaterModulePromise;
+  }
+
+  _attachAutoUpdaterListener(updater) {
+    if (!updater || typeof updater.on !== 'function' || this._autoUpdaterStatusListener) return;
+    this._autoUpdaterStatusListener = (status) => {
+      if (!status || typeof status !== 'object') return;
+      this.broadcast('update-status', status);
+      const sig = `${status.state || ''}|${Boolean(status.updateAvailable)}|${Boolean(status.restartRequired)}|${status.latestVersion || ''}|${status.currentVersion || ''}`;
+      if (sig !== this._lastUpdateCdpSig) {
+        this._lastUpdateCdpSig = sig;
+        if (
+          status.updateAvailable ||
+          status.restartRequired ||
+          status.state === 'up-to-date' ||
+          status.state === 'restarting' ||
+          status.state === 'error'
+        ) {
+          this.syncCdpIfConfigured().catch(() => {});
+        }
+      }
+    };
+    updater.on('status', this._autoUpdaterStatusListener);
+  }
+
+  async ensureAutoUpdater() {
+    if (this.autoUpdater) {
+      this._attachAutoUpdaterListener(this.autoUpdater);
+      return this.autoUpdater;
+    }
+    const mod = await this.ensureAutoUpdaterModule();
+    if (!mod || typeof mod.AutoUpdater !== 'function') {
+      return null;
+    }
+    const cfg = this.store.get();
+    this.autoUpdater = new mod.AutoUpdater({
+      repoRoot: REPO_ROOT,
+      dataDir: this.store.paths.dataDir,
+      autoUpdate: cfg?.ui?.autoUpdate !== false,
+      ...(typeof this.fetchImpl === 'function' ? { fetchImpl: this.fetchImpl } : {}),
+    });
+    this._attachAutoUpdaterListener(this.autoUpdater);
+    return this.autoUpdater;
+  }
+
+  syncAutoUpdaterConfig(cfg = null) {
+    if (!this.autoUpdater || typeof this.autoUpdater.setAutoUpdate !== 'function') return;
+    const enabled = (cfg || this.store.get())?.ui?.autoUpdate !== false;
+    try {
+      this.autoUpdater.setAutoUpdate(enabled);
+    } catch {
+      // Non-fatal auto-updater config sync error
+    }
+  }
+
+  getUpdateStatusSnapshot(config = null) {
+    if (this.autoUpdater && typeof this.autoUpdater.getStatus === 'function') {
+      return this.autoUpdater.getStatus();
+    }
+    const cfg = config || this.store.get();
+    return {
+      currentVersion: REPO_PKG_VERSION,
+      currentSha: null,
+      latestVersion: null,
+      latestSha: null,
+      latestTag: null,
+      releaseUrl: null,
+      releaseNotes: null,
+      publishedAt: null,
+      updateAvailable: false,
+      restartRequired: false,
+      state: 'idle',
+      progress: 0,
+      error: null,
+      lastCheckedAt: null,
+      autoUpdate: cfg?.ui?.autoUpdate !== false,
+      installMode: fs.existsSync(path.join(REPO_ROOT, '.git')) ? 'git' : 'zip',
+    };
+  }
+
   buildRuntimePayload() {
     const config = this.store.get();
     const customCss = this.store.getCustomCss();
@@ -1129,8 +1433,10 @@ export class AtelierServer {
       customCss,
       compiledCss: this.getCompiledCss(config, customCss, cfgJson),
       compiledSwarmCss: this.getCompiledSwarmCss(config, cfgJson),
-      vault: this.vault.list(),
+      vault: this.formatVaultList(),
       desktopWallpaper,
+      audioSyncStatus: this.getAudioSyncSummary(config),
+      updateStatus: this.getUpdateStatusSnapshot(config),
       presets: listPresets(),
       studioUrl: this.getStudioUrl(),
       cdpStatus: this.injector ? this.injector.getStatus() : { connected: false, port: null, targetCount: 0 },
@@ -1297,6 +1603,95 @@ export class AtelierServer {
         return;
       }
 
+      // Real-time WASAPI Audio Sync endpoints
+      if (req.method === 'GET' && pathname === '/api/audio/status') {
+        if (origin && !isAllowedOrigin(origin)) {
+          return sendJson(res, 403, { error: 'Forbidden origin' });
+        }
+        const payload = await this.getAudioStatusPayload();
+        return sendJson(res, 200, payload, origin);
+      }
+
+      if (req.method === 'GET' && pathname === '/api/audio/stream') {
+        if (origin && !isAllowedOrigin(origin)) {
+          return sendJson(res, 403, { error: 'Forbidden origin' });
+        }
+        const audioSync = await this.ensureAudioSync();
+        this.syncAudioConfig();
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no',
+          ...(origin && isAllowedOrigin(origin) ? { 'Access-Control-Allow-Origin': origin } : {}),
+        });
+        res.flushHeaders?.();
+        res.write(': connected\n\n');
+        this.audioSseClients.add(res);
+
+        let cleanedUp = false;
+        const cleanup = () => {
+          if (cleanedUp) return;
+          cleanedUp = true;
+          this.audioSseClients.delete(res);
+          try {
+            audioSync?.removeConsumer?.();
+          } catch {
+            // Non-fatal consumer detach error
+          }
+        };
+        req.on('close', cleanup);
+        res.on('close', cleanup);
+
+        try {
+          audioSync?.addConsumer?.();
+          const latest = audioSync?.getLatestFrame?.();
+          if (latest && !cleanedUp && !res.writableEnded) {
+            res.write(`data: ${JSON.stringify(latest)}\n\n`);
+          }
+        } catch {
+          // Non-fatal audio start error; keep SSE stream open cleanly
+        }
+        return;
+      }
+
+      // GitHub Auto-Update endpoints
+      if (req.method === 'GET' && pathname === '/api/update/status') {
+        if (origin && !isAllowedOrigin(origin)) {
+          return sendJson(res, 403, { error: 'Forbidden origin' });
+        }
+        const updater = await this.ensureAutoUpdater();
+        const status = updater && typeof updater.getStatus === 'function' ? updater.getStatus() : this.getUpdateStatusSnapshot();
+        return sendJson(res, 200, status, origin);
+      }
+
+      if (req.method === 'POST' && pathname === '/api/update/check') {
+        const updater = await this.ensureAutoUpdater();
+        if (!updater || typeof updater.checkForUpdates !== 'function') {
+          return sendJson(res, 503, { error: 'Auto-updater unavailable' }, origin);
+        }
+        const status = await updater.checkForUpdates({ force: true });
+        this.broadcast('update-status', status);
+        await this.syncCdpIfConfigured().catch(() => {});
+        return sendJson(res, 200, status, origin);
+      }
+
+      if (req.method === 'POST' && pathname === '/api/update/apply') {
+        const updater = await this.ensureAutoUpdater();
+        if (!updater || typeof updater.applyUpdate !== 'function') {
+          return sendJson(res, 503, { error: 'Auto-updater unavailable' }, origin);
+        }
+        const body = await readJsonBody(req).catch(() => ({}));
+        const restartAntigravity = body?.restartAntigravity !== false;
+        const restartDaemon = body?.restartDaemon !== false;
+        const dryRun = body?.dryRun === true;
+        const force = body?.force === true;
+        const result = await updater.applyUpdate({ restartAntigravity, restartDaemon, dryRun, force });
+        const status = result?.status || updater.getStatus();
+        this.broadcast('update-status', status);
+        return sendJson(res, result?.ok === false ? 409 : 200, result, origin);
+      }
+
       // Health
       if (req.method === 'GET' && pathname === '/api/health') {
         return sendJson(res, 200, {
@@ -1419,7 +1814,9 @@ export class AtelierServer {
       }
       if ((req.method === 'PUT' || req.method === 'PATCH') && pathname === '/api/config') {
         const patch = await readJsonBody(req);
-        this.store.update(patch);
+        const updatedCfg = this.store.update(patch);
+        this.syncAudioConfig(updatedCfg);
+        this.syncAutoUpdaterConfig(updatedCfg);
         this.warmActiveMediaCache();
         await this.syncCdpIfConfigured();
         const payload = this.buildRuntimePayload();
@@ -1435,7 +1832,9 @@ export class AtelierServer {
         return sendJson(res, 200, payload, origin);
       }
       if (req.method === 'POST' && pathname === '/api/config/reset') {
-        this.store.reset();
+        const resetCfg = this.store.reset();
+        this.syncAudioConfig(resetCfg);
+        this.syncAutoUpdaterConfig(resetCfg);
         this.evictActiveMediaCache();
         await this.syncCdpIfConfigured();
         const payload = this.buildRuntimePayload();
@@ -1447,7 +1846,9 @@ export class AtelierServer {
       }
       if (req.method === 'POST' && pathname === '/api/config/import') {
         const body = await readJsonBody(req);
-        this.store.importPayload(body);
+        const importedCfg = this.store.importPayload(body);
+        this.syncAudioConfig(importedCfg);
+        this.syncAutoUpdaterConfig(importedCfg);
         this.warmActiveMediaCache();
         await this.syncCdpIfConfigured();
         const payload = this.buildRuntimePayload();
@@ -1502,7 +1903,13 @@ export class AtelierServer {
 
       // Wallpaper Vault endpoints
       if (req.method === 'GET' && pathname === '/api/wallpapers') {
-        return sendJson(res, 200, { vault: this.vault.list() }, origin);
+        return sendJson(res, 200, {
+          vault: this.formatVaultList(),
+          audioSyncStatus:
+            this.audioSync && typeof this.audioSync.getStatus === 'function'
+              ? this.audioSync.getStatus()
+              : this.getAudioSyncSummary(this.store.get()),
+        }, origin);
       }
       if (req.method === 'GET' && pathname === '/api/wallpapers/capture-status') {
         const binDir = path.join(this.store.paths.dataDir, 'bin');
@@ -1669,6 +2076,24 @@ export class AtelierServer {
         return await this.serveThumbnail(req, res, wpThumbMatch[1], '', origin);
       }
 
+      // Safe serving of scene-bundle.json, assets/*, and item media under /api/wallpapers/:id/...
+      if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith('/api/wallpapers/')) {
+        if (hasRawTraversalSegment(req.url)) {
+          return sendJson(res, 403, { error: 'Forbidden path' }, origin);
+        }
+        const wpFileMatch = /^\/api\/wallpapers\/([a-zA-Z0-9._-]+)\/(.+)$/.exec(pathname);
+        if (wpFileMatch) {
+          const vaultId = wpFileMatch[1];
+          let relPath;
+          try {
+            relPath = decodeURIComponent(wpFileMatch[2]);
+          } catch {
+            return sendJson(res, 400, { error: 'Invalid wallpaper file path' }, origin);
+          }
+          return this.serveVaultFile(req, res, vaultId, relPath, origin);
+        }
+      }
+
       const wpEcoMatch = /^\/api\/wallpapers\/([a-zA-Z0-9._-]+)\/(optimize-eco|convert-video)$/.exec(pathname);
       if (req.method === 'POST' && wpEcoMatch) {
         const vaultId = wpEcoMatch[1];
@@ -1827,6 +2252,13 @@ export class AtelierServer {
             activeOnDesktop: item.activeOnDesktop,
             installedInVault: item.installedInVault,
             installable: item.installable,
+            supportsAudioSync: Boolean(item.supportsAudioSync || item.audioMeta?.supported),
+            supportsMediaIntegration: Boolean(item.supportsMediaIntegration),
+            hasMotion:
+              typeof item.hasMotion === 'boolean'
+                ? item.hasMotion
+                : Boolean(item.type === 'video' || item.type === 'web'),
+            ...(item.audioMeta ? { audioMeta: item.audioMeta } : {}),
           })),
         }, origin);
       }
@@ -1889,7 +2321,11 @@ export class AtelierServer {
       }
 
       // Media streaming for Vault wallpapers (supports scene-bundle, assets, bare id, and HTTP Range 206)
-      const bundleMatch = /^\/api\/media\/([a-zA-Z0-9._-]+)\/bundle$/.exec(pathname);
+      if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith('/api/media/') && hasRawTraversalSegment(req.url)) {
+        return sendJson(res, 403, { error: 'Forbidden media path' }, origin);
+      }
+
+      const bundleMatch = /^\/api\/media\/([a-zA-Z0-9._-]+)\/(?:bundle|scene-bundle\.json)$/.exec(pathname);
       if ((req.method === 'GET' || req.method === 'HEAD') && bundleMatch) {
         const vaultId = bundleMatch[1];
         const resolved = this.vault.resolveBundleFile(vaultId);
@@ -1913,7 +2349,7 @@ export class AtelierServer {
         return;
       }
 
-      const assetMatch = /^\/api\/media\/([a-zA-Z0-9._-]+)\/asset\/(.+)$/.exec(pathname);
+      const assetMatch = /^\/api\/media\/([a-zA-Z0-9._-]+)\/assets?\/(.+)$/.exec(pathname);
       if ((req.method === 'GET' || req.method === 'HEAD') && assetMatch) {
         const vaultId = assetMatch[1];
         let filename;
@@ -1955,6 +2391,10 @@ export class AtelierServer {
         if (!resolved) {
           return sendJson(res, 404, { error: 'Media not found' }, origin);
         }
+        const item = this.vault.get(vaultId);
+        if (item?.kind === 'web' && resolved.mimeType.startsWith('text/html')) {
+          return this.serveWebWallpaperHtml(req, res, resolved.filePath);
+        }
         const hot = this.getHotActiveMedia(vaultId, resolved.filePath);
         if (hot) {
           return serveCachedBufferWithRange(req, res, hot);
@@ -1977,6 +2417,10 @@ export class AtelierServer {
         const resolved = this.vault.resolveMediaFile(vaultId, relPath);
         if (!resolved) {
           return sendJson(res, 404, { error: 'Media not found' }, origin);
+        }
+        const item = this.vault.get(vaultId);
+        if (item?.kind === 'web' && resolved.mimeType.startsWith('text/html')) {
+          return this.serveWebWallpaperHtml(req, res, resolved.filePath);
         }
         const hot = this.getHotActiveMedia(vaultId, resolved.filePath);
         if (hot) {
@@ -2066,6 +2510,101 @@ export class AtelierServer {
     }
   }
 
+  serveWebWallpaperHtml(req, res, filePath) {
+    const rawHtml = fs.readFileSync(filePath, 'utf8');
+    const html = injectWebAudioBridgeShim(rawHtml);
+    const buf = Buffer.from(html, 'utf8');
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': String(buf.length),
+      'Cache-Control': 'no-cache',
+      'Access-Control-Allow-Origin': '*',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    res.end(buf);
+  }
+
+  serveVaultFile(req, res, vaultId, relPath, origin) {
+    const cleaned = String(relPath || '');
+    if (
+      !cleaned ||
+      cleaned.includes('\0') ||
+      cleaned.includes('\\') ||
+      cleaned.startsWith('/') ||
+      cleaned.split('/').some((seg) => !seg || seg === '.' || seg === '..')
+    ) {
+      return sendJson(res, 403, { error: 'Forbidden path' }, origin);
+    }
+
+    const item = this.vault.get(vaultId);
+    if (!item) {
+      return sendJson(res, 404, { error: 'Wallpaper not found' }, origin);
+    }
+
+    if (cleaned === 'scene-bundle.json' || cleaned === 'bundle') {
+      const resolved = this.vault.resolveBundleFile(vaultId);
+      if (!resolved) {
+        return sendJson(res, 404, { error: 'Scene bundle not found' }, origin);
+      }
+      const stat = fs.statSync(resolved.filePath);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': String(stat.size),
+        'Cache-Control': 'no-cache',
+        'Access-Control-Allow-Origin': '*',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+      });
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      fs.createReadStream(resolved.filePath).pipe(res);
+      return;
+    }
+
+    if (cleaned.startsWith('assets/')) {
+      const subRel = cleaned.slice('assets/'.length);
+      if (!subRel || subRel.includes('..') || subRel.includes('\\') || subRel.includes('\0')) {
+        return sendJson(res, 403, { error: 'Forbidden asset path' }, origin);
+      }
+      let resolved = !subRel.includes('/') ? this.vault.resolveAssetFile(vaultId, subRel) : null;
+      if (!resolved) {
+        const itemDir = path.join(this.vault.wallpapersDir, item.id);
+        const assetsDir = path.join(itemDir, 'assets');
+        const candidate = path.resolve(assetsDir, subRel);
+        if (
+          isPathInside(itemDir, assetsDir) &&
+          isPathInside(assetsDir, candidate) &&
+          fs.existsSync(candidate) &&
+          fs.statSync(candidate).isFile()
+        ) {
+          resolved = { filePath: candidate, mimeType: getMimeType(candidate) };
+        }
+      }
+      if (!resolved) {
+        return sendJson(res, 404, { error: 'Scene asset not found' }, origin);
+      }
+      return streamFileWithRange(req, res, resolved.filePath, resolved.mimeType);
+    }
+
+    const resolved = this.vault.resolveMediaFile(vaultId, cleaned);
+    if (!resolved) {
+      return sendJson(res, 404, { error: 'Wallpaper file not found' }, origin);
+    }
+    if (item.kind === 'web' && resolved.mimeType.startsWith('text/html')) {
+      return this.serveWebWallpaperHtml(req, res, resolved.filePath);
+    }
+    const hot = this.getHotActiveMedia(vaultId, resolved.filePath);
+    if (hot) {
+      return serveCachedBufferWithRange(req, res, hot);
+    }
+    return streamFileWithRange(req, res, resolved.filePath, resolved.mimeType);
+  }
+
   listen(port = null) {
     const targetPort = port !== null && port !== undefined ? port : this.store.get().ui.studioPort;
     return new Promise((resolve, reject) => {
@@ -2084,6 +2623,13 @@ export class AtelierServer {
               this.sseClients.delete(client);
             }
           }
+          for (const client of this.audioSseClients) {
+            try {
+              client.write(': keepalive\n\n');
+            } catch {
+              this.audioSseClients.delete(client);
+            }
+          }
         }, 25000);
         this.heartbeatTimer.unref?.();
         this._mediaWarmImmediate = setImmediate(() => {
@@ -2091,6 +2637,20 @@ export class AtelierServer {
           this.warmActiveMediaCache();
         });
         this._mediaWarmImmediate.unref?.();
+        if (this.autoUpdater) {
+          this._attachAutoUpdaterListener(this.autoUpdater);
+        }
+        if (!this.disableAutoUpdateCheck) {
+          this.ensureAutoUpdater()
+            .then((updater) => {
+              if (this.server && updater && typeof updater.startPeriodicChecks === 'function') {
+                updater.startPeriodicChecks();
+              }
+            })
+            .catch(() => {
+              // Non-fatal auto-updater startup failure
+            });
+        }
         resolve({ port: this.port, url: this.getStudioUrl() });
       });
     });
@@ -2114,6 +2674,40 @@ export class AtelierServer {
       }
     }
     this.sseClients.clear();
+    for (const client of this.audioSseClients) {
+      try {
+        client.end();
+      } catch {
+        // Ignore
+      }
+    }
+    this.audioSseClients.clear();
+    if (this.audioSync) {
+      if (this._audioFrameListener && typeof this.audioSync.off === 'function') {
+        this.audioSync.off('frame', this._audioFrameListener);
+      } else if (this._audioFrameListener && typeof this.audioSync.removeListener === 'function') {
+        this.audioSync.removeListener('frame', this._audioFrameListener);
+      }
+      this._audioFrameListener = null;
+      try {
+        this.audioSync.stop?.();
+      } catch {
+        // Ignore audio stop errors during close
+      }
+    }
+    if (this.autoUpdater) {
+      if (this._autoUpdaterStatusListener && typeof this.autoUpdater.off === 'function') {
+        this.autoUpdater.off('status', this._autoUpdaterStatusListener);
+      } else if (this._autoUpdaterStatusListener && typeof this.autoUpdater.removeListener === 'function') {
+        this.autoUpdater.removeListener('status', this._autoUpdaterStatusListener);
+      }
+      this._autoUpdaterStatusListener = null;
+      try {
+        this.autoUpdater.stop?.();
+      } catch {
+        // Ignore auto-updater stop errors during close
+      }
+    }
     return new Promise((resolve) => {
       if (!this.server) return resolve();
       this.server.closeAllConnections?.();

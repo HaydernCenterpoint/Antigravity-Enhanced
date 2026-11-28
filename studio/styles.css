@@ -526,6 +526,7 @@ html[data-studio-theme="light"] .brand-title {
 .studio-shell.rail-collapsed .nav-badge,
 .studio-shell.rail-collapsed .cdp-status-text,
 .studio-shell.rail-collapsed .desktop-open-label,
+.studio-shell.rail-collapsed .sidebar-update-label,
 .studio-shell.rail-collapsed .btn-reset-quiet {
   display: none !important;
 }
@@ -560,7 +561,8 @@ html[data-studio-theme="light"] .brand-title {
 }
 
 .studio-shell.rail-collapsed .cdp-status-btn,
-.studio-shell.rail-collapsed .desktop-open-btn {
+.studio-shell.rail-collapsed .desktop-open-btn,
+.studio-shell.rail-collapsed .sidebar-update-btn {
   width: 44px;
   padding: 0;
   justify-content: center;
@@ -580,6 +582,72 @@ html[data-studio-theme="light"] .brand-title {
   flex-direction: column;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.sidebar-update-btn {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--md-sys-shape-full);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 54%, transparent);
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--md-sys-color-primary) 46%, transparent);
+  transition:
+    filter 160ms var(--md-motion-ease-out),
+    transform 160ms var(--md-motion-ease-out),
+    border-radius 240ms var(--md-motion-spring-fast-spatial),
+    opacity 140ms var(--md-motion-ease-out);
+}
+
+.sidebar-update-btn:active:not(:disabled) {
+  transform: scale(0.97);
+  border-radius: var(--md-sys-shape-md);
+}
+
+.sidebar-update-btn:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-update-btn:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+}
+
+.sidebar-update-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  display: block;
+}
+
+@keyframes m3-spin-slow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.sidebar-update-btn.is-busy .sidebar-update-icon {
+  animation: m3-spin-slow 1s linear infinite;
+}
+
+.sidebar-update-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cdp-status-btn {
@@ -1400,6 +1468,100 @@ html[data-studio-theme="light"] .brand-title {
 
 .meta-tag.mono {
   font-family: var(--st-font-mono);
+}
+
+.meta-tag.audio-sync {
+  border-color: color-mix(in srgb, #38BDF8 42%, transparent);
+  color: #7DD3FC;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.meta-tag.live-motion {
+  border-color: color-mix(in srgb, var(--md-sys-color-tertiary) 44%, transparent);
+  color: var(--md-sys-color-on-tertiary-container);
+  background: var(--md-sys-color-tertiary-container);
+}
+
+html[data-studio-theme="light"] .meta-tag.audio-sync {
+  border-color: rgba(2, 132, 199, 0.34);
+  color: #0369A1;
+  background: rgba(14, 165, 233, 0.12);
+}
+
+html[data-studio-theme="light"] .meta-tag.live-motion {
+  border-color: rgba(109, 40, 217, 0.30);
+  color: #5B21B6;
+  background: rgba(139, 92, 246, 0.12);
+}
+
+.meta-tag-icon {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  display: block;
+}
+
+/* Music Sync & Live Scene Motion Control Strip */
+.wp-audio-controls-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 18px;
+  align-items: end;
+}
+
+.wp-audio-meter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--md-sys-shape-full);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    border-color 180ms var(--md-motion-ease-out),
+    background-color 180ms var(--md-motion-ease-out),
+    color 180ms var(--md-motion-ease-out);
+}
+
+.wp-audio-meter-pill.is-active {
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 46%, transparent);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, var(--md-sys-color-surface-container-high));
+  color: var(--md-sys-color-primary);
+}
+
+.wp-audio-meter-pill.is-warn {
+  border-color: var(--md-sys-color-warn-outline);
+  background: var(--md-sys-color-warn-container);
+  color: var(--md-sys-color-warn);
+}
+
+.wp-audio-meter-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 13px;
+}
+
+.wp-audio-meter-bar {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.45;
+  transform-origin: bottom center;
+  transform: scaleY(0.18);
+  transition: transform 70ms linear, opacity 140ms ease-out;
+  will-change: transform;
+}
+
+.wp-audio-meter-pill.is-active .wp-audio-meter-bar {
+  opacity: 0.95;
 }
 
 /* Interactive M3 Assist / Filter Chip */
@@ -2925,6 +3087,9 @@ input[type="range"].m3-slider:active::-webkit-slider-thumb {
   .wp-params-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .wp-audio-controls-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .toggle-grid-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2954,6 +3119,7 @@ input[type="range"].m3-slider:active::-webkit-slider-thumb {
   .nav-badge,
   .cdp-status-text,
   .desktop-open-label,
+  .sidebar-update-label,
   .btn-reset-quiet {
     display: none;
   }
@@ -2973,7 +3139,8 @@ input[type="range"].m3-slider:active::-webkit-slider-thumb {
     align-items: center;
   }
   .cdp-status-btn,
-  .desktop-open-btn {
+  .desktop-open-btn,
+  .sidebar-update-btn {
     width: 44px;
     padding: 0;
     justify-content: center;

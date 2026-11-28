@@ -2,9 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { atomicWriteFile } from '../config/store.mjs';
-import { isPathInside } from './discovery.mjs';
+import { analyzeWallpaperAudioAndMotion, isPathInside } from './discovery.mjs';
 import { parseImageHeader, probeMediaMetadata, resolveVideoProfile } from './resource-advisor.mjs';
-import { extractSceneBackground } from './scene-pkg-extractor.mjs';
+import { extractSceneBundle } from './scene-pkg-extractor.mjs';
 import {
   ECO_RECOMMENDED_BYTES,
   convertSpritesheetToVideo,
@@ -14,9 +14,86 @@ import {
 } from './video-optimizer.mjs';
 import { captureWallpaperScene } from './we-capture.mjs';
 
-export const SCENE_EXTRACTOR_VERSION = 5;
+export const SCENE_EXTRACTOR_VERSION = 6;
 const MAX_SCENE_STATIC_WIDTH = 2560;
 const MAX_SCENE_STATIC_HEIGHT = 1440;
+
+export function isMotionWallpaperKind(kind) {
+  return (
+    kind === 'video' ||
+    kind === 'web' ||
+    kind === 'scene-live' ||
+    kind === 'scene-spritesheet' ||
+    kind === 'scene-bundle'
+  );
+}
+
+function normalizeAudioMeta(raw, fallbackSupported = false) {
+  const supported = Boolean(raw?.supported ?? fallbackSupported);
+  const rawType = String(raw?.visualizerType || '').toLowerCase();
+  const visualizerType =
+    !supported
+      ? 'none'
+      : rawType === 'bars' || rawType === 'ring' || rawType === 'pulse' || rawType === 'none'
+        ? rawType
+        : 'pulse';
+  const colors = Array.isArray(raw?.colors)
+    ? raw.colors.filter((c) => typeof c === 'string' && /^#[0-9A-F]{6}$/i.test(c)).map((c) => c.toUpperCase())
+    : [];
+  const rawCount = Number(raw?.barCount);
+  const barCount = !supported
+    ? 0
+    : Number.isFinite(rawCount) && rawCount > 0
+      ? Math.min(96, Math.max(8, Math.round(rawCount)))
+      : visualizerType === 'ring'
+        ? 64
+        : visualizerType === 'bars'
+          ? 48
+          : 32;
+  const rawPos = String(raw?.position || '').toLowerCase();
+  const position =
+    rawPos === 'bottom' || rawPos === 'center' || rawPos === 'edges'
+      ? rawPos
+      : visualizerType === 'ring'
+        ? 'center'
+        : visualizerType === 'pulse'
+          ? 'edges'
+          : 'bottom';
+  return { supported, visualizerType, colors, barCount, position };
+}
+
+function resolveAudioMotionMetadata(weItem, kind) {
+  const hasMotion = isMotionWallpaperKind(kind);
+  if (weItem && typeof weItem.supportsAudioSync === 'boolean' && weItem.audioMeta) {
+    return {
+      supportsAudioSync: Boolean(weItem.supportsAudioSync),
+      supportsMediaIntegration: Boolean(weItem.supportsMediaIntegration),
+      hasMotion,
+      audioMeta: normalizeAudioMeta(weItem.audioMeta, weItem.supportsAudioSync),
+    };
+  }
+  const folderDir = weItem?.folderDir || weItem?.sourceDir || '';
+  if (folderDir && fs.existsSync(folderDir)) {
+    const analyzed = analyzeWallpaperAudioAndMotion({
+      folderDir,
+      type: weItem?.type || weItem?.originalType || kind,
+      previewPath: weItem?.previewPath || '',
+      peekScene: (weItem?.type || weItem?.originalType) === 'scene',
+    });
+    return {
+      supportsAudioSync: analyzed.supportsAudioSync,
+      supportsMediaIntegration: analyzed.supportsMediaIntegration,
+      hasMotion,
+      audioMeta: normalizeAudioMeta(analyzed.audioMeta, analyzed.supportsAudioSync),
+    };
+  }
+  return {
+    supportsAudioSync: false,
+    supportsMediaIntegration: false,
+    hasMotion,
+    audioMeta: normalizeAudioMeta(null, false),
+  };
+}
 
 export const MAX_VIDEO_BYTES = 512 * 1024 * 1024; // 512 MiB
 export const MAX_UPLOAD_BYTES = 512 * 1024 * 1024; // 512 MiB
@@ -217,6 +294,13 @@ export class WallpaperVault {
     copy.ecoOptimized = ecoOptimized;
     copy.convertedToVideo = Boolean(copy.convertedToVideo);
     copy.ecoRecommended = Boolean(copy.kind === 'video' && !ecoOptimized && sizeBytes > ECO_RECOMMENDED_BYTES);
+    copy.hasMotion = typeof copy.hasMotion === 'boolean' ? copy.hasMotion : isMotionWallpaperKind(copy.kind);
+    copy.supportsAudioSync = Boolean(copy.supportsAudioSync || copy.audioMeta?.supported);
+    copy.supportsMediaIntegration = Boolean(copy.supportsMediaIntegration);
+    copy.audioMeta = normalizeAudioMeta(copy.audioMeta, copy.supportsAudioSync);
+    if (copy.kind === 'scene-live' && !copy.manifestRel) {
+      copy.manifestRel = 'scene-bundle.json';
+    }
     return copy;
   }
 
@@ -255,14 +339,19 @@ export class WallpaperVault {
 
     let kind = 'image';
     let mediaRel = '';
+    let manifestRel = '';
     let previewRel = '';
     let sizeBytes = 0;
     let width = 0;
     let height = 0;
     let spritesheet = null;
+    let bundlePath = '';
+    let assetDir = '';
+    let sceneStats = null;
     let filePath = '';
     let sourceDir = weItem.folderDir || '';
     let extractorVersion = 0;
+    let extractedAudioMotion = null;
 
     try {
       if (weItem.previewPath && fs.existsSync(weItem.previewPath)) {
@@ -301,29 +390,32 @@ export class WallpaperVault {
         kind = 'image';
         sizeBytes = fs.statSync(weItem.filePath).size;
       } else if (weItem.type === 'scene' && weItem.folderDir) {
-        let bg = null;
+        let extracted = null;
         try {
-          bg = extractSceneBackground(weItem.folderDir);
+          extracted = extractSceneBundle(weItem.folderDir, targetDir);
         } catch {
-          bg = null;
+          extracted = null;
         }
 
-        if (bg && bg.data) {
-          mediaRel = bg.isVideo ? 'media.mp4' : `scene-bg${bg.ext}`;
-          filePath = path.join(targetDir, mediaRel);
-          fs.writeFileSync(filePath, bg.data);
-          const hasSpritesheet = Boolean(
-            !bg.isVideo &&
-            bg.spritesheet &&
-            Array.isArray(bg.spritesheet.frames) &&
-            bg.spritesheet.frames.length > 0
-          );
-          kind = bg.isVideo ? 'video' : hasSpritesheet ? 'scene-spritesheet' : 'scene-image';
-          spritesheet = hasSpritesheet ? bg.spritesheet : null;
-          sizeBytes = bg.data.length;
-          width = bg.width || 0;
-          height = bg.height || 0;
+        if (extracted && extracted.mediaRel) {
+          kind = extracted.kind;
+          mediaRel = extracted.mediaRel;
+          filePath = extracted.filePath || path.join(targetDir, mediaRel);
+          manifestRel = extracted.manifestRel || '';
+          bundlePath = extracted.bundlePath || '';
+          assetDir = extracted.assetDir || '';
+          sceneStats = extracted.sceneStats || null;
+          spritesheet = extracted.spritesheet || null;
+          sizeBytes = extracted.sizeBytes || 0;
+          width = extracted.width || 0;
+          height = extracted.height || 0;
           extractorVersion = SCENE_EXTRACTOR_VERSION;
+          extractedAudioMotion = {
+            supportsAudioSync: Boolean(extracted.supportsAudioSync),
+            supportsMediaIntegration: Boolean(extracted.supportsMediaIntegration),
+            hasMotion: isMotionWallpaperKind(kind),
+            audioMeta: normalizeAudioMeta(extracted.audioMeta, extracted.supportsAudioSync),
+          };
         } else if (previewRel) {
           mediaRel = previewRel;
           kind = 'scene-preview';
@@ -343,6 +435,8 @@ export class WallpaperVault {
       throw err;
     }
 
+    const audioMotion = extractedAudioMotion || resolveAudioMotionMetadata(weItem, kind);
+
     const record = {
       id: vaultId,
       sourceKey: weItem.sourceKey,
@@ -351,12 +445,20 @@ export class WallpaperVault {
       kind,
       originalType: weItem.type,
       mediaRel,
+      ...(manifestRel ? { manifestRel } : {}),
       previewRel: previewRel || mediaRel,
       sizeBytes,
+      supportsAudioSync: audioMotion.supportsAudioSync,
+      supportsMediaIntegration: audioMotion.supportsMediaIntegration,
+      hasMotion: audioMotion.hasMotion,
+      audioMeta: audioMotion.audioMeta,
       ...(filePath ? { filePath } : {}),
       ...(sourceDir ? { sourceDir } : {}),
       ...(width > 0 && height > 0 ? { width, height } : {}),
       ...(spritesheet ? { spritesheet } : {}),
+      ...(bundlePath ? { bundlePath } : {}),
+      ...(assetDir ? { assetDir } : {}),
+      ...(sceneStats ? { sceneStats } : {}),
       ...(extractorVersion > 0 ? { extractorVersion } : {}),
       installedAt: new Date().toISOString(),
     };
@@ -445,6 +547,10 @@ export class WallpaperVault {
       mediaRel,
       previewRel: validated.isImage ? mediaRel : '',
       sizeBytes,
+      supportsAudioSync: false,
+      supportsMediaIntegration: false,
+      hasMotion: validated.isVideo,
+      audioMeta: normalizeAudioMeta(null, false),
       filePath: destPath,
       ...(width > 0 && height > 0 ? { width, height } : {}),
       installedAt: new Date().toISOString(),
@@ -582,12 +688,14 @@ export class WallpaperVault {
     existing.filePath = destPath;
     existing.sizeBytes = sizeBytes;
     existing.hasCustomVideo = true;
+    existing.hasMotion = true;
     existing.ecoOptimized = false;
     delete existing.originalMediaRel;
     delete existing.originalSizeBytes;
     delete existing.ecoSizeBytes;
     delete existing.savedBytes;
     delete existing.spritesheet;
+    delete existing.manifestRel;
     delete existing.bundlePath;
     delete existing.assetDir;
     delete existing.sceneStats;
@@ -647,6 +755,7 @@ export class WallpaperVault {
     existing.width = result.width;
     existing.height = result.height;
     existing.capturedFromWe = true;
+    existing.hasMotion = true;
     existing.extractorVersion = SCENE_EXTRACTOR_VERSION;
     existing.ecoOptimized = false;
     delete existing.originalMediaRel;
@@ -654,6 +763,7 @@ export class WallpaperVault {
     delete existing.ecoSizeBytes;
     delete existing.savedBytes;
     delete existing.spritesheet;
+    delete existing.manifestRel;
     delete existing.bundlePath;
     delete existing.assetDir;
     delete existing.sceneStats;
@@ -768,6 +878,7 @@ export class WallpaperVault {
         });
       } else if (
         (sourceKind === 'web' ||
+          sourceKind === 'scene-live' ||
           sourceKind === 'scene-image' ||
           sourceKind === 'scene-preview' ||
           sourceKind === 'scene-bundle') &&
@@ -827,6 +938,9 @@ export class WallpaperVault {
     if (sourceKind === 'scene-spritesheet' && existing.spritesheet && !existing.originalSpritesheet) {
       existing.originalSpritesheet = existing.spritesheet;
     }
+    if (sourceKind === 'scene-live' && existing.manifestRel && !existing.originalManifestRel) {
+      existing.originalManifestRel = existing.manifestRel;
+    }
 
     existing.kind = 'video';
     existing.mediaRel = ecoRel;
@@ -836,9 +950,11 @@ export class WallpaperVault {
     existing.savedBytes = Math.max(0, existing.originalSizeBytes - result.ecoSizeBytes);
     existing.ecoOptimized = true;
     existing.convertedToVideo = true;
+    existing.hasMotion = true;
     existing.videoProfile = profile.id;
     existing.conversionStrategy = strategy;
     delete existing.spritesheet;
+    delete existing.manifestRel;
 
     this.save();
     return this.enrichItem(existing);
@@ -900,15 +1016,20 @@ export class WallpaperVault {
     if (existing.originalSpritesheet) {
       existing.spritesheet = existing.originalSpritesheet;
     }
+    if (existing.originalManifestRel) {
+      existing.manifestRel = existing.originalManifestRel;
+    }
     existing.mediaRel = existing.originalMediaRel;
     existing.filePath = origPath;
     existing.sizeBytes = origStat.size;
     existing.ecoOptimized = false;
     existing.convertedToVideo = false;
+    existing.hasMotion = isMotionWallpaperKind(existing.kind);
     delete existing.originalKind;
     delete existing.originalMediaRel;
     delete existing.originalSizeBytes;
     delete existing.originalSpritesheet;
+    delete existing.originalManifestRel;
     delete existing.ecoSizeBytes;
     delete existing.savedBytes;
     delete existing.videoProfile;
@@ -927,19 +1048,71 @@ export class WallpaperVault {
   }
 
   /**
-   * Upgrades legacy scene-preview items, v1/v2/v3 synthetic scene-bundle entries, and v4 single-layer
-   * scene-image/scene-spritesheet entries to extractorVersion 5 (pure-JS multi-layer & puppet compositor,
-   * single-layer `scene-spritesheet`, or `video` for primary flags&32). Never overwrites `capturedFromWe`,
-   * `hasCustomVideo`, or native `video` entries. Cleans leftover `scene-bundle.json` / `assets/` dirs
-   * and skips v5 items in O(1).
+   * Non-destructively upgrades legacy scene-preview, v1-v3 scene-bundle, and v4/v5 scene-image /
+   * scene-spritesheet vault entries to extractorVersion 6 (`scene-live` with exact v5 `baseImage` +
+   * `scene-bundle.json`, pure single-layer `scene-spritesheet`, `video` for primary flags&32, or
+   * static `scene-image`). Also backfills `supportsAudioSync`, `supportsMediaIntegration`,
+   * `hasMotion`, and `audioMeta` for existing `video`/`web`/`scene-spritesheet`/`capturedFromWe` items.
+   * Never overwrites `capturedFromWe`, `hasCustomVideo`, or native `video`/`web` media files.
+   * Idempotent and O(1) on already-upgraded v6 items.
    */
-  upgradeScenePreviews(weItems) {
-    if (!Array.isArray(weItems) || weItems.length === 0) return 0;
+  upgradeScenePreviews(weItems = []) {
+    const weList = Array.isArray(weItems) ? weItems : [];
     let upgraded = 0;
     let dirty = false;
 
+    const findMatch = (item) =>
+      weList.find(
+        (w) =>
+          w &&
+          w.folderDir &&
+          ((item.sourceKey && w.sourceKey === item.sourceKey) ||
+            (item.workshopId && w.workshopId === item.workshopId))
+      ) || null;
+
+    const hasScenePkgInDir = (dir) => {
+      if (!dir || typeof dir !== 'string') return false;
+      try {
+        return (
+          fs.existsSync(path.join(dir, 'scene.pkg')) ||
+          fs.existsSync(path.join(dir, 'gifscene.pkg')) ||
+          fs.existsSync(path.join(dir, 'scene.json'))
+        );
+      } catch {
+        return false;
+      }
+    };
+
     for (const item of this.items) {
-      if (!item || item.hasCustomVideo || item.capturedFromWe) continue;
+      if (!item || typeof item !== 'object') continue;
+      const match = findMatch(item);
+
+      const backfillAudioMotion = () => {
+        const needsBackfill =
+          typeof item.supportsAudioSync !== 'boolean' ||
+          typeof item.supportsMediaIntegration !== 'boolean' ||
+          typeof item.hasMotion !== 'boolean' ||
+          !item.audioMeta ||
+          typeof item.audioMeta.visualizerType !== 'string';
+        if (!needsBackfill) return;
+
+        const sourceDir = match?.folderDir || item.sourceDir || '';
+        const meta = resolveAudioMotionMetadata(
+          match || (sourceDir ? { folderDir: sourceDir, type: item.originalType || item.kind } : null),
+          item.kind
+        );
+        item.supportsAudioSync = meta.supportsAudioSync;
+        item.supportsMediaIntegration = meta.supportsMediaIntegration;
+        item.hasMotion = meta.hasMotion;
+        item.audioMeta = meta.audioMeta;
+        if (!item.sourceDir && sourceDir) item.sourceDir = sourceDir;
+        dirty = true;
+      };
+
+      if (item.hasCustomVideo || item.capturedFromWe) {
+        backfillAudioMotion();
+        continue;
+      }
 
       const isLegacyPreview =
         item.kind === 'scene-preview' ||
@@ -947,10 +1120,18 @@ export class WallpaperVault {
       const isSceneImage = item.kind === 'scene-image';
       const isSceneSpritesheet = item.kind === 'scene-spritesheet';
       const isSceneBundle = item.kind === 'scene-bundle';
-      if (!isLegacyPreview && !isSceneImage && !isSceneSpritesheet && !isSceneBundle) continue;
+      const isSceneLive = item.kind === 'scene-live';
+
+      if (!isLegacyPreview && !isSceneImage && !isSceneSpritesheet && !isSceneBundle && !isSceneLive) {
+        backfillAudioMotion();
+        continue;
+      }
 
       const itemDir = path.join(this.wallpapersDir, item.id);
-      if (!isPathInside(this.wallpapersDir, itemDir)) continue;
+      if (!isPathInside(this.wallpapersDir, itemDir)) {
+        backfillAudioMotion();
+        continue;
+      }
 
       const currentVersion = Number(item.extractorVersion) || 0;
       const isOversizedStatic =
@@ -960,75 +1141,101 @@ export class WallpaperVault {
       const isBrokenSpritesheet =
         isSceneSpritesheet &&
         (!item.spritesheet || !Array.isArray(item.spritesheet.frames) || item.spritesheet.frames.length === 0);
+      const isBrokenLiveScene =
+        isSceneLive &&
+        (!item.manifestRel || !fs.existsSync(path.join(itemDir, item.manifestRel)));
 
       if (
         !isLegacyPreview &&
         !isSceneBundle &&
         currentVersion >= SCENE_EXTRACTOR_VERSION &&
         !isOversizedStatic &&
-        !isBrokenSpritesheet
+        !isBrokenSpritesheet &&
+        !isBrokenLiveScene
       ) {
+        backfillAudioMotion();
         continue;
       }
 
-      const match = weItems.find(
-        (w) =>
-          w &&
-          w.folderDir &&
-          ((item.sourceKey && w.sourceKey === item.sourceKey) ||
-            (item.workshopId && w.workshopId === item.workshopId))
-      );
-      if (!match) continue;
+      const sourceDir =
+        match?.folderDir ||
+        (item.sourceDir && hasScenePkgInDir(item.sourceDir) ? item.sourceDir : '');
+      if (!sourceDir || !hasScenePkgInDir(sourceDir)) {
+        backfillAudioMotion();
+        continue;
+      }
 
       try {
         fs.mkdirSync(itemDir, { recursive: true });
         const oldMediaRel = item.mediaRel;
 
-        const bg = extractSceneBackground(match.folderDir);
-        if (!bg || !bg.data) continue;
+        const extracted = extractSceneBundle(sourceDir, itemDir);
+        if (!extracted || !extracted.mediaRel) {
+          backfillAudioMotion();
+          continue;
+        }
 
-        const mediaRel = bg.isVideo ? 'media.mp4' : `scene-bg${bg.ext}`;
-        const absPath = path.join(itemDir, mediaRel);
-        fs.writeFileSync(absPath, bg.data);
+        const mediaRel = extracted.mediaRel;
+        const absPath = extracted.filePath || path.join(itemDir, mediaRel);
 
         // Remove stale scene-bg.* file if extension changed (never delete previewRel)
-        if (oldMediaRel && oldMediaRel !== mediaRel && oldMediaRel !== item.previewRel && oldMediaRel.startsWith('scene-bg.')) {
+        if (
+          oldMediaRel &&
+          oldMediaRel !== mediaRel &&
+          oldMediaRel !== item.previewRel &&
+          oldMediaRel.startsWith('scene-bg.')
+        ) {
           const oldPath = path.resolve(itemDir, oldMediaRel);
           if (isPathInside(itemDir, oldPath) && fs.existsSync(oldPath)) {
             fs.rmSync(oldPath, { force: true });
           }
         }
 
-        // Remove leftover v3 synthetic bundle artifacts to keep disk lean
-        const staleBundle = path.join(itemDir, 'scene-bundle.json');
-        if (fs.existsSync(staleBundle)) fs.rmSync(staleBundle, { force: true });
-        const staleAssets = path.join(itemDir, 'assets');
-        if (fs.existsSync(staleAssets)) fs.rmSync(staleAssets, { recursive: true, force: true });
-
-        const hasSpritesheet = Boolean(
-          !bg.isVideo &&
-          bg.spritesheet &&
-          Array.isArray(bg.spritesheet.frames) &&
-          bg.spritesheet.frames.length > 0
-        );
-        item.kind = bg.isVideo ? 'video' : hasSpritesheet ? 'scene-spritesheet' : 'scene-image';
-        item.mediaRel = mediaRel;
-        item.filePath = absPath;
-        item.sourceDir = match.folderDir;
-        item.sizeBytes = bg.data.length;
-        item.extractorVersion = SCENE_EXTRACTOR_VERSION;
-        if (bg.width > 0 && bg.height > 0) {
-          item.width = bg.width;
-          item.height = bg.height;
+        // Remove leftover bundle artifacts when scene is not scene-live (e.g. static scene-image, pure spritesheet, or video)
+        if (extracted.kind !== 'scene-live') {
+          const staleBundle = path.join(itemDir, 'scene-bundle.json');
+          if (fs.existsSync(staleBundle)) fs.rmSync(staleBundle, { force: true });
+          const staleAssets = path.join(itemDir, 'assets');
+          if (fs.existsSync(staleAssets)) fs.rmSync(staleAssets, { recursive: true, force: true });
         }
 
-        delete item.bundlePath;
-        delete item.assetDir;
-        delete item.sceneStats;
-        if (hasSpritesheet) {
-          item.spritesheet = bg.spritesheet;
-        } else {
+        item.kind = extracted.kind;
+        item.mediaRel = mediaRel;
+        item.filePath = absPath;
+        item.sourceDir = sourceDir;
+        item.sizeBytes = extracted.sizeBytes || 0;
+        item.extractorVersion = SCENE_EXTRACTOR_VERSION;
+        item.supportsAudioSync = Boolean(extracted.supportsAudioSync);
+        item.supportsMediaIntegration = Boolean(extracted.supportsMediaIntegration);
+        item.hasMotion = isMotionWallpaperKind(extracted.kind);
+        item.audioMeta = normalizeAudioMeta(extracted.audioMeta, extracted.supportsAudioSync);
+        if (extracted.width > 0 && extracted.height > 0) {
+          item.width = extracted.width;
+          item.height = extracted.height;
+        }
+
+        if (extracted.kind === 'scene-live') {
+          item.manifestRel = extracted.manifestRel || 'scene-bundle.json';
+          if (extracted.bundlePath) item.bundlePath = extracted.bundlePath;
+          if (extracted.assetDir) item.assetDir = extracted.assetDir;
+          else delete item.assetDir;
+          if (extracted.sceneStats) item.sceneStats = extracted.sceneStats;
           delete item.spritesheet;
+        } else {
+          delete item.manifestRel;
+          delete item.bundlePath;
+          delete item.assetDir;
+          delete item.sceneStats;
+          if (
+            extracted.kind === 'scene-spritesheet' &&
+            extracted.spritesheet &&
+            Array.isArray(extracted.spritesheet.frames) &&
+            extracted.spritesheet.frames.length > 0
+          ) {
+            item.spritesheet = extracted.spritesheet;
+          } else {
+            delete item.spritesheet;
+          }
         }
 
         upgraded++;
@@ -1073,6 +1280,9 @@ export class WallpaperVault {
     if (!item) return null;
     const itemDir = path.join(this.wallpapersDir, item.id);
     const candidates = [];
+    if (item.manifestRel && typeof item.manifestRel === 'string') {
+      candidates.push(path.resolve(itemDir, item.manifestRel.replace(/^[/\\]+/, '')));
+    }
     if (item.bundlePath && typeof item.bundlePath === 'string') {
       candidates.push(path.resolve(item.bundlePath));
     }
@@ -1095,7 +1305,8 @@ export class WallpaperVault {
   }
 
   /**
-   * Resolves a single extracted scene asset filename strictly inside the item's assetDir.
+   * Resolves a single extracted scene asset filename strictly inside the item's assetDir
+   * (or the item's exact `mediaRel` baseImage when requested by basename).
    */
   resolveAssetFile(vaultId, filename) {
     const item = this.get(vaultId);
@@ -1126,6 +1337,23 @@ export class WallpaperVault {
         }
       } catch {
         // Ignore
+      }
+    }
+
+    // Allow resolving exact baseImage filename (e.g. scene-bg.png) cleanly from itemDir
+    if (item.mediaRel && filename === item.mediaRel) {
+      const baseCandidate = path.resolve(itemDir, filename);
+      if (isPathInside(itemDir, baseCandidate)) {
+        try {
+          if (fs.existsSync(baseCandidate) && fs.statSync(baseCandidate).isFile()) {
+            return {
+              filePath: baseCandidate,
+              mimeType: getMimeType(baseCandidate),
+            };
+          }
+        } catch {
+          // Ignore
+        }
       }
     }
     return null;

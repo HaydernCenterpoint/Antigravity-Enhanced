@@ -81,6 +81,8 @@
       modelLogos: 'Logo các Model',
       animatedLogo: 'Logo A đa sắc động',
       wallpaperOn: 'Bật hình nền',
+      audioSync: 'Đồng bộ nhạc',
+      sceneMotion: 'Chuyển động cảnh',
       wpOpacity: 'Độ rõ nền',
       wpBlur: 'Làm mờ nền',
       wpDim: 'Lớp phủ tối',
@@ -98,6 +100,11 @@
       openStudio: 'Mở cài đặt',
       openingStudio: 'Đang mở…',
       studioOpened: 'Đã mở cài đặt',
+      updateBtn: 'Cập nhật',
+      restartToUpdateBtn: 'Khởi động lại',
+      updatingBtn: 'Đang cập nhật…',
+      restartingBtn: 'Đang khởi động lại…',
+      updateFailed: 'Lỗi cập nhật',
       close: 'Đóng',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: 'Quota tài khoản',
@@ -131,6 +138,8 @@
       modelLogos: 'Model Logos',
       animatedLogo: 'Animated A Logo',
       wallpaperOn: 'Wallpaper Backdrop',
+      audioSync: 'Music Sync',
+      sceneMotion: 'Live Motion',
       wpOpacity: 'Opacity',
       wpBlur: 'Blur',
       wpDim: 'Dim Scrim',
@@ -148,6 +157,11 @@
       openStudio: 'Open Setting',
       openingStudio: 'Opening…',
       studioOpened: 'Settings Opened',
+      updateBtn: 'Update',
+      restartToUpdateBtn: 'Restart',
+      updatingBtn: 'Updating…',
+      restartingBtn: 'Restarting…',
+      updateFailed: 'Update failed',
       close: 'Close',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: 'Account quota',
@@ -181,6 +195,8 @@
       modelLogos: '模型图标',
       animatedLogo: '彩色动态 A 标志',
       wallpaperOn: '启用背景壁纸',
+      audioSync: '音乐律动',
+      sceneMotion: '动态场景',
       wpOpacity: '不透明度',
       wpBlur: '模糊度',
       wpDim: '暗化遮罩',
@@ -198,6 +214,11 @@
       openStudio: '打开设置',
       openingStudio: '正在打开…',
       studioOpened: '已打开设置',
+      updateBtn: '更新',
+      restartToUpdateBtn: '重启更新',
+      updatingBtn: '更新中…',
+      restartingBtn: '重启中…',
+      updateFailed: '更新失败',
       close: '关闭',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: '账号配额',
@@ -231,6 +252,8 @@
       modelLogos: 'Logos de modelos',
       animatedLogo: 'Logo A animado',
       wallpaperOn: 'Fondo de pantalla',
+      audioSync: 'Sincronizar música',
+      sceneMotion: 'Escena viva',
       wpOpacity: 'Opacidad',
       wpBlur: 'Desenfoque',
       wpDim: 'Capa oscura',
@@ -248,6 +271,11 @@
       openStudio: 'Abrir ajustes',
       openingStudio: 'Abriendo…',
       studioOpened: 'Ajustes abiertos',
+      updateBtn: 'Actualizar',
+      restartToUpdateBtn: 'Reiniciar',
+      updatingBtn: 'Actualizando…',
+      restartingBtn: 'Reiniciando…',
+      updateFailed: 'Error',
       close: 'Cerrar',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: 'Cuota de cuenta',
@@ -281,6 +309,8 @@
       modelLogos: 'Logos modèles',
       animatedLogo: 'Logo A animé',
       wallpaperOn: 'Arrière-plan',
+      audioSync: 'Synchro musique',
+      sceneMotion: 'Scène animée',
       wpOpacity: 'Opacité',
       wpBlur: 'Flou',
       wpDim: 'Voile sombre',
@@ -298,6 +328,11 @@
       openStudio: 'Ouvrir les paramètres',
       openingStudio: 'Ouverture…',
       studioOpened: 'Paramètres ouverts',
+      updateBtn: 'Mettre à jour',
+      restartToUpdateBtn: 'Redémarrer',
+      updatingBtn: 'Mise à jour…',
+      restartingBtn: 'Redémarrage…',
+      updateFailed: 'Échec',
       close: 'Fermer',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: 'Quota du compte',
@@ -331,6 +366,8 @@
       modelLogos: 'मॉडल लोगो',
       animatedLogo: 'एनिमेटेड A लोगो',
       wallpaperOn: 'वॉलपेपर बैकड्रॉप',
+      audioSync: 'म्यूज़िक सिंक',
+      sceneMotion: 'लाइव मोशन',
       wpOpacity: 'अपारदर्शिता',
       wpBlur: 'ब्लर',
       wpDim: 'डिम ओवरले',
@@ -348,6 +385,11 @@
       openStudio: 'सेटिंग्स खोलें',
       openingStudio: 'खुल रहा है…',
       studioOpened: 'सेटिंग्स खुलीं',
+      updateBtn: 'अपडेट',
+      restartToUpdateBtn: 'रीस्टार्ट',
+      updatingBtn: 'अपडेट हो रहा…',
+      restartingBtn: 'रीस्टार्ट हो रहा…',
+      updateFailed: 'विफल',
       close: 'बंद करें',
       toggleTip: 'Antigravity Enhanced (Ctrl+Shift+Alt+T)',
       quotaTitle: 'अकाउंट कोटा',
@@ -655,6 +697,7 @@
     compiledCss: '',
     vault: [],
     desktopWallpaper: null,
+    updateStatus: null,
     studioUrl: 'http://127.0.0.1:19420',
     mediaBlobUrl: '',
     drawerOpen: false,
@@ -760,6 +803,13 @@
   let mediaQueryList = null;
   let eventSource = null;
   let currentEventUrl = '';
+  let audioEventSource = null;
+  let currentAudioStreamUrl = '';
+  let lastAudioFrame = null;
+  let activeSceneLiveCtrl = null;
+  let activeWebIframe = null;
+  let audioOverlayCtrl = null;
+  const webIframeAudioListeners = new WeakMap();
   let panelHost = null;
   let panelShadow = null;
   let launcherBtn = null;
@@ -768,6 +818,8 @@
   let sliderCommitTimer = null;
   let studioLaunchState = 'idle';
   let studioToastTimer = null;
+  let updateActionState = 'idle';
+  let updateErrorTimer = null;
 
   function rafSchedule(fn) {
     return typeof G.requestAnimationFrame === 'function' ? G.requestAnimationFrame(fn) : setTimeout(fn, 16);
@@ -1404,7 +1456,10 @@
         lastClipPath = '';
       }
       if (html) {
-        if (html.hasAttribute('data-ag-atelier-browser-hole')) html.removeAttribute('data-ag-atelier-browser-hole');
+        if (html.hasAttribute('data-ag-atelier-browser-hole')) {
+          html.removeAttribute('data-ag-atelier-browser-hole');
+          syncVideoPlayback();
+        }
         // Defer removing data-ag-atelier-hole-clipped while side panel is closing to avoid a 2nd full-document style recalc on Frame 1
         if (auxAnimMode !== 'closing' && html.hasAttribute('data-ag-atelier-hole-clipped')) {
           html.removeAttribute('data-ag-atelier-hole-clipped');
@@ -1451,6 +1506,7 @@
         }
         if (html.hasAttribute('data-ag-atelier-browser-hole')) {
           html.removeAttribute('data-ag-atelier-browser-hole');
+          syncVideoPlayback();
         }
       }
       if (Date.now() < holeTrackUntil && holeStableFrames < 2) scheduleSync(DIRTY_HOLE);
@@ -1465,6 +1521,7 @@
       if (html.hasAttribute('data-ag-atelier-hole-clipped')) html.removeAttribute('data-ag-atelier-hole-clipped');
       if (html.getAttribute('data-ag-atelier-browser-hole') !== '1') {
         html.setAttribute('data-ag-atelier-browser-hole', '1');
+        syncVideoPlayback();
       }
     }
     if (Date.now() < holeTrackUntil && holeStableFrames < 2) {
@@ -1594,8 +1651,434 @@
     }
   }
 
+  function encodeRelPath(rel) {
+    return String(rel || '')
+      .split('/')
+      .filter(Boolean)
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+  }
+
+  function resolveActiveAccentHex() {
+    const cfg = state.config;
+    const custom = typeof cfg?.theme?.accentColor === 'string' ? cfg.theme.accentColor.trim() : '';
+    if (/^#[0-9a-f]{6}$/i.test(custom)) return custom;
+    const activeSwatch = PRESET_SWATCHES.find((p) => p.id === cfg?.theme?.preset);
+    if (activeSwatch && /^#[0-9a-f]{6}$/i.test(activeSwatch.accent)) return activeSwatch.accent;
+    return '#38BDF8';
+  }
+
+  function hexToRgbTriplet(hex) {
+    const clean = typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex.trim()) ? hex.trim() : '#38BDF8';
+    return [
+      Number.parseInt(clean.slice(1, 3), 16),
+      Number.parseInt(clean.slice(3, 5), 16),
+      Number.parseInt(clean.slice(5, 7), 16),
+    ];
+  }
+
+  function buildBands128(frame) {
+    if (Array.isArray(frame?.bands128) && frame.bands128.length === 128) {
+      return frame.bands128;
+    }
+    const src = Array.isArray(frame?.bands) ? frame.bands : [];
+    const out = new Array(128);
+    for (let i = 0; i < 64; i++) {
+      const v = i < src.length ? Math.max(0, Number(src[i]) || 0) : 0;
+      out[i] = v;
+      out[i + 64] = v;
+    }
+    return out;
+  }
+
+  function ensureWebIframeDirectBridge(iframe) {
+    if (!iframe) return;
+    try {
+      const cw = iframe.contentWindow;
+      if (!cw || cw.__AG_WE_AUDIO_SHIM__) return;
+      let list = webIframeAudioListeners.get(iframe);
+      if (!list) {
+        list = [];
+        webIframeAudioListeners.set(iframe, list);
+      }
+      if (typeof cw.wallpaperRegisterAudioListener !== 'function') {
+        cw.wallpaperRegisterAudioListener = (fn) => {
+          if (typeof fn === 'function' && !list.includes(fn)) {
+            list.push(fn);
+          }
+        };
+      }
+    } catch {
+      // Cross-origin iframe relies on server-injected WE audio shim + postMessage
+    }
+  }
+
+  function forwardAudioToWebIframe(iframe, frame) {
+    if (!iframe || !iframe.isConnected) return;
+    const bands128 = buildBands128(frame);
+    const payload = {
+      type: 'ag-atelier-audio',
+      bands128,
+      active: Boolean(frame?.active),
+      rms: Number(frame?.rms) || 0,
+      bass: Number(frame?.bass) || 0,
+      mid: Number(frame?.mid) || 0,
+      treble: Number(frame?.treble) || 0,
+      beat: Number(frame?.beat) || 0,
+      ts: Number(frame?.ts) || Date.now(),
+    };
+    try {
+      if (iframe.contentWindow && typeof iframe.contentWindow.postMessage === 'function') {
+        iframe.contentWindow.postMessage(payload, '*');
+      }
+    } catch {
+      // Ignore postMessage failure while iframe navigates
+    }
+    const listeners = webIframeAudioListeners.get(iframe);
+    if (listeners && listeners.length > 0) {
+      for (let i = 0; i < listeners.length; i++) {
+        try {
+          listeners[i](bands128);
+        } catch {
+          // Isolate wallpaper listener errors
+        }
+      }
+    }
+  }
+
+  function resolveOverlayVisualizerMode(cfg, wp) {
+    if (!cfg?.wallpaper?.enabled || !wp || cfg.wallpaper.audioSync === false) return 'off';
+    if (activeSceneLiveCtrl && typeof activeSceneLiveCtrl.isWebglActive === 'function' && activeSceneLiveCtrl.isWebglActive()) {
+      return 'off';
+    }
+    const vis = cfg.wallpaper.audioVisualizer || 'auto';
+    if (vis === 'bars' || vis === 'ring' || vis === 'glow') return vis;
+    if (vis === 'auto' && wp.kind !== 'web' && (wp.supportsAudioSync || wp.audioMeta?.supported)) {
+      const hint = wp.audioMeta?.visualizerType;
+      if (hint === 'none') return 'off';
+      if (hint === 'ring') return 'ring';
+      if (hint === 'pulse' || hint === 'glow') return 'glow';
+      return 'bars';
+    }
+    return 'off';
+  }
+
+  function disposeAudioOverlay() {
+    if (audioOverlayCtrl) {
+      audioOverlayCtrl.dispose();
+      audioOverlayCtrl = null;
+    }
+  }
+
+  function createAudioOverlayController(rootEl) {
+    const canvas = el('canvas', {
+      className: 'ag-atelier-audio-overlay',
+      'aria-hidden': 'true',
+      style: {
+        position: 'absolute',
+        inset: '0',
+        width: '100%',
+        height: '100%',
+        pointerEvents: 'none',
+        zIndex: '2',
+      },
+    });
+    rootEl.appendChild(canvas);
+    const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+
+    let mode = 'off';
+    let accentHex = resolveActiveAccentHex();
+    let sensitivity = 1.2;
+    let disposed = false;
+    let rafId = 0;
+    let lastDrawAt = 0;
+    let visibleAlpha = 0;
+    let targetActive = false;
+    let targetBass = 0;
+    let targetMid = 0;
+    let targetBeat = 0;
+    let smoothBass = 0;
+    let smoothBeat = 0;
+    const smoothBands = new Float32Array(48);
+    const targetBands = new Float32Array(48);
+
+    const resize = () => {
+      if (disposed || !canvas.isConnected) return;
+      const vw = Math.max(1, Math.min(1920, Math.round(G.innerWidth || G.document.documentElement?.clientWidth || 1280)));
+      const vh = Math.max(1, Math.min(1080, Math.round((G.innerHeight || G.document.documentElement?.clientHeight || 720) - (lastWpTopPx || 0))));
+      if (canvas.width !== vw || canvas.height !== vh) {
+        canvas.width = vw;
+        canvas.height = vh;
+      }
+    };
+    resize();
+
+    const stopLoop = () => {
+      if (rafId) {
+        rafCancel(rafId);
+        rafId = 0;
+      }
+    };
+
+    const draw = (nowTs) => {
+      rafId = 0;
+      if (disposed || isDestroyed || !ctx || !canvas.isConnected) return;
+      if (mode === 'off' || shouldPauseWallpaperPlayback()) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+      const ts = Number(nowTs) || Date.now();
+      if (isEcoModeEnabled() && lastDrawAt && ts - lastDrawAt < 28) {
+        rafId = rafSchedule(draw);
+        return;
+      }
+      lastDrawAt = ts;
+
+      const targetVis = targetActive ? 1 : 0;
+      visibleAlpha += (targetVis - visibleAlpha) * (targetActive ? 0.22 : 0.1);
+      smoothBass += (targetBass - smoothBass) * 0.28;
+      smoothBeat += (targetBeat - smoothBeat) * 0.34;
+      for (let i = 0; i < smoothBands.length; i++) {
+        const tv = targetActive ? targetBands[i] : 0;
+        smoothBands[i] += (tv - smoothBands[i]) * (tv > smoothBands[i] ? 0.36 : 0.16);
+      }
+
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      if (visibleAlpha < 0.008 && !targetActive) {
+        visibleAlpha = 0;
+        return;
+      }
+
+      const [r, g, b] = hexToRgbTriplet(accentHex);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, visibleAlpha));
+
+      if (mode === 'bars') {
+        const count = smoothBands.length;
+        const padX = Math.round(w * 0.06);
+        const usableW = Math.max(64, w - padX * 2);
+        const step = usableW / count;
+        const barW = Math.max(3, Math.floor(step * 0.62));
+        const maxH = Math.round(h * 0.2);
+        const baseY = h - 10;
+        const grad = ctx.createLinearGradient(0, baseY - maxH, 0, baseY);
+        grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.82)`);
+        grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0.18)`);
+        ctx.fillStyle = grad;
+        for (let i = 0; i < count; i++) {
+          const val = Math.max(0, Math.min(1, smoothBands[i] * sensitivity));
+          const bh = Math.max(3, Math.round(val * maxH));
+          const x = Math.round(padX + i * step + (step - barW) * 0.5);
+          const y = baseY - bh;
+          ctx.fillRect(x, y, barW, bh);
+        }
+      } else if (mode === 'ring') {
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+        const baseR = Math.min(w, h) * 0.22 + smoothBass * 18 * sensitivity;
+        const count = smoothBands.length;
+        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.42 + smoothBeat * 0.35).toFixed(3)})`;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2 - Math.PI * 0.5;
+          const mag = Math.min(1, smoothBands[i] * sensitivity) * (Math.min(w, h) * 0.09);
+          const x1 = cx + Math.cos(ang) * baseR;
+          const y1 = cy + Math.sin(ang) * baseR;
+          const x2 = cx + Math.cos(ang) * (baseR + 6 + mag);
+          const y2 = cy + Math.sin(ang) * (baseR + 6 + mag);
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+        }
+        ctx.stroke();
+      } else if (mode === 'glow') {
+        const strength = Math.min(0.45, (0.08 + smoothBass * 0.22 + smoothBeat * 0.18) * sensitivity);
+        const grad = ctx.createRadialGradient(w * 0.5, h * 0.96, h * 0.04, w * 0.5, h * 0.96, Math.max(w, h) * 0.62);
+        grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${strength.toFixed(3)})`);
+        grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(strength * 0.35).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      ctx.restore();
+      rafId = rafSchedule(draw);
+    };
+
+    const ensureRunning = () => {
+      if (disposed || isDestroyed || !ctx || mode === 'off' || shouldPauseWallpaperPlayback()) return;
+      if (!rafId) rafId = rafSchedule(draw);
+    };
+
+    return {
+      canvas,
+      setConfig(nextMode, nextColor, nextSens) {
+        mode = nextMode || 'off';
+        accentHex = nextColor || resolveActiveAccentHex();
+        sensitivity = Number.isFinite(Number(nextSens)) ? Number(nextSens) : 1.2;
+        if (mode === 'off') {
+          stopLoop();
+          if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        } else if (targetActive || visibleAlpha > 0.01) {
+          ensureRunning();
+        }
+      },
+      setAudioFrame(frame) {
+        if (disposed || mode === 'off') return;
+        targetActive = Boolean(frame?.active);
+        targetBass = Math.max(0, Math.min(1, Number(frame?.bass) || 0));
+        targetMid = Math.max(0, Math.min(1, Number(frame?.mid) || 0));
+        targetBeat = Math.max(0, Math.min(1, Number(frame?.beat) || 0));
+        const bands = Array.isArray(frame?.bands) ? frame.bands : [];
+        for (let i = 0; i < targetBands.length; i++) {
+          const srcIdx = Math.min(bands.length - 1, Math.floor((i / targetBands.length) * Math.max(1, bands.length)));
+          targetBands[i] = bands.length > 0 ? Math.max(0, Math.min(1, Number(bands[srcIdx]) || 0)) : targetMid;
+        }
+        if (targetActive || visibleAlpha > 0.01) {
+          ensureRunning();
+        }
+      },
+      syncPlayState() {
+        if (disposed) return;
+        if (mode === 'off' || shouldPauseWallpaperPlayback()) {
+          stopLoop();
+        } else if (targetActive || visibleAlpha > 0.01) {
+          ensureRunning();
+        }
+      },
+      resize,
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        stopLoop();
+        if (canvas.parentNode) canvas.remove();
+      },
+    };
+  }
+
+  function syncAudioOverlay() {
+    const cfg = state.config;
+    const wp = getActiveWallpaper();
+    const wpRoot = G.document.getElementById(WALLPAPER_ID);
+    const mode = wpRoot ? resolveOverlayVisualizerMode(cfg, wp) : 'off';
+    if (mode === 'off' || !wpRoot) {
+      disposeAudioOverlay();
+      return;
+    }
+    if (!audioOverlayCtrl || !audioOverlayCtrl.canvas?.isConnected || audioOverlayCtrl.canvas.parentNode !== wpRoot) {
+      disposeAudioOverlay();
+      audioOverlayCtrl = createAudioOverlayController(wpRoot);
+    }
+    const wpColor = Array.isArray(wp?.audioMeta?.colors) && wp.audioMeta.colors[0] ? wp.audioMeta.colors[0] : resolveActiveAccentHex();
+    // AudioSyncService already scales /api/audio/stream frames by cfg.wallpaper.audioSensitivity
+    audioOverlayCtrl.setConfig(mode, wpColor, 1.0);
+  }
+
+  function shouldConnectAudioStream() {
+    if (isDestroyed || !G.EventSource || !state.studioUrl) return false;
+    const cfg = state.config;
+    const wp = getActiveWallpaper();
+    if (!cfg?.wallpaper?.enabled || !wp) return false;
+    if (cfg.wallpaper.audioSync === false) return false;
+    if (G.document.hidden) return false;
+    if (shouldPauseWallpaperPlayback()) return false;
+    const vis = cfg.wallpaper.audioVisualizer || 'auto';
+    const wpSupportsAudio = Boolean(wp.supportsAudioSync || wp.audioMeta?.supported || wp.kind === 'web');
+    if (wpSupportsAudio) return true;
+    if (vis === 'bars' || vis === 'ring' || vis === 'glow') return true;
+    if (wp.kind === 'scene-live' && vis !== 'off') return true;
+    return false;
+  }
+
+  function dispatchAudioFrame(frame) {
+    lastAudioFrame = frame;
+    if (activeSceneLiveCtrl && typeof activeSceneLiveCtrl.setAudioFrame === 'function') {
+      try {
+        activeSceneLiveCtrl.setAudioFrame(frame);
+      } catch {
+        // Isolate WebGL audio frame errors
+      }
+    }
+    if (activeWebIframe && activeWebIframe.isConnected) {
+      forwardAudioToWebIframe(activeWebIframe, frame);
+    }
+    if (audioOverlayCtrl) {
+      audioOverlayCtrl.setAudioFrame(frame);
+    }
+  }
+
+  function closeAudioSyncStream(sendSilentReset = true) {
+    if (audioEventSource) {
+      try {
+        audioEventSource.close();
+      } catch {
+        // Ignore close errors
+      }
+      audioEventSource = null;
+    }
+    currentAudioStreamUrl = '';
+    if (sendSilentReset && lastAudioFrame && lastAudioFrame.active) {
+      dispatchAudioFrame({
+        ts: Date.now(),
+        active: false,
+        rms: 0,
+        bass: 0,
+        mid: 0,
+        treble: 0,
+        beat: 0,
+        bands: [],
+        bands128: [],
+      });
+    }
+  }
+
+  function syncAudioSyncStream() {
+    syncAudioOverlay();
+    if (!shouldConnectAudioStream()) {
+      closeAudioSyncStream(true);
+      return;
+    }
+    const streamUrl = `${state.studioUrl}/api/audio/stream`;
+    if (audioEventSource && currentAudioStreamUrl === streamUrl && audioEventSource.readyState !== 2) {
+      return;
+    }
+    closeAudioSyncStream(false);
+    currentAudioStreamUrl = streamUrl;
+    try {
+      const es = new G.EventSource(streamUrl);
+      es.onmessage = (ev) => {
+        if (isDestroyed || es !== audioEventSource) return;
+        if (!shouldConnectAudioStream()) {
+          closeAudioSyncStream(true);
+          return;
+        }
+        try {
+          const frame = JSON.parse(ev.data);
+          if (frame && typeof frame === 'object') {
+            dispatchAudioFrame(frame);
+          }
+        } catch {
+          // Ignore malformed audio SSE frame
+        }
+      };
+      es.onerror = () => {
+        if (isDestroyed || !shouldConnectAudioStream()) {
+          closeAudioSyncStream(false);
+        }
+      };
+      audioEventSource = es;
+    } catch {
+      currentAudioStreamUrl = '';
+    }
+  }
+
   function shouldPauseWallpaperPlayback() {
     if (G.document.hidden && isEcoModeEnabled()) return true;
+    if (G.document.documentElement?.getAttribute?.('data-ag-atelier-browser-hole') === '1') return true;
     return (
       Boolean(state.config?.wallpaper?.pauseOnBlur) &&
       typeof G.document.hasFocus === 'function' &&
@@ -1620,6 +2103,10 @@
     for (const ctrl of activeSpriteControllers) {
       ctrl.syncPlayState();
     }
+    if (audioOverlayCtrl) {
+      audioOverlayCtrl.syncPlayState();
+    }
+    syncAudioSyncStream();
   }
 
   function setWallpaperStatus(nextStatus) {
@@ -1635,7 +2122,16 @@
     if (!wpRoot) return;
     const mediaNodes = wpRoot.querySelectorAll('.ag-atelier-wp-media:not([data-wp-outgoing="1"])');
     const mediaNode = mediaNodes.length > 0 ? mediaNodes[mediaNodes.length - 1] : null;
-    if (!mediaNode || mediaNode.tagName === 'IFRAME') return;
+    if (activeSceneLiveCtrl && typeof activeSceneLiveCtrl.resize === 'function') {
+      activeSceneLiveCtrl.resize();
+    }
+    if (audioOverlayCtrl && typeof audioOverlayCtrl.resize === 'function') {
+      audioOverlayCtrl.resize();
+    }
+    if (!mediaNode || mediaNode.tagName === 'IFRAME' || mediaNode.getAttribute?.('data-scene-live') === '1') {
+      syncWallpaperTopOffset(wpRoot);
+      return;
+    }
 
     if (wpRoot.getAttribute('data-ag-desktop-backdrop') === '1') {
       if (mediaNode.hasAttribute('data-wp-fit-mode')) {
@@ -1898,6 +2394,9 @@
         ctrl.dispose();
         spriteControllers.delete(node);
       }
+      if (node === activeWebIframe) {
+        activeWebIframe = null;
+      }
       if (node.tagName === 'VIDEO') {
         disposeVideoElement(node);
         continue;
@@ -1918,6 +2417,10 @@
       wpRevealFallbackTimer = null;
       state.wallpaperRevealed = false;
       syncWallpaperHtmlAttr();
+      disposeAudioOverlay();
+      closeAudioSyncStream(false);
+      activeWebIframe = null;
+      activeSceneLiveCtrl = null;
       if (rootEl) {
         disposeWallpaperNodes(Array.from(rootEl.children));
         rootEl.remove();
@@ -1977,27 +2480,38 @@
     const mediaSrc = isDesktop
       ? blobSrc || httpSrc
       : state.mediaBlobUrl || (preferHttp ? httpSrc : blobSrc || httpSrc);
+    const liveRenderer =
+      G.__AG_ATELIER_SCENE_RENDERER__ && typeof G.__AG_ATELIER_SCENE_RENDERER__.mount === 'function'
+        ? G.__AG_ATELIER_SCENE_RENDERER__
+        : null;
     const sceneEngine =
       wp.kind === 'scene-bundle' &&
       G.__AG_ATELIER_SCENE_ENGINE__ &&
       typeof G.__AG_ATELIER_SCENE_ENGINE__.mountSceneBundle === 'function'
         ? G.__AG_ATELIER_SCENE_ENGINE__
         : null;
+    const isSceneLive = wp.kind === 'scene-live';
     const isSpritesheet =
       wp.kind === 'scene-spritesheet' &&
       Array.isArray(wp.spritesheet?.frames) &&
       wp.spritesheet.frames.length > 0;
     const ssSig = isSpritesheet
       ? `|${wp.spritesheet.frames.length}x${wp.spritesheet.frames[0]?.width || wp.width || 0}x${wp.spritesheet.frames[0]?.height || wp.height || 0}`
-      : sceneEngine
-        ? `|v${wp.extractorVersion || 3}|${wp.sizeBytes || 0}`
-        : '';
+      : isSceneLive
+        ? `|live-v${wp.extractorVersion || 6}|${wp.manifestRel || 'scene-bundle.json'}|${wp.sizeBytes || 0}`
+        : sceneEngine
+          ? `|v${wp.extractorVersion || 3}|${wp.sizeBytes || 0}`
+          : '';
     const mediaKey = `${wp.id}|${wp.kind}|${mediaSrc}${ssSig}`;
 
     const activeMedia = rootEl.querySelector('.ag-atelier-wp-media:not([data-wp-outgoing="1"])');
     if (state.activeMediaKey === mediaKey && activeMedia) {
+      if (activeSceneLiveCtrl && typeof activeSceneLiveCtrl.syncOptions === 'function') {
+        activeSceneLiveCtrl.syncOptions();
+      }
       syncWallpaperFraming();
       syncVideoPlayback();
+      syncAudioSyncStream();
       return;
     }
 
@@ -2012,11 +2526,19 @@
 
     const oldNodes = Array.from(rootEl.children);
     let scrim = oldNodes.find((n) => n.classList && n.classList.contains('ag-atelier-wp-scrim'));
-    const oldWithoutScrim = oldNodes.filter((n) => n !== scrim);
+    const oldWithoutScrim = oldNodes.filter(
+      (n) => n !== scrim && !(n.classList && n.classList.contains('ag-atelier-audio-overlay'))
+    );
     for (const oldNode of oldWithoutScrim) {
       if (oldNode && oldNode.setAttribute) {
         oldNode.setAttribute('data-wp-outgoing', '1');
       }
+      if (oldNode === activeWebIframe) {
+        activeWebIframe = null;
+      }
+    }
+    if (!isSceneLive) {
+      activeSceneLiveCtrl = null;
     }
 
     let mediaNode = null;
@@ -2168,12 +2690,263 @@
         tabindex: '-1',
         'data-wp-entering': '1',
       });
+      activeWebIframe = mediaNode;
       mediaNode.addEventListener('load', () => {
         if (seq !== wpSwapSeq || isDestroyed) return;
+        ensureWebIframeDirectBridge(mediaNode);
         setWallpaperStatus('playing');
         finishSwap();
+        syncAudioSyncStream();
       }, { once: true });
       attachMediaErrorFallback(mediaNode, false);
+    } else if (isSceneLive) {
+      // v6 Live Animated Scene: instant 0ms Frame-0 crisp baseImage + optional WebGL2 motion/audio layer
+      const baseImg = el('img', {
+        alt: '',
+        crossorigin: 'anonymous',
+        decoding: 'async',
+        style: {
+          position: 'absolute',
+          inset: '0',
+          width: '100%',
+          height: '100%',
+          objectFit: 'var(--atelier-wp-fit, cover)',
+          objectPosition: 'center center',
+          pointerEvents: 'none',
+        },
+      });
+      baseImg.crossOrigin = 'anonymous';
+      baseImg.decoding = 'async';
+      const glSlot = el('div', {
+        className: 'ag-atelier-scene-gl-slot',
+        style: {
+          position: 'absolute',
+          inset: '0',
+          width: '100%',
+          height: '100%',
+          pointerEvents: 'none',
+          opacity: '0',
+          transition: 'opacity 220ms ease-out',
+        },
+      });
+      mediaNode = el(
+        'div',
+        {
+          className: 'ag-atelier-wp-media',
+          'data-scene-live': '1',
+          'data-wp-entering': '1',
+        },
+        [baseImg, glSlot]
+      );
+
+      let imgReadyCalled = false;
+      const onBaseImgReady = () => {
+        if (imgReadyCalled || seq !== wpSwapSeq || isDestroyed) return;
+        imgReadyCalled = true;
+        const done = () => {
+          if (seq !== wpSwapSeq || isDestroyed) return;
+          setWallpaperStatus('playing');
+          finishSwap();
+        };
+        if (typeof baseImg.decode === 'function') {
+          baseImg.decode().catch(() => {}).then(done);
+        } else {
+          done();
+        }
+      };
+      baseImg.addEventListener('load', onBaseImgReady, { once: true });
+      attachMediaErrorFallback(baseImg, true);
+      baseImg.src = mediaSrc;
+      checkAlreadyReady = () => {
+        if (baseImg.complete && baseImg.naturalWidth > 0) {
+          onBaseImgReady();
+        }
+      };
+
+      let disposed = false;
+      let engineCtrl = null;
+      let glReady = false;
+      let mountInFlight = false;
+      let mountFailed = false;
+
+      const buildSceneMountOptions = (bundle) => {
+        const curCfg = state.config || cfg;
+        const itemBaseUrl = `${state.studioUrl}/api/wallpapers/${encodeURIComponent(wp.id)}`;
+        return {
+          manifest: bundle,
+          bundle,
+          itemBaseUrl,
+          assetBaseUrl: `${itemBaseUrl}/assets`,
+          baseImageUrl: mediaSrc,
+          versionTag: String(verTag || ''),
+          sceneMotion: curCfg?.wallpaper?.sceneMotion !== false,
+          parallax: curCfg?.wallpaper?.parallax !== false,
+          ecoMode: curCfg?.wallpaper?.ecoMode !== false,
+          audioSync: curCfg?.wallpaper?.audioSync !== false,
+          // AudioSyncService already scales /api/audio/stream frames by cfg.wallpaper.audioSensitivity
+          audioSensitivity: 1.0,
+          audioVisualizer: curCfg?.wallpaper?.audioVisualizer || 'auto',
+          audioMeta: wp.audioMeta || null,
+          accentColor: resolveActiveAccentHex(),
+          startPaused: shouldPauseWallpaperPlayback() || curCfg?.wallpaper?.sceneMotion === false,
+          canvasClassName: 'ag-atelier-scene-gl-canvas',
+        };
+      };
+
+      const mountWebglIfNeeded = () => {
+        if (disposed || isDestroyed || seq !== wpSwapSeq) return;
+        if (engineCtrl || mountInFlight || mountFailed) return;
+        if (state.config?.wallpaper?.sceneMotion === false) return;
+        const renderer =
+          G.__AG_ATELIER_SCENE_RENDERER__ && typeof G.__AG_ATELIER_SCENE_RENDERER__.mount === 'function'
+            ? G.__AG_ATELIER_SCENE_RENDERER__
+            : null;
+        if (!renderer || typeof G.fetch !== 'function') return;
+
+        mountInFlight = true;
+        const manifestFile = encodeRelPath(wp.manifestRel || 'scene-bundle.json') || 'scene-bundle.json';
+        const primaryUrl = `${state.studioUrl}/api/wallpapers/${encodeURIComponent(wp.id)}/${manifestFile}${verQ}`;
+        const fallbackUrl = `${state.studioUrl}/api/media/${encodeURIComponent(wp.id)}/bundle${verQ}`;
+
+        G.fetch(primaryUrl)
+          .then((res) => {
+            if (res && res.ok) return res.json();
+            return G.fetch(fallbackUrl).then((fb) => {
+              if (!fb || !fb.ok) throw new Error(`HTTP ${res?.status || fb?.status || 404}`);
+              return fb.json();
+            });
+          })
+          .then((bundle) => {
+            if (disposed || isDestroyed || seq !== wpSwapSeq || !bundle || typeof bundle !== 'object') return null;
+            const ctrl = renderer.mount(glSlot, buildSceneMountOptions(bundle));
+            if (!ctrl) throw new Error('WebGL2 scene renderer unavailable');
+            engineCtrl = ctrl;
+            return ctrl.ready && typeof ctrl.ready.then === 'function' ? ctrl.ready : ctrl;
+          })
+          .then((readyCtrl) => {
+            mountInFlight = false;
+            if (!readyCtrl) return;
+            if (disposed || isDestroyed || seq !== wpSwapSeq) {
+              try {
+                readyCtrl.destroy?.();
+              } catch {
+                // Ignore
+              }
+              return;
+            }
+            glReady = true;
+            const motionOn = state.config?.wallpaper?.sceneMotion !== false;
+            glSlot.style.opacity = motionOn ? '1' : '0';
+            liveController.syncPlayState();
+            if (lastAudioFrame && typeof engineCtrl?.setAudioFrame === 'function') {
+              engineCtrl.setAudioFrame(lastAudioFrame);
+            }
+            syncAudioOverlay();
+            syncPointerMoveListener();
+          })
+          .catch(() => {
+            mountInFlight = false;
+            mountFailed = true;
+            glReady = false;
+            if (engineCtrl) {
+              try {
+                engineCtrl.destroy?.();
+              } catch {
+                // Ignore
+              }
+              engineCtrl = null;
+            }
+            glSlot.style.opacity = '0';
+            syncAudioOverlay();
+          });
+      };
+
+      const liveController = {
+        isSceneLive: true,
+        isWebglActive() {
+          return Boolean(!disposed && engineCtrl && glReady && state.config?.wallpaper?.sceneMotion !== false);
+        },
+        setAudioFrame(frame) {
+          if (disposed || !engineCtrl || typeof engineCtrl.setAudioFrame !== 'function') return;
+          engineCtrl.setAudioFrame(frame);
+        },
+        syncOptions() {
+          if (disposed) return;
+          const curCfg = state.config;
+          const motionOn = curCfg?.wallpaper?.sceneMotion !== false;
+          if (motionOn && !engineCtrl && !mountInFlight && !mountFailed) {
+            mountWebglIfNeeded();
+          }
+          if (engineCtrl) {
+            if (typeof engineCtrl.setOptions === 'function') {
+              engineCtrl.setOptions({
+                sceneMotion: motionOn,
+                parallax: curCfg?.wallpaper?.parallax !== false,
+                ecoMode: curCfg?.wallpaper?.ecoMode !== false,
+                audioSync: curCfg?.wallpaper?.audioSync !== false,
+                // AudioSyncService already scales /api/audio/stream frames by cfg.wallpaper.audioSensitivity
+                audioSensitivity: 1.0,
+                audioVisualizer: curCfg?.wallpaper?.audioVisualizer || 'auto',
+                audioMeta: wp.audioMeta || null,
+                accentColor: resolveActiveAccentHex(),
+              });
+            }
+            if (glReady) {
+              glSlot.style.opacity = motionOn ? '1' : '0';
+            }
+            this.syncPlayState();
+          }
+          syncAudioOverlay();
+        },
+        syncPlayState() {
+          if (disposed || !engineCtrl) return;
+          const paused = shouldPauseWallpaperPlayback() || state.config?.wallpaper?.sceneMotion === false;
+          if (typeof engineCtrl.setPaused === 'function') {
+            engineCtrl.setPaused(paused);
+          } else if (paused) {
+            engineCtrl.pause?.();
+          } else {
+            engineCtrl.resume?.();
+          }
+        },
+        setMouse(nx, ny) {
+          if (disposed || !engineCtrl || state.config?.wallpaper?.parallax === false) return;
+          if (typeof engineCtrl.setMouse === 'function') {
+            engineCtrl.setMouse(nx, ny);
+          }
+        },
+        resize() {
+          if (disposed || !engineCtrl || typeof engineCtrl.resize !== 'function') return;
+          engineCtrl.resize();
+        },
+        getStats() {
+          return engineCtrl && typeof engineCtrl.getStats === 'function' ? engineCtrl.getStats() : null;
+        },
+        dispose() {
+          if (disposed) return;
+          disposed = true;
+          glReady = false;
+          if (activeSceneLiveCtrl === liveController) {
+            activeSceneLiveCtrl = null;
+          }
+          if (engineCtrl) {
+            try {
+              engineCtrl.destroy?.();
+            } catch {
+              // Ignore
+            }
+            engineCtrl = null;
+          }
+          activeSpriteControllers.delete(liveController);
+          syncPointerMoveListener();
+        },
+      };
+
+      activeSceneLiveCtrl = liveController;
+      spriteControllers.set(mediaNode, liveController);
+      activeSpriteControllers.add(liveController);
+      syncPointerMoveListener();
+      mountWebglIfNeeded();
     } else if (isSpritesheet) {
       const frames = wp.spritesheet.frames;
       const firstFrame = frames[0];
@@ -2438,6 +3211,7 @@
       checkAlreadyReady();
     }
     syncVideoPlayback();
+    syncAudioSyncStream();
   }
 
   async function tryBlobFallback(url, node, cacheKey) {
@@ -4742,6 +5516,7 @@
             compiledCss: data.compiledCss,
             vault: data.vault || state.vault,
             desktopWallpaper: data.desktopWallpaper || state.desktopWallpaper,
+            updateStatus: data.updateStatus || state.updateStatus,
             studioUrl: state.studioUrl,
           });
           return;
@@ -4757,7 +5532,94 @@
       };
       syncHostAttributes(true);
       renderWallpaperLayer();
+      syncAudioSyncStream();
       renderPanelContent();
+    }
+  }
+
+  function updateQuickUpdatePillVisual(btn) {
+    if (!btn || !state.config) return;
+    const lang = normalizeLang(state.config.ui?.language);
+    const t = I18N[lang];
+    const us = state.updateStatus;
+    const show = Boolean(
+      (us && (us.updateAvailable || us.restartRequired)) ||
+        updateActionState === 'updating' ||
+        updateActionState === 'restarting' ||
+        updateActionState === 'error'
+    );
+    btn.hidden = !show;
+    btn.style.display = show ? 'inline-flex' : 'none';
+    if (!show) return;
+
+    const labelEl = btn.querySelector('.update-pill-label');
+    btn.setAttribute('data-update-state', updateActionState);
+    if (updateActionState === 'restarting' || us?.state === 'restarting') {
+      btn.disabled = true;
+      if (labelEl) labelEl.textContent = t.restartingBtn;
+      btn.title = t.restartingBtn;
+    } else if (updateActionState === 'updating' || us?.state === 'downloading' || us?.state === 'applying') {
+      btn.disabled = true;
+      if (labelEl) labelEl.textContent = t.updatingBtn;
+      btn.title = t.updatingBtn;
+    } else if (updateActionState === 'error') {
+      btn.disabled = false;
+      if (labelEl) labelEl.textContent = t.updateFailed;
+      btn.title = us?.error || t.updateFailed;
+    } else if (us?.restartRequired) {
+      btn.disabled = false;
+      if (labelEl) labelEl.textContent = t.restartToUpdateBtn;
+      btn.title = us.latestVersion ? `v${us.latestVersion}` : t.restartToUpdateBtn;
+    } else {
+      btn.disabled = false;
+      if (labelEl) labelEl.textContent = t.updateBtn;
+      btn.title = us?.latestVersion ? `${t.updateBtn} v${us.latestVersion}` : t.updateBtn;
+    }
+  }
+
+  async function triggerQuickUpdate(btn) {
+    if (updateActionState === 'updating' || updateActionState === 'restarting' || !state.studioUrl) return;
+    clearManagedTimer(updateErrorTimer);
+    updateErrorTimer = null;
+    updateActionState = 'updating';
+    updateQuickUpdatePillVisual(btn);
+
+    try {
+      if (typeof G.fetch !== 'function') throw new Error('Fetch unavailable');
+      const res = await G.fetch(`${state.studioUrl}/api/update/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restartAntigravity: true }),
+      });
+      let data = null;
+      if (res && typeof res.json === 'function') {
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
+        }
+      }
+      if (isDestroyed) return;
+      if (!res || !res.ok || data?.ok === false) {
+        if (data?.status) state.updateStatus = data.status;
+        else if (data?.error) state.updateStatus = { ...(state.updateStatus || {}), error: data.error };
+        throw new Error(data?.error || `HTTP ${res?.status || 500}`);
+      }
+      if (data?.status && typeof data.status === 'object') {
+        state.updateStatus = data.status;
+      }
+      updateActionState = data?.restarting ? 'restarting' : 'idle';
+      updateQuickUpdatePillVisual(btn);
+    } catch {
+      if (isDestroyed) return;
+      updateActionState = 'error';
+      updateQuickUpdatePillVisual(btn);
+      updateErrorTimer = setManagedTimeout(() => {
+        updateErrorTimer = null;
+        updateActionState = 'idle';
+        const curBtn = drawerEl?.querySelector?.('.update-pill') || btn;
+        updateQuickUpdatePillVisual(curBtn);
+      }, 3000);
     }
   }
 
@@ -5026,6 +5888,31 @@
             .icon-pill:hover { background: var(--m3-surface-hover); color: var(--m3-text); }
           }
           .icon-circle { width: 28px; padding: 0; font-size: 16px; line-height: 1; }
+          @keyframes qp-update-pulse {
+            0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--m3-on-primary) 55%, transparent); }
+            50% { box-shadow: 0 0 0 4px transparent; }
+          }
+          .update-pill {
+            position: relative; overflow: hidden;
+            height: 26px; padding: 0 9px; border-radius: 999px; border: 0;
+            background: var(--m3-primary); color: var(--m3-on-primary);
+            font-family: inherit; font-size: 11px; font-weight: 600;
+            display: none; align-items: center; justify-content: center; gap: 5px;
+            cursor: pointer; white-space: nowrap; max-width: 112px;
+            transition: filter 150ms var(--m3-ease), transform 150ms var(--m3-ease), border-radius 220ms var(--m3-spring), opacity 140ms var(--m3-ease);
+          }
+          .update-pill:active:not(:disabled) { transform: scale(0.94); border-radius: 9px; }
+          .update-pill:disabled { opacity: 0.78; cursor: wait; }
+          .update-pill[data-update-state="error"] { background: #F28B82; color: #201212; }
+          @media (hover: hover) and (pointer: fine) {
+            .update-pill:hover:not(:disabled) { filter: brightness(1.07); }
+          }
+          .update-pill-dot {
+            width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
+            background: currentColor;
+            animation: qp-update-pulse 2.2s var(--m3-ease) infinite;
+          }
+          .update-pill-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
           .lang-wrap { position: relative; }
           .lang-pill { gap: 4px; padding: 0 8px 0 10px; color: var(--m3-text); }
           .lang-pill.open { border-color: var(--m3-primary); background: var(--m3-surface-hover); }
@@ -5349,7 +6236,7 @@
       if (typeof panelShadow.addEventListener === 'function') {
         panelShadow.addEventListener('pointerdown', (ev) => {
           if (ev && ev.button !== undefined && ev.button !== 0) return;
-          const target = ev?.target?.closest?.('.launcher, .icon-pill, .seg-btn, .preset-chip, .m3-dd-trigger, .m3-dd-item, .lang-item, .studio-btn');
+          const target = ev?.target?.closest?.('.launcher, .icon-pill, .update-pill, .seg-btn, .preset-chip, .m3-dd-trigger, .m3-dd-item, .lang-item, .studio-btn');
           if (!target || target.disabled) return;
           const rect = typeof target.getBoundingClientRect === 'function' ? target.getBoundingClientRect() : null;
           if (!rect || rect.width < 2 || rect.height < 2) return;
@@ -5653,11 +6540,24 @@
           })
         ),
       ]);
+      const updatePillBtn = el(
+        'button',
+        {
+          className: 'update-pill',
+          type: 'button',
+          onClick: (ev) => {
+            if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+            triggerQuickUpdate(updatePillBtn);
+          },
+        },
+        [el('span', { className: 'update-pill-dot', 'aria-hidden': 'true' }), el('span', { className: 'update-pill-label', textContent: t.updateBtn })]
+      );
       headSlot.appendChild(
         el('div', { className: 'head-brand' }, [buildPrismaticAMark(18, 'head-logo'), el('span', { className: 'head-title', textContent: t.title })])
       );
       headSlot.appendChild(
         el('div', { className: 'head-actions' }, [
+          updatePillBtn,
           langWrap,
           el('button', {
             className: 'icon-pill icon-circle',
@@ -5672,12 +6572,17 @@
           }),
         ])
       );
+      updateQuickUpdatePillVisual(updatePillBtn);
     } else {
       langWrap.className = `lang-wrap${state.langMenuOpen ? ' open' : ''}`;
       const lp = langWrap.querySelector('.lang-pill');
       if (lp) {
         lp.className = `icon-pill lang-pill${state.langMenuOpen ? ' open' : ''}`;
         lp.setAttribute('aria-expanded', state.langMenuOpen ? 'true' : 'false');
+      }
+      const existingUpdateBtn = headSlot.querySelector('.update-pill');
+      if (existingUpdateBtn) {
+        updateQuickUpdatePillVisual(existingUpdateBtn);
       }
     }
 
@@ -5716,6 +6621,7 @@
 
     // Keep wallpaper dropdown open/close animated in-place when only wpMenuOpen toggled
     const existingWpDd = state.drawerTab === 'wallpaper' ? bodySlot.querySelector('.m3-dd') : null;
+    const activeWpForPanel = getActiveWallpaper();
     const bodySig = JSON.stringify([
       state.drawerTab,
       lang,
@@ -5730,6 +6636,9 @@
       cfg.wallpaper.opacity,
       cfg.wallpaper.blur,
       cfg.wallpaper.dim,
+      cfg.wallpaper.audioSync !== false,
+      cfg.wallpaper.sceneMotion !== false,
+      activeWpForPanel?.kind || '',
       state.wallpaperStatus,
       Boolean(state.desktopWallpaper?.available),
       (state.vault || []).map((v) => v.id),
@@ -5822,7 +6731,13 @@
           { value: '', label: t.desktopWp || t.noVault },
           ...(state.vault || []).map((item) => ({
             value: item.id,
-            label: `${item.title} (${item.capturedFromWe ? 'WE captured' : item.kind === 'scene-bundle' ? 'live scene' : item.kind})`,
+            label: `${item.title} (${
+              item.capturedFromWe
+                ? 'WE captured'
+                : item.kind === 'scene-live' || item.kind === 'scene-bundle'
+                  ? 'live scene'
+                  : item.kind
+            })`,
           })),
         ];
         const normalizedActiveId =
@@ -5906,6 +6821,18 @@
             (v) => `${Math.round((Number(v) || 0) * 100)}%`
           )
         );
+        bodySlot.appendChild(
+          makeSwitch(t.audioSync, cfg.wallpaper.audioSync !== false, (v) =>
+            pushConfigPatch({ wallpaper: { audioSync: v } })
+          )
+        );
+        if (activeWpForPanel && (activeWpForPanel.kind === 'scene-live' || activeWpForPanel.kind === 'scene-bundle')) {
+          bodySlot.appendChild(
+            makeSwitch(t.sceneMotion, cfg.wallpaper.sceneMotion !== false, (v) =>
+              pushConfigPatch({ wallpaper: { sceneMotion: v } })
+            )
+          );
+        }
       } else {
         bodySlot.appendChild(makeSwitch(t.contextMeter, cfg.composer?.showContextMeter !== false, (v) => pushConfigPatch({ composer: { showContextMeter: v } })));
         bodySlot.appendChild(makeSwitch(t.modelLogos, cfg.composer?.showModelLogos !== false, (v) => pushConfigPatch({ composer: { showModelLogos: v } })));
@@ -5934,6 +6861,7 @@
               compiledCss: typeof data.compiledCss === 'string' ? data.compiledCss : state.compiledCss,
               vault: Array.isArray(data.vault) ? data.vault : state.vault,
               desktopWallpaper: data.desktopWallpaper || state.desktopWallpaper,
+              updateStatus: data.updateStatus || state.updateStatus,
               studioUrl,
             });
           }
@@ -5943,6 +6871,17 @@
       };
       eventSource.addEventListener('config-updated', handleEvent);
       eventSource.addEventListener('vault-updated', handleEvent);
+      eventSource.addEventListener('update-status', (ev) => {
+        try {
+          const st = JSON.parse(ev.data);
+          if (st && typeof st === 'object') {
+            state.updateStatus = st;
+            renderPanelContent();
+          }
+        } catch {
+          // Ignore malformed update event
+        }
+      });
       eventSource.onerror = () => {};
     } catch {
       // Blocked by CSP; CDP pushes updates directly
@@ -6548,7 +7487,7 @@
   }
 
   function onGlobalPointerMove(ev) {
-    if (activeSpriteControllers.size === 0) return;
+    if (activeSpriteControllers.size === 0 || state.config?.wallpaper?.parallax === false) return;
     const vw = Math.max(1, G.innerWidth || G.document.documentElement?.clientWidth || 1);
     const vh = Math.max(1, G.innerHeight || G.document.documentElement?.clientHeight || 1);
     const nx = Math.max(0, Math.min(1, (ev.clientX || 0) / vw));
@@ -6568,6 +7507,7 @@
     ensureQuickPanel();
     ensureBodyObservers();
     scheduleHydrationStabilization();
+    syncAudioSyncStream();
   }
 
   function applyUpdate(payload) {
@@ -6578,8 +7518,22 @@
     if (payload.desktopWallpaper && typeof payload.desktopWallpaper === 'object') {
       state.desktopWallpaper = payload.desktopWallpaper;
     }
+    if (payload.updateStatus && typeof payload.updateStatus === 'object') {
+      state.updateStatus = payload.updateStatus;
+    }
     if (payload.studioUrl) state.studioUrl = payload.studioUrl;
     if (typeof payload.mediaBlobUrl === 'string') state.mediaBlobUrl = payload.mediaBlobUrl;
+
+    try {
+      if (G.__AG_ATELIER_HOST_I18N__ && typeof G.__AG_ATELIER_HOST_I18N__.setLanguage === 'function') {
+        G.__AG_ATELIER_HOST_I18N__.setLanguage(
+          state.config?.ui?.language || 'en',
+          state.config?.ui?.translateHostUi !== false
+        );
+      }
+    } catch {
+      // Non-fatal host UI translation sync error
+    }
 
     ensureThemeStyle(state.compiledCss || '');
     saveBootCache();
@@ -6658,8 +7612,11 @@
     sliderCommitTimer = null;
     clearManagedTimer(studioToastTimer);
     studioToastTimer = null;
+    clearManagedTimer(updateErrorTimer);
+    updateErrorTimer = null;
     isDraggingQuickSlider = false;
     studioLaunchState = 'idle';
+    updateActionState = 'idle';
     for (const id of Array.from(managedTimers)) {
       clearTimeout(id);
     }
@@ -6673,6 +7630,18 @@
       eventSource = null;
     }
     currentEventUrl = '';
+    closeAudioSyncStream(false);
+    disposeAudioOverlay();
+    activeWebIframe = null;
+    activeSceneLiveCtrl = null;
+    lastAudioFrame = null;
+    try {
+      if (G.__AG_ATELIER_HOST_I18N__ && typeof G.__AG_ATELIER_HOST_I18N__.destroy === 'function') {
+        G.__AG_ATELIER_HOST_I18N__.destroy();
+      }
+    } catch {
+      // Ignore host UI i18n teardown errors
+    }
     G.removeEventListener('resize', onWindowResize);
     G.removeEventListener('keydown', onKeyDown);
     G.removeEventListener('pointerdown', onGlobalPointerDown);
