@@ -3,7 +3,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { analyzeWallpaperAudioAndMotion, discoverSteamRoots } from './discovery.mjs';
 
-export const SCENE_BUNDLE_VERSION = 6;
+export const SCENE_BUNDLE_VERSION = 7;
 const MAX_PKG_BYTES = 256 * 1024 * 1024; // 256 MiB cap (supports large multi-layer scenes)
 const MAX_PKG_ENTRIES = 5000;
 const MAX_LZ4_OUT_BYTES = 288 * 1024 * 1024; // 288 MiB cap (supports 8192x8192 RGBA8888 gifscene atlases)
@@ -1053,11 +1053,16 @@ function decodeMipToRgba(format, texBuf, mip, particleGrayAlpha = false, maxDeco
 function finalizeSpritesheetFrames(rawFrames, atlasW, atlasH) {
   const valid = [];
   for (const f of rawFrames) {
-    const x = Math.max(0, Math.min(atlasW - 1, f.x));
-    const y = Math.max(0, Math.min(atlasH - 1, f.y));
-    const width = Math.max(1, Math.min(atlasW - x, f.width));
-    const height = Math.max(1, Math.min(atlasH - y, f.height));
-    if (width > 0 && height > 0) {
+    // Discard out-of-bounds TEXS frames (e.g. rosepetals.tex has a 5th dummy frame at y=128 on a 128px atlas)
+    if (f.x >= atlasW || f.y >= atlasH || f.x + f.width <= 0 || f.y + f.height <= 0) {
+      continue;
+    }
+    const x = Math.max(0, f.x);
+    const y = Math.max(0, f.y);
+    const width = Math.min(atlasW - x, f.x + f.width - x);
+    const height = Math.min(atlasH - y, f.y + f.height - y);
+    // Reject degenerate clipped sliver frames (<25% of declared size)
+    if (width >= Math.max(1, f.width * 0.25) && height >= Math.max(1, f.height * 0.25)) {
       valid.push({ x, y, width, height, duration: f.duration });
     }
   }
@@ -3485,22 +3490,30 @@ function parseParticleConfig(
   const ovCount = parseNum(override.count, 1.0);
   const ovSpeed = parseNum(override.speed, 1.0);
   const ovLife = parseNum(override.lifetime, 1.0);
+  const ovBrightness = clamp(parseNum(override.brightness, 1.0), 0.1, 3.0);
   const hasColorn = override.colorn !== undefined && override.colorn !== null;
-  const ovColor = hasColorn ? parseVec(override.colorn, 3, [1, 1, 1]) : null;
+  const hasColorOv = !hasColorn && override.color !== undefined && override.color !== null;
+  const ovColor = hasColorn
+    ? parseVec(override.colorn, 3, [1, 1, 1]).map((c) => Math.pow(clamp(c > 1.01 ? c / 255 : c, 0, 1), 1 / 2.2))
+    : hasColorOv
+      ? parseVec(override.color, 3, [1, 1, 1]).map((c) => clamp(c > 1.01 ? c / 255 : c, 0, 1))
+      : null;
 
   const em = Array.isArray(pJson?.emitter) && pJson.emitter[0] ? pJson.emitter[0] : {};
   const emType = String(em.name || 'sphererandom').toLowerCase() === 'boxrandom' ? 'boxrandom' : 'sphererandom';
   const emOrigin = parseVec(em.origin, 3, [0, 0, 0]);
   const emDirs = parseVec(em.directions, 3, [1, 1, 0]);
+  const emOriginDown = [emOrigin[0], -emOrigin[1]]; // Y-UP -> Y-DOWN
 
   let minBox = [-200, -200];
   let maxBox = [200, 200];
   let radiusMin = 0;
   let radiusMax = 300;
+  let sphereOrigin = [0, 0];
   if (emType === 'boxrandom') {
     const dMax = parseVec(em.distancemax, 3, [400, 300, 0]);
-    const ox = emOrigin[0];
-    const oy = -emOrigin[1]; // Y-UP -> Y-DOWN
+    const ox = emOriginDown[0];
+    const oy = emOriginDown[1];
     minBox = [ox - Math.abs(dMax[0]), oy - Math.abs(dMax[1])];
     maxBox = [ox + Math.abs(dMax[0]), oy + Math.abs(dMax[1])];
   } else {
@@ -3508,6 +3521,7 @@ function parseParticleConfig(
     const dMax = parseVec(em.distancemax, 3, [300, 300, 0]);
     radiusMin = Math.max(0, dMin[0]);
     radiusMax = Math.max(radiusMin + 1, Math.max(Math.abs(dMax[0]), Math.abs(dMax[1])));
+    sphereOrigin = emOriginDown;
   }
 
   const rawMaxCount = Math.max(1, parseNum(pJson?.maxcount, 40));
@@ -3518,16 +3532,22 @@ function parseParticleConfig(
 
   let lifetime = [3.0, 6.0];
   let size = [12, 28];
-  let alpha = [0.5, 0.9];
+  let sizeExponent = 1.0;
+  let alpha = [1.0, 1.0];
+  let hasAlphaRandom = false;
   let colorMin = [1, 1, 1];
   let colorMax = [1, 1, 1];
   let velMinUp = [-15, -15];
   let velMaxUp = [15, 15];
   let hasExplicitVel = false;
-  let rotation = [0, 6.2832];
-  let angularVelocity = [0, 0];
+  let turbulentVel = null;
+  let rotationMin = [0, 0, 0];
+  let rotationMax = [0, 0, 6.2832];
+  let angularVelocityMin = [0, 0, 0];
+  let angularVelocityMax = [0, 0, 0];
 
-  for (const ini of Array.isArray(pJson?.initializer) ? pJson.initializer : []) {
+  const initializers = Array.isArray(pJson?.initializer) ? pJson.initializer : [];
+  for (const ini of initializers) {
     const name = String(ini?.name || '').toLowerCase();
     if (name === 'lifetimerandom') {
       const lo = Math.max(0.2, parseNum(ini.min, 3.0) * ovLife);
@@ -3537,10 +3557,12 @@ function parseParticleConfig(
       const lo = Math.max(2, parseNum(ini.min, 12) * ovSize);
       const hi = Math.max(lo, parseNum(ini.max, lo) * ovSize);
       size = [lo, hi];
+      sizeExponent = clamp(parseNum(ini.exponent, 1.0), 0.15, 8.0);
     } else if (name === 'alpharandom') {
       const lo = clamp(parseNum(ini.min, 0.5) * ovAlpha, 0.02, 1.0);
       const hi = clamp(parseNum(ini.max, Math.max(lo, 0.9)) * ovAlpha, lo, 1.0);
       alpha = [lo, hi];
+      hasAlphaRandom = true;
     } else if (name === 'colorrandom') {
       const cMin = parseVec(ini.min, 3, [255, 255, 255]);
       const cMax = parseVec(ini.max ?? ini.min, 3, cMin);
@@ -3553,29 +3575,42 @@ function parseParticleConfig(
       velMinUp = [lo[0] * ovSpeed, lo[1] * ovSpeed];
       velMaxUp = [hi[0] * ovSpeed, hi[1] * ovSpeed];
       hasExplicitVel = true;
-    } else if (name === 'turbulentvelocityrandom' && !hasExplicitVel) {
-      const sMin = parseNum(ini.speedmin, 20) * ovSpeed;
-      const sMax = parseNum(ini.speedmax, 60) * ovSpeed;
-      const avg = (sMin + sMax) * 0.5;
-      velMinUp = [-avg, -avg];
-      velMaxUp = [avg, avg];
+    } else if (name === 'turbulentvelocityrandom') {
+      const sMin = Math.max(0, parseNum(ini.speedmin, 20) * ovSpeed);
+      const sMax = Math.max(sMin, parseNum(ini.speedmax, 60) * ovSpeed);
+      turbulentVel = {
+        speedMin: Math.round(sMin * 100) / 100,
+        speedMax: Math.round(sMax * 100) / 100,
+        scale: clamp(parseNum(ini.scale, 1.0), 0.05, 8.0),
+      };
+      if (!hasExplicitVel) {
+        const avg = (sMin + sMax) * 0.5;
+        velMinUp = [-avg, -avg];
+        velMaxUp = [avg, avg];
+      }
     } else if (name === 'rotationrandom') {
-      const lo = parseVec(ini.min, 3, [0, 0, 0])[2];
-      const hi = parseVec(ini.max, 3, [0, 0, 6.2832])[2];
-      rotation = [lo, hi];
+      const lo = parseVec(ini.min, 3, [0, 0, 0]);
+      const hi = parseVec(ini.max, 3, [0, 0, 6.2832]);
+      rotationMin = [lo[0], lo[1], lo[2]];
+      rotationMax = [hi[0], hi[1], hi[2]];
     } else if (name === 'angularvelocityrandom') {
-      const lo = parseVec(ini.min, 3, [0, 0, -0.5])[2];
-      const hi = parseVec(ini.max, 3, [0, 0, 0.5])[2];
-      angularVelocity = [lo, hi];
+      const lo = parseVec(ini.min, 3, [0, 0, -0.5]);
+      const hi = parseVec(ini.max, 3, [0, 0, 0.5]);
+      angularVelocityMin = [lo[0], lo[1], lo[2]];
+      angularVelocityMax = [hi[0], hi[1], hi[2]];
     }
   }
 
-  if (ovAlpha !== 1.0 && !Array.isArray(pJson?.initializer)?.some?.((i) => String(i?.name).toLowerCase() === 'alpharandom')) {
-    alpha = [clamp(alpha[0] * ovAlpha, 0.02, 1.0), clamp(alpha[1] * ovAlpha, 0.02, 1.0)];
+  if (!hasAlphaRandom && ovAlpha !== 1.0) {
+    const a = clamp(ovAlpha, 0.02, 1.0);
+    alpha = [a, a];
   }
   if (ovColor) {
-    colorMin = colorMin.map((c, i) => clamp(c * ovColor[i], 0, 1));
-    colorMax = colorMax.map((c, i) => clamp(c * ovColor[i], 0, 1));
+    colorMin = colorMin.map((c, i) => clamp(c * ovColor[i] * ovBrightness, 0, 1.5));
+    colorMax = colorMax.map((c, i) => clamp(c * ovColor[i] * ovBrightness, 0, 1.5));
+  } else if (ovBrightness !== 1.0) {
+    colorMin = colorMin.map((c) => clamp(c * ovBrightness, 0, 1.5));
+    colorMax = colorMax.map((c) => clamp(c * ovBrightness, 0, 1.5));
   }
 
   // Convert Y-UP velocity -> Y-DOWN velocity (negate Y and maintain min <= max)
@@ -3644,6 +3679,9 @@ function parseParticleConfig(
     (v) => v && typeof v === 'object' && typeof v.script === 'string' && v.script.includes('registerAudioBuffers')
   );
   const audioReactive = Boolean(hasAudioOp || hasOverrideAudioScript || sceneSupportsAudioSync);
+  const animationMode = String(pJson?.animationmode || 'sequence').trim().toLowerCase() || 'sequence';
+  const sequenceMultiplier = clamp(parseNum(pJson?.sequencemultiplier, 1.0), 0.1, 16.0);
+  const startTime = clamp(parseNum(pJson?.starttime, 0), 0, 15);
 
   return {
     id: `p-${idx}`,
@@ -3660,6 +3698,7 @@ function parseParticleConfig(
     instantaneous,
     emitter: {
       type: emType,
+      origin: sphereOrigin.map((v) => Math.round(v * 100) / 100),
       min: minBox.map((v) => Math.round(v * 100) / 100),
       max: maxBox.map((v) => Math.round(v * 100) / 100),
       radiusMin: Math.round(radiusMin * 100) / 100,
@@ -3670,11 +3709,13 @@ function parseParticleConfig(
     },
     lifetime,
     size,
+    sizeExponent: Math.round(sizeExponent * 1000) / 1000,
     alpha,
     colorMin,
     colorMax,
     velocityMin: [vx0, vy0],
     velocityMax: [vx1, vy1],
+    turbulentVel: hasExplicitVel ? turbulentVel : null,
     gravity,
     drag,
     turbulence,
@@ -3682,8 +3723,15 @@ function parseParticleConfig(
     oscillatePos,
     alphaFade,
     sizeChange,
-    rotation,
-    angularVelocity,
+    rotation: [rotationMin[2], rotationMax[2]],
+    rotationMin,
+    rotationMax,
+    angularVelocity: [angularVelocityMin[2], angularVelocityMax[2]],
+    angularVelocityMin,
+    angularVelocityMax,
+    animationMode,
+    sequenceMultiplier: Math.round(sequenceMultiplier * 1000) / 1000,
+    startTime: Math.round(startTime * 100) / 100,
     audio: {
       reactive: audioReactive,
       weight: hasAudioOp || hasOverrideAudioScript ? 0.65 : sceneSupportsAudioSync ? 0.28 : 0,

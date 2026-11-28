@@ -1104,6 +1104,7 @@ void main() {
 
     const em = def.emitter && typeof def.emitter === 'object' ? def.emitter : {};
     const emitterType = em.type === 'sphererandom' ? 'sphererandom' : 'boxrandom';
+    const emOrigin = vec2From(em.origin, 0, 0);
     const boxMin = vec2From(em.min, -orthoW * 0.5, -orthoH * 0.5);
     const boxMax = vec2From(em.max, orthoW * 0.5, orthoH * 0.5);
     const radiusMin = Math.max(0, num(em.radiusMin, 0));
@@ -1114,15 +1115,26 @@ void main() {
 
     const lifeRange = vec2From(def.lifetime, 3.0, 6.0);
     const sizeRange = vec2From(def.size, 12, 26);
+    const sizeExponent = clamp(num(def.sizeExponent, 1.0), 0.15, 8.0);
     const alphaRange = vec2From(def.alpha, 0.35, 0.85);
     const colorMin = vec3From(def.colorMin, 1, 1, 1);
     const colorMax = vec3From(def.colorMax, colorMin[0], colorMin[1], colorMin[2]);
     const velMin = vec2From(def.velocityMin, -15, -15);
     const velMax = vec2From(def.velocityMax, 15, 15);
+    const turbVel = def.turbulentVel && typeof def.turbulentVel === 'object' ? def.turbulentVel : null;
     const gravity = vec2From(def.gravity, 0, 0);
     const drag = Math.max(0, num(def.drag, 0.1));
-    const rotRange = vec2From(def.rotation, 0, Math.PI * 2);
-    const angVelRange = vec2From(def.angularVelocity, -0.4, 0.4);
+
+    const rotZRange = vec2From(def.rotation, 0, Math.PI * 2);
+    const rotMin = vec3From(def.rotationMin, 0, 0, rotZRange[0]);
+    const rotMax = vec3From(def.rotationMax, 0, 0, rotZRange[1]);
+    const angZRange = vec2From(def.angularVelocity, -0.4, 0.4);
+    const angMin = vec3From(def.angularVelocityMin, 0, 0, angZRange[0]);
+    const angMax = vec3From(def.angularVelocityMax, 0, 0, angZRange[1]);
+
+    const animationMode = String(def.animationMode || 'sequence').toLowerCase();
+    const sequenceMultiplier = clamp(num(def.sequenceMultiplier, 1.0), 0.1, 16.0);
+    const startTime = clamp(num(def.startTime, 0), 0, 15.0);
 
     const turb = def.turbulence && typeof def.turbulence === 'object' ? def.turbulence : null;
     const oscA = def.oscillateAlpha && typeof def.oscillateAlpha === 'object' ? def.oscillateAlpha : null;
@@ -1135,12 +1147,30 @@ void main() {
       ? (audioCfg.reactive === false ? 0 : clamp(num(audioCfg.weight, 0.75), 0, 2.0))
       : 0.65;
 
-    const ss =
+    const rawSs =
       def.spritesheet && Array.isArray(def.spritesheet.frames) && def.spritesheet.frames.length > 0
         ? def.spritesheet
         : null;
+    const ss = rawSs
+      ? (() => {
+          const aw = Math.max(1, num(rawSs.atlasWidth, 1));
+          const ah = Math.max(1, num(rawSs.atlasHeight, 1));
+          const cleanFrames = rawSs.frames.filter(
+            (f) => f && f.width >= 4 && f.height >= 4 && f.x < aw && f.y < ah
+          );
+          return cleanFrames.length > 0 ? { ...rawSs, frames: cleanFrames } : rawSs;
+        })()
+      : null;
 
-    const scaleAvg = clamp(Math.max(Math.abs(scale[0]), Math.abs(scale[1])), 0.15, 4.0);
+    // Object scale stretches emitter volume & local velocity; never magnify sprite size > 1x (only shrink small-scale emitters < 1x)
+    const geomScale = Math.sqrt(Math.abs(scale[0] * scale[1]));
+    const sizeScale = clamp(Number.isFinite(geomScale) && geomScale > 0 ? geomScale : 1.0, 0.25, 1.0);
+    const velScaleX = scale[0] === 0 ? 1 : clamp(scale[0], -5.0, 5.0);
+    const velScaleY = scale[1] === 0 ? 1 : clamp(scale[1], -5.0, 5.0);
+    const gravX = gravity[0] * velScaleX;
+    const gravY = gravity[1] * velScaleY;
+    const prewarmDuration = clamp(Math.max(PREWARM_SECONDS, startTime, lifeRange[1] * 0.72), PREWARM_SECONDS, 14.0);
+
     const particles = [];
     let emitAcc = 0;
 
@@ -1155,8 +1185,8 @@ void main() {
         const rad = radiusMin + Math.sqrt(Math.random()) * (radiusMax - radiusMin);
         const cx = Math.cos(ang) * directions[0];
         const cy = Math.sin(ang) * directions[1];
-        lx = cx * rad * scale[0];
-        ly = cy * rad * scale[1];
+        lx = (emOrigin[0] + cx * rad) * scale[0];
+        ly = (emOrigin[1] + cy * rad) * scale[1];
         const spd = randRange(speedMin, speedMax);
         rvx = cx * spd;
         rvy = cy * spd;
@@ -1165,15 +1195,25 @@ void main() {
         ly = randRange(boxMin[1], boxMax[1]) * scale[1];
       }
 
+      let tvx = 0;
+      let tvy = 0;
+      if (turbVel) {
+        const tAng = Math.random() * Math.PI * 2;
+        const tSpd = randRange(turbVel.speedMin, turbVel.speedMax);
+        tvx = Math.cos(tAng) * tSpd;
+        tvy = Math.sin(tAng) * tSpd;
+      }
+
       const life = Math.max(0.25, randRange(lifeRange[0], lifeRange[1]));
       const cMix = Math.random();
-      const baseSz = clamp(randRange(sizeRange[0], sizeRange[1]) * scaleAvg, 2, 340);
+      const sizeU = sizeExponent === 1.0 ? Math.random() : Math.pow(Math.random(), sizeExponent);
+      const baseSz = clamp((sizeRange[0] + (sizeRange[1] - sizeRange[0]) * sizeU) * sizeScale, 2, 480);
 
       particles.push({
         x: origin[0] + lx,
         y: origin[1] + ly,
-        vx: randRange(velMin[0], velMax[0]) + rvx,
-        vy: randRange(velMin[1], velMax[1]) + rvy,
+        vx: (randRange(velMin[0], velMax[0]) + rvx + tvx) * velScaleX,
+        vy: (randRange(velMin[1], velMax[1]) + rvy + tvy) * velScaleY,
         age: 0,
         life,
         size: baseSz,
@@ -1181,8 +1221,13 @@ void main() {
         r: colorMin[0] + (colorMax[0] - colorMin[0]) * cMix,
         g: colorMin[1] + (colorMax[1] - colorMin[1]) * cMix,
         b: colorMin[2] + (colorMax[2] - colorMin[2]) * cMix,
-        rot: randRange(rotRange[0], rotRange[1]),
-        angVel: randRange(angVelRange[0], angVelRange[1]),
+        rotX: randRange(rotMin[0], rotMax[0]),
+        rotY: randRange(rotMin[1], rotMax[1]),
+        rotZ: randRange(rotMin[2], rotMax[2]),
+        angVelX: randRange(angMin[0], angMax[0]),
+        angVelY: randRange(angMin[1], angMax[1]),
+        angVelZ: randRange(angMin[2], angMax[2]),
+        frameIdx: ss ? Math.floor(Math.random() * ss.frames.length) : 0,
         seed: Math.random() * 1000,
       });
     }
@@ -1221,8 +1266,8 @@ void main() {
           particles.pop();
           continue;
         }
-        p.vx += gravity[0] * dt;
-        p.vy += gravity[1] * dt;
+        p.vx += gravX * dt;
+        p.vy += gravY * dt;
         if (turbStrength > 0) {
           const tn = elapsed * turbSpeed + p.seed * 0.13;
           const nx = p.x * turbScale;
@@ -1236,7 +1281,9 @@ void main() {
         p.vy *= damp;
         p.x += p.vx * speedMult * dt;
         p.y += p.vy * speedMult * dt;
-        p.rot += p.angVel * dt;
+        p.rotX += p.angVelX * dt;
+        p.rotY += p.angVelY * dt;
+        p.rotZ += p.angVelZ * dt;
       }
     }
 
@@ -1272,7 +1319,33 @@ void main() {
         const alpha = clamp(p.alpha * aMult * alphaAudioMult, 0, 1);
         if (alpha <= 0.003) continue;
 
-        const half = 0.5 * p.size * (szStart + (szEnd - szStart) * t) * sizeAudioMult;
+        let u0 = 0;
+        let v0 = 0;
+        let u1 = 1;
+        let v1 = 1;
+        let texRatio = 1.0;
+        if (ss) {
+          let fIdx = p.frameIdx;
+          if (animationMode !== 'randomframe') {
+            const seqPos = t * ss.frames.length * sequenceMultiplier;
+            fIdx =
+              animationMode === 'once'
+                ? Math.min(ss.frames.length - 1, Math.floor(seqPos))
+                : Math.floor(seqPos + (animationMode === 'randomsequence' ? p.frameIdx : 0)) % ss.frames.length;
+          }
+          const frame = ss.frames[fIdx] || ss.frames[0];
+          if (frame && frame.width > 0 && frame.height > 0) {
+            texRatio = clamp(frame.height / frame.width, 0.25, 4.0);
+          }
+          const rect = computeSpritesheetUvRect(ss, fIdx);
+          u0 = rect[0];
+          v0 = rect[1];
+          u1 = u0 + rect[2];
+          v1 = v0 + rect[3];
+        }
+
+        const halfW = 0.5 * p.size * (szStart + (szEnd - szStart) * t) * sizeAudioMult;
+        const halfH = halfW * texRatio;
         let px = p.x;
         let py = p.y;
         if (oscPScale > 0 && oscPFreq > 0) {
@@ -1280,31 +1353,28 @@ void main() {
           py += Math.cos(p.age * oscPFreq * Math.PI * 1.7 + p.seed * 1.3) * oscPScale;
         }
 
-        const c = Math.cos(p.rot) * half;
-        const s = Math.sin(p.rot) * half;
+        // Exact 3D Euler tangent projection (matching Wallpaper Engine common_particles.h: Rz * Rx * Ry -> Y-DOWN)
+        const cx = Math.cos(p.rotX);
+        const sx = Math.sin(p.rotX);
+        const cy = Math.cos(p.rotY);
+        const sy = Math.sin(p.rotY);
+        const cz = Math.cos(p.rotZ);
+        const sz = Math.sin(p.rotZ);
 
-        // Quad corners in Y-DOWN ortho space: TL(-1,-1), TR(1,-1), BL(-1,1), BR(1,1)
-        const tlx = px - c + s;
-        const tly = py - s - c;
-        const trx = px + c + s;
-        const tryy = py + s - c;
-        const blx = px - c - s;
-        const bly = py - s + c;
-        const brx = px + c - s;
-        const bry = py + s + c;
+        const rx = (cz * cy - sz * sx * sy) * halfW;
+        const ry = -(sz * cy + cz * sx * sy) * halfW;
+        const ux = -sz * cx * halfH;
+        const uy = -cz * cx * halfH;
 
-        let u0 = 0;
-        let v0 = 0;
-        let u1 = 1;
-        let v1 = 1;
-        if (ss) {
-          const fIdx = Math.floor(t * ss.frames.length) % ss.frames.length;
-          const rect = computeSpritesheetUvRect(ss, fIdx);
-          u0 = rect[0];
-          v0 = rect[1];
-          u1 = u0 + rect[2];
-          v1 = v0 + rect[3];
-        }
+        // Quad corners in Y-DOWN ortho space: TL(-r+u), TR(+r+u), BL(-r-u), BR(+r-u)
+        const tlx = px - rx + ux;
+        const tly = py - ry + uy;
+        const trx = px + rx + ux;
+        const tryy = py + ry + uy;
+        const blx = px - rx - ux;
+        const bly = py - ry - uy;
+        const brx = px + rx - ux;
+        const bry = py + ry - uy;
 
         const r = p.r;
         const g = p.g;
@@ -1331,6 +1401,7 @@ void main() {
       blending: normalizeBlendMode(def.blending || def.blend || 'additive'),
       parallaxDepth,
       maxCount,
+      prewarmDuration,
       texture: null,
       particles,
       step,
@@ -2755,17 +2826,20 @@ void main() {
           particleSystems.push(ps);
         }
 
-        // Pre-warm particle systems (~4 seconds) so frame 0 is already alive
+        // Pre-warm each particle system to steady-state (matching starttime & lifetime) so frame 0 is already alive
         if (particleSystems.length > 0) {
-          const steps = Math.round(PREWARM_SECONDS / PREWARM_DT);
-          let warmT = 0;
-          for (let s = 0; s < steps; s++) {
-            warmT += PREWARM_DT;
-            for (const ps of particleSystems) {
+          let maxWarm = PREWARM_SECONDS;
+          for (const ps of particleSystems) {
+            const dur = num(ps.prewarmDuration, PREWARM_SECONDS);
+            if (dur > maxWarm) maxWarm = dur;
+            const steps = Math.max(1, Math.round(dur / PREWARM_DT));
+            let warmT = 0;
+            for (let s = 0; s < steps; s++) {
+              warmT += PREWARM_DT;
               ps.step(PREWARM_DT, warmT, SILENT_AUDIO);
             }
           }
-          elapsed = warmT;
+          elapsed = maxWarm;
         }
 
         if (disposed) return controller;

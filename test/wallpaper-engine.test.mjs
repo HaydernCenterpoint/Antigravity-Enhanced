@@ -834,11 +834,10 @@ test('v4 exact-only extraction replaces v3 synthetic scene-bundle, preserves cap
       previewPath: path.join(sceneDir, 'preview.gif'),
     };
 
-    // 1. Fresh v6 install emits scene-live with exact scene-bg.png + v6 scene-bundle.json + extracted mask
+    // 1. Fresh install emits scene-live with exact scene-bg.png + scene-bundle.json + extracted mask
     const record = vault.installFromWallpaperEngine(weItem);
     assert.equal(record.kind, 'scene-live');
     assert.equal(record.extractorVersion, SCENE_EXTRACTOR_VERSION);
-    assert.equal(record.extractorVersion, 6);
     assert.equal(record.manifestRel, 'scene-bundle.json');
     assert.equal(record.hasMotion, true);
     assert.equal(record.sourceDir, sceneDir);
@@ -848,7 +847,7 @@ test('v4 exact-only extraction replaces v3 synthetic scene-bundle, preserves cap
     assert.equal(freshBundle.baseImage, record.mediaRel);
     assert.ok(freshBundle.baseEffects.some((fx) => fx.type === 'waterripple' && fx.maskSrc === 'assets/mask-0.png'));
 
-    // 2. Simulate a legacy v3 scene-bundle entry -> v6 upgradeScenePreviews() upgrades it cleanly to v6 scene-live
+    // 2. Simulate a legacy v3 scene-bundle entry -> upgradeScenePreviews() upgrades it cleanly to latest scene-live
     const itemDir = path.join(vault.wallpapersDir, record.id);
     const fakeBundle = path.join(itemDir, 'scene-bundle.json');
     const fakeAssets = path.join(itemDir, 'assets');
@@ -867,11 +866,11 @@ test('v4 exact-only extraction replaces v3 synthetic scene-bundle, preserves cap
     assert.equal(upgCount, 1);
     const upgradedLive = vault.get(record.id);
     assert.equal(upgradedLive.kind, 'scene-live');
-    assert.equal(upgradedLive.extractorVersion, 6);
+    assert.equal(upgradedLive.extractorVersion, SCENE_EXTRACTOR_VERSION);
     assert.equal(upgradedLive.manifestRel, 'scene-bundle.json');
     assert.equal(upgradedLive.hasMotion, true);
     assert.equal(fs.existsSync(path.join(fakeAssets, 'stale-mask.png')), false);
-    assert.equal(JSON.parse(fs.readFileSync(fakeBundle, 'utf8')).version, 6);
+    assert.equal(JSON.parse(fs.readFileSync(fakeBundle, 'utf8')).version, SCENE_BUNDLE_VERSION);
     assert.equal(vault.upgradeScenePreviews([weItem]), 0); // Idempotent
 
     // 3. captureSceneWithWallpaperEngine upgrades to kind='video', capturedFromWe=true, and is NEVER overwritten by upgradeScenePreviews()
@@ -1318,7 +1317,7 @@ test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren /
     assert.equal(lonelyRes.height, 1440);
     assert.equal(lonelyRes.hasMotion, true);
     assert.equal(lonelyRes.supportsAudioSync, true);
-    assert.equal(lonelyRes.bundle.version, 6);
+    assert.equal(lonelyRes.bundle.version, SCENE_BUNDLE_VERSION);
     assert.equal(lonelyRes.bundle.compositeMode, 'base-plus-fx');
     assert.equal(lonelyRes.bundle.baseImage, lonelyRes.mediaRel);
     assert.ok(lonelyRes.bundle.baseEffects.length >= 2, 'Lonely Cat should preserve real shader effects');
@@ -1358,7 +1357,7 @@ test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren /
       assert.equal(summer.supportsMediaIntegration, true);
       const summerRes = extractSceneBundle(summer.folderDir, path.join(tempDir, 'summer'));
       assert.equal(summerRes.kind, 'scene-live');
-      assert.equal(summerRes.bundle.version, 6);
+      assert.equal(summerRes.bundle.version, SCENE_BUNDLE_VERSION);
       assert.equal(summerRes.bundle.compositeMode, 'base-plus-fx');
       assert.equal(summerRes.supportsAudioSync, true);
       assert.equal(summerRes.supportsMediaIntegration, true);
@@ -1370,7 +1369,7 @@ test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren /
       assert.equal(frieren.supportsAudioSync, true);
       const frierenRes = extractSceneBundle(frieren.folderDir, path.join(tempDir, 'frieren'));
       assert.equal(frierenRes.kind, 'scene-live');
-      assert.equal(frierenRes.bundle.version, 6);
+      assert.equal(frierenRes.bundle.version, SCENE_BUNDLE_VERSION);
       assert.equal(frierenRes.bundle.compositeMode, 'base-plus-fx');
       assert.equal(frierenRes.bundle.stats.hasPuppets, true);
       assert.equal(frierenRes.bundle.camera.parallax, true);
@@ -1383,28 +1382,32 @@ test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren /
       assert.equal(cyberpunk.supportsAudioSync, true);
       const cpRes = extractSceneBundle(cyberpunk.folderDir, path.join(tempDir, 'cyberpunk'));
       assert.equal(cpRes.kind, 'scene-live');
-      assert.equal(cpRes.bundle.version, 6);
+      assert.equal(cpRes.bundle.version, SCENE_BUNDLE_VERSION);
       assert.equal(cpRes.bundle.compositeMode, 'base-plus-fx');
       assert.equal(cpRes.supportsAudioSync, true);
     }
 
-    // Ado Music Wallpaper -> Music tag/title sets supportsAudioSync=true, godrays/foliagesway masks + sakura petals
+    // Ado Music Wallpaper -> Music tag/title sets supportsAudioSync=true, godrays/foliagesway masks + 3D rose petals
     if (ado) {
       assert.equal(ado.supportsAudioSync, true);
       assert.equal(ado.audioMeta.visualizerType, 'bars');
       const adoRes = extractSceneBundle(ado.folderDir, path.join(tempDir, 'ado'));
       assert.equal(adoRes.kind, 'scene-live');
-      assert.equal(adoRes.bundle.version, 6);
+      assert.equal(adoRes.bundle.version, SCENE_BUNDLE_VERSION);
       assert.equal(adoRes.supportsAudioSync, true);
       assert.ok(adoRes.bundle.baseEffects.length >= 2);
-      assert.ok(adoRes.bundle.particles.length >= 1);
+      assert.equal(adoRes.bundle.particles.length, 2);
+      assert.equal(adoRes.bundle.particles[0].spritesheet.frames.length, 4);
+      assert.equal(adoRes.bundle.particles[0].animationMode, 'randomframe');
+      assert.equal(adoRes.bundle.particles[0].sizeExponent, 2);
+      assert.deepEqual(adoRes.bundle.particles[0].angularVelocityMax, [5, 5, 5]);
     }
 
     // Elden Ring -> godrays/waterwaves/waterflow + capped diversified particles
     if (elden) {
       const eldenRes = extractSceneBundle(elden.folderDir, path.join(tempDir, 'elden'));
       assert.equal(eldenRes.kind, 'scene-live');
-      assert.equal(eldenRes.bundle.version, 6);
+      assert.equal(eldenRes.bundle.version, SCENE_BUNDLE_VERSION);
       assert.ok(eldenRes.bundle.baseEffects.length >= 2);
       assert.ok(eldenRes.bundle.particles.length >= 4 && eldenRes.bundle.particles.length <= 12);
     }
@@ -2171,7 +2174,7 @@ test('v6 scene-live extraction handles dual R8+RG88 masks, audio-reactive effect
     const liveOut = extractSceneBundle(liveDir, path.join(tempDir, 'out-live'));
     assert.equal(liveOut.kind, 'scene-live');
     assert.equal(liveOut.manifestRel, 'scene-bundle.json');
-    assert.equal(liveOut.bundle.version, 6);
+    assert.equal(liveOut.bundle.version, SCENE_BUNDLE_VERSION);
     assert.equal(liveOut.bundle.compositeMode, 'full-layers');
     assert.equal(liveOut.bundle.baseImage, 'scene-bg.png');
     assert.equal(liveOut.bundle.camera.parallax, true);
@@ -2251,7 +2254,7 @@ test('v6 scene-live extraction handles dual R8+RG88 masks, audio-reactive effect
 
     const upgradedCat = vault.get('we-ws-888001');
     assert.equal(upgradedCat.kind, 'scene-live');
-    assert.equal(upgradedCat.extractorVersion, 6);
+    assert.equal(upgradedCat.extractorVersion, SCENE_EXTRACTOR_VERSION);
     assert.equal(upgradedCat.manifestRel, 'scene-bundle.json');
     assert.equal(upgradedCat.hasMotion, true);
     assert.equal(upgradedCat.supportsAudioSync, true);
@@ -2269,6 +2272,105 @@ test('v6 scene-live extraction handles dual R8+RG88 masks, audio-reactive effect
 
     // Second pass is an instant 0-upgrade no-op
     assert.equal(vault.upgradeScenePreviews([]), 0);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('extractSceneBundle preserves 3D particle tumbling, emitter origin, randomframe, sRGB colorn, and drops OOB TEXS frames', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-petal-'));
+  try {
+    const pkgDir = path.join(tempDir, 'petal-scene');
+    const outDir = path.join(tempDir, 'out');
+    fs.mkdirSync(pkgDir, { recursive: true });
+
+    const bgRgba = Buffer.alloc(64 * 64 * 4, 200);
+    const bgTex = Buffer.concat([
+      buildTexHeader({ format: 0, texW: 64, texH: 64, imgW: 64, imgH: 64, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ mips: [{ width: 64, height: 64, data: bgRgba }] }),
+    ]);
+    // Build a 128x32 spritesheet with 4 valid 32x32 frames + 1 out-of-bounds 5th frame at y=32 (matching rosepetals.tex)
+    const petalRgba = Buffer.alloc(128 * 32 * 4, 240);
+    const texsFrames = [
+      { x: 0, y: 0, width: 32, height: 32, duration: 0.2 },
+      { x: 32, y: 0, width: 32, height: 32, duration: 0.2 },
+      { x: 64, y: 0, width: 32, height: 32, duration: 0.2 },
+      { x: 96, y: 0, width: 32, height: 32, duration: 0.2 },
+      { x: 0, y: 32, width: 32, height: 32, duration: 0.2 }, // Out of bounds!
+    ];
+    const petalTex = Buffer.concat([
+      buildTexHeader({ format: 0, texW: 128, texH: 32, imgW: 128, imgH: 32, texbVer: 'TEXB0003' }),
+      buildTexbRawPayload({ mips: [{ width: 128, height: 32, data: petalRgba }] }),
+      buildTexsTail({ version: 'TEXS0003', gifW: 32, gifH: 32, frames: texsFrames }),
+    ]);
+
+    const sceneJson = {
+      general: { orthogonalprojection: { width: 3840, height: 2160 } },
+      objects: [
+        { id: 1, name: 'Backdrop', image: 'models/bg.json', origin: '1920 1080 0', size: '3840 2160' },
+        {
+          id: 2,
+          name: 'Petals',
+          particle: 'particles/leaves.json',
+          origin: '2400 1500 0',
+          scale: '4.0 3.0 1.8',
+          instanceoverride: { colorn: '0.12941 0.11765 0.77255', size: 1.64 },
+        },
+      ],
+    };
+    const particleJson = {
+      animationmode: 'randomframe',
+      sequencemultiplier: 3,
+      starttime: 3,
+      maxcount: 100,
+      material: 'materials/leaves.json',
+      emitter: [{ name: 'sphererandom', origin: '350 750 0', distancemax: 750, directions: '1 0.1 1', rate: 20 }],
+      initializer: [
+        { name: 'lifetimerandom', min: 8, max: 10 },
+        { name: 'sizerandom', min: 20, max: 50, exponent: 2 },
+        { name: 'velocityrandom', min: '-100 -100 0', max: '-50 -15 0' },
+        { name: 'turbulentvelocityrandom', speedmin: 35, speedmax: 100, scale: 0.5 },
+        { name: 'colorrandom', min: '255 255 255', max: '255 192 248' },
+        { name: 'rotationrandom', min: '0 0 0', max: '6.283 6.283 6.283' },
+        { name: 'angularvelocityrandom', min: '-5 -5 -5', max: '5 5 5' },
+      ],
+      operator: [{ name: 'movement', gravity: '0 0 0' }, { name: 'alphafade', fadeintime: 0.1, fadeouttime: 0.9 }],
+    };
+    const pkg = buildSyntheticPkg([
+      { name: 'scene.json', data: Buffer.from(JSON.stringify(sceneJson)) },
+      { name: 'models/bg.json', data: Buffer.from(JSON.stringify({ material: 'materials/bg.json' })) },
+      { name: 'materials/bg.json', data: Buffer.from(JSON.stringify({ passes: [{ textures: ['bg'] }] })) },
+      { name: 'materials/bg.tex', data: bgTex },
+      { name: 'particles/leaves.json', data: Buffer.from(JSON.stringify(particleJson)) },
+      { name: 'materials/leaves.json', data: Buffer.from(JSON.stringify({ passes: [{ blending: 'translucent', textures: ['leaves'] }] })) },
+      { name: 'materials/leaves.tex', data: petalTex },
+    ]);
+    fs.writeFileSync(path.join(pkgDir, 'scene.pkg'), pkg);
+
+    const res = extractSceneBundle(pkgDir, outDir);
+    assert.ok(res && res.kind === 'scene-live');
+    assert.equal(res.bundle.particles.length, 1);
+    const p = res.bundle.particles[0];
+
+    // Out-of-bounds 5th frame dropped cleanly
+    assert.ok(p.spritesheet, 'spritesheet preserved');
+    assert.equal(p.spritesheet.frames.length, 4);
+    assert.ok(p.spritesheet.frames.every((f) => f.height === 32 && f.y === 0));
+
+    // Exact emitter origin, exponent, randomframe, default alpha=1, 3D tumbling, additive turbulence, sRGB colorn
+    assert.deepEqual(p.emitter.origin, [350, -750]);
+    assert.equal(p.sizeExponent, 2);
+    assert.equal(p.animationMode, 'randomframe');
+    assert.equal(p.sequenceMultiplier, 3);
+    assert.equal(p.startTime, 3);
+    assert.deepEqual(p.alpha, [1, 1]);
+    assert.deepEqual(p.rotationMax, [6.283, 6.283, 6.283]);
+    assert.deepEqual(p.angularVelocityMin, [-5, -5, -5]);
+    assert.deepEqual(p.angularVelocityMax, [5, 5, 5]);
+    assert.ok(p.turbulentVel && p.turbulentVel.speedMin === 35 && p.turbulentVel.speedMax === 100);
+    // Gamma-aware colorn: R ~ 0.12941^(1/2.2) ~ 0.394 (rich violet-purple on pink petals, not flat dark blue)
+    assert.ok(p.colorMin[0] > 0.35 && p.colorMin[0] < 0.44);
+    assert.ok(p.colorMin[2] > 0.84 && p.colorMin[2] < 0.94);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

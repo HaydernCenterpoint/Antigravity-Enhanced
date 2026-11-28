@@ -14,7 +14,7 @@ import {
 } from './video-optimizer.mjs';
 import { captureWallpaperScene } from './we-capture.mjs';
 
-export const SCENE_EXTRACTOR_VERSION = 6;
+export const SCENE_EXTRACTOR_VERSION = 7;
 const MAX_SCENE_STATIC_WIDTH = 2560;
 const MAX_SCENE_STATIC_HEIGHT = 1440;
 
