@@ -32,8 +32,6 @@
   <a href="#feature-matrix">Features</a> ·
   <a href="#16-designer-presets">16 Presets</a> ·
   <a href="#local-media-upload--wallpaper-engine">Wallpapers</a> ·
-  <a href="#zero-asar-security--architecture">Architecture</a> ·
-  <a href="#project--demo-directory">Directory</a> ·
   <a href="#uninstall--troubleshooting">Uninstall</a>
 </p>
 
@@ -247,87 +245,6 @@ When Steam or standalone Wallpaper Engine is installed, [`src/wallpaper/discover
 4. **Running Process Inference:** Detects live `wallpaper64.exe` / `wallpaper32.exe` processes to infer custom install directories.
 5. **`config.json` Integration:** Reads active desktop wallpapers (`selectedwallpapers`), playlists, custom project folders, and `browser.folders`.
 6. **Scene & Workshop Support:** Imports `video`, `web`, `scene-spritesheet`, and `scene.pkg` (v5 multi-layer compositor + `Capture Exact (WE)`), plus direct Steam Workshop URL/ID lookup.
-
----
-
-## Zero-ASAR Security & Architecture
-
-Antigravity Enhanced is engineered to stay **100% non-destructive** across Antigravity upgrades and security audits:
-
-- **Zero-ASAR Guarantee:** Never modifies `app.asar`, Antigravity binaries, host databases, or `~/.gemini/config/config.json`.
-- **Zero External npm Dependencies:** Built purely on Node.js built-ins — zero `node_modules`, zero supply-chain risk.
-- **Zero HTML Injection Sinks:** Strictly audited for zero `innerHTML`, `outerHTML`, or `insertAdjacentHTML` usage across Studio, CLI, and runtime layers.
-- **Loopback-Only Control Plane:** Config Studio binds exclusively to `127.0.0.1:19420` with strict `Host` and `Origin` allowlists plus anti-path-traversal upload validation.
-- **Reversible Shortcuts:** Original Antigravity `.lnk` shortcuts are snapshotted to `.atelier-data/backups/autostart-shortcuts.json` before wrapping and restored verbatim on uninstall.
-
-```text
-+-----------------------------------+      HTTP / SSE (127.0.0.1:19420)      +-------------------------------+
-|  Native Desktop App (WebView2)    | <------------------------------------> |  Config Studio & Vault Daemon |
-|  dist/Antigravity Enhanced.exe    |      Upload 512 MiB / Risk Advisor     |  sidecars/daemon/main.mjs     |
-+-----------------------------------+                                        +---------------+---------------+
-                                                                                             |
-                                                                            Passive CDP (Target.setDiscoverTargets)
-                                                                            Zero app.asar patching
-                                                                                             v
-                                                                             +-------------------------------+
-                                                                             |  Antigravity Electron Window  |
-                                                                             |  • 16 Presets & Frosted Glass |
-                                                                             |  • Top-Bar Framed Wallpaper   |
-                                                                             |  • Instant Swarm UI & Quick   |
-                                                                             +-------------------------------+
-```
-
----
-
-## Project & Demo Directory
-
-```text
-Antigravity-Enhanced/
-├── install.ps1 / install.cmd        # 1-click Windows installer (PowerShell 5.1 + double-click wrapper)
-├── uninstall.ps1 / uninstall.cmd    # 1-click reversible uninstaller (restores original .lnk shortcuts)
-├── INSTALL_AGENT.md                 # Deterministic runbook for Antigravity AI Agents
-├── CHANGELOG.md                     # Full release history
-├── LICENSE                          # GNU General Public License v3.0
-├── assets/
-│   ├── antigravity-enhanced-logo.svg # Bare 4-color Prismatic A + Enhanced lockup
-│   └── logo.svg                     # Badge emblem icon
-├── cli/
-│   ├── install-plugin.mjs           # Non-interactive --agent --json --dry-run installer CLI
-│   ├── desktop-app.mjs              # Standalone C# WebView2 desktop compiler & shortcut builder
-│   ├── autostart.mjs                # Reversible Windows Auto-Start & .lnk backup manager
-│   ├── studio.mjs / inject.mjs / remove.mjs
-├── docs/
-│   ├── README.vi.md                 # Tiếng Việt documentation
-│   ├── README.zh.md                 # 简体中文 documentation
-│   ├── README.es.md                 # Español documentation
-│   ├── README.fr.md                 # Français documentation
-│   ├── README.hi.md                 # हिन्दी documentation
-│   └── media/                       # Product showcase demo assets (8 PNGs + MP4 + GIF + README)
-│       ├── README.md                # Showcase media index & technical specs
-│       ├── antigravity-enhanced-promo.mp4     # 28s 1920×1080 @ 60fps H.264 + stereo AAC promo video
-│       ├── promo-preview.gif                  # 10.5s animated Before → After highlight preview
-│       ├── antigravity-workspace-midnight.png # Antigravity Midnight Glass + Frosted Swarm Side Panel
-│       ├── antigravity-workspace-sakura.png   # Antigravity Sakura Glass + Live M3 Quick Panel
-│       ├── antigravity-customizations-fade.png # Crimson Customizations progressive sticky header fade
-│       ├── studio-presets-dark.png            # Config Studio Dark mode 16-preset M3 gallery
-│       ├── studio-sakura-crimson.png          # Config Studio Sakura/Crimson Dynamic Color view
-│       ├── studio-light-mode.png              # Config Studio Material 3 Light mode & DWM sync
-│       ├── studio-wallpaper-upload.png        # Local 512 MiB upload dropzone & Risk Advisor
-│       └── quick-panel-showcase.png           # In-app translucent M3 Quick Panel close-up
-├── sidecars/daemon/                 # Background Studio HTTP/SSE & passive CDP watcher
-├── skills/atelier/SKILL.md          # Built-in Antigravity Agent skill metadata
-├── src/
-│   ├── autostart/                   # Windows dual-launcher & shortcut backup engine
-│   ├── cdp/                         # Passive CDP transport & instant Swarm iframe injector
-│   ├── config/                      # Schema validation, persistent store, path resolver
-│   ├── desktop/                     # C# WebView2 host builder & pure-JS multi-size ICO generator
-│   ├── runtime/                     # In-app Quick Panel, framing offsets, WebGL scene renderer
-│   ├── server/                      # 127.0.0.1 HTTP/SSE API, 512 MiB streaming upload, Range 206
-│   ├── themes/                      # 16 WCAG AA presets, CSS compiler, model brand SVG icons
-│   └── wallpaper/                   # Auto-discovery, vault, Resource Advisor, Eco MP4, v5 scene.pkg
-├── studio/                          # Material 3 Expressive Config Studio UI (6 languages)
-└── test/                            # Built-in node:test verification suite (npm test)
-```
 
 ---
 

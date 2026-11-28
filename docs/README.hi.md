@@ -32,8 +32,6 @@
   <a href="#मुख्य-विशेषताएं">विशेषताएं</a> ·
   <a href="#16-डिज़ाइनर-प्रीसेट">16 प्रीसेट</a> ·
   <a href="#लोकल-मीडिया-अपलोड-और-wallpaper-engine">वॉलपेपर</a> ·
-  <a href="#zero-asar-सुरक्षा-और-आर्किटेक्चर">आर्किटेक्चर</a> ·
-  <a href="#प्रोजेक्ट-और-डेमो-डायरेक्टरी">डायरेक्टरी</a> ·
   <a href="#अनइंस्टॉल-और-समस्या-निवारण">अनइंस्टॉल</a>
 </p>
 
@@ -247,87 +245,6 @@ node cli/install-plugin.mjs --agent --json --dry-run
 4. **सक्रिय प्रोसेस पहचान:** चल रहे `wallpaper64.exe` / `wallpaper32.exe` से कस्टम इंस्टॉल डायरेक्टरी निकालता है।
 5. **`config.json` एकीकरण:** सक्रिय डेस्कटॉप वॉलपेपर (`selectedwallpapers`), प्लेलिस्ट, कस्टम प्रोजेक्ट फ़ोल्डर और `browser.folders` पढ़ता है।
 6. **पूर्ण सीन व वर्कशॉप समर्थन:** `video`, `web`, `scene-spritesheet`, `scene.pkg` (v5 मल्टी-लेयर कम्पोज़िटर + `Capture Exact (WE)`) तथा सीधे Steam Workshop URL/ID लुकअप का समर्थन।
-
----
-
-## Zero-ASAR सुरक्षा और आर्किटेक्चर
-
-Antigravity Enhanced को Antigravity के हर अपडेट में **100% सुरक्षित और नॉन-डिस्ट्रक्टिव** रहने के लिए बनाया गया है:
-
-- **Zero-ASAR गारंटी:** `app.asar`, Antigravity बाइनरी, होस्ट डेटाबेस या `~/.gemini/config/config.json` को कभी संशोधित नहीं करता।
-- **0 बाहरी npm निर्भरताएँ:** पूर्णतः Node.js बिल्ट-इन्स पर आधारित — न कोई `node_modules`, न सप्लाई-चेन जोखिम।
-- **0 HTML इंजेक्शन सिंक:** Studio, CLI और रनटाइम कोड में `innerHTML`, `outerHTML` या `insertAdjacentHTML` का शून्य उपयोग।
-- **केवल लूपबैक कंट्रोल प्लेन:** Config Studio केवल `127.0.0.1:19420` पर चलता है, सख्त `Host`/`Origin` जाँच और Path-Traversal सुरक्षा के साथ।
-- **रिवर्सिबल शॉर्टकट बैकअप:** मूल Antigravity `.lnk` शॉर्टकट `.atelier-data/backups/autostart-shortcuts.json` में सुरक्षित होते हैं और अनइंस्टॉल पर हूबहू पुनर्स्थापित किए जाते हैं।
-
-```text
-+-----------------------------------+      HTTP / SSE (127.0.0.1:19420)      +-------------------------------+
-|  नेटिव डेस्कटॉप ऐप (WebView2)     | <------------------------------------> |  Config Studio & Vault डेमन   |
-|  dist/Antigravity Enhanced.exe    |      512 MiB अपलोड / VRAM एडवाइज़र     |  sidecars/daemon/main.mjs     |
-+-----------------------------------+                                        +---------------+---------------+
-                                                                                             |
-                                                                            पैसिव CDP (Target.setDiscoverTargets)
-                                                                            app.asar में कोई बदलाव नहीं
-                                                                                             v
-                                                                             +-------------------------------+
-                                                                             |  Antigravity Electron विंडो   |
-                                                                             |  • 16 प्रीसेट व फ्रॉस्टेड ग्लास|
-                                                                             |  • टॉप बार के नीचे सटीक वॉलपेपर|
-                                                                             |  • तुरंत Swarm UI व Quick Panel|
-                                                                             +-------------------------------+
-```
-
----
-
-## प्रोजेक्ट और डेमो डायरेक्टरी
-
-```text
-Antigravity-Enhanced/
-├── install.ps1 / install.cmd        # 1-क्लिक Windows इंस्टॉलर (PowerShell 5.1 + डबल-क्लिक रैपर)
-├── uninstall.ps1 / uninstall.cmd    # 1-क्लिक रिवर्सिबल अनइंस्टॉलर (मूल .lnk बहाल करता है)
-├── INSTALL_AGENT.md                 # Antigravity AI Agents के लिए सटीक इंस्टॉलेशन गाइड
-├── CHANGELOG.md                     # संपूर्ण रिलीज़ इतिहास
-├── LICENSE                          # GNU General Public License v3.0
-├── assets/
-│   ├── antigravity-enhanced-logo.svg # फ्रेमलेस 4-रंग प्रिज्मैटिक A + Enhanced लोगो
-│   └── logo.svg                     # बैज आइकन
-├── cli/
-│   ├── install-plugin.mjs           # नॉन-इंटरैक्टिव --agent --json --dry-run CLI
-│   ├── desktop-app.mjs              # C# WebView2 डेस्कटॉप कंपाइलर व शॉर्टकट बिल्डर
-│   ├── autostart.mjs                # रिवर्सिबल Windows Auto-Start व .lnk बैकअप मैनेजर
-│   ├── studio.mjs / inject.mjs / remove.mjs
-├── docs/
-│   ├── README.vi.md                 # वियतनामी दस्तावेज़ (Tiếng Việt)
-│   ├── README.zh.md                 # सरलीकृत चीनी दस्तावेज़ (简体中文)
-│   ├── README.es.md                 # स्पेनिश दस्तावेज़ (Español)
-│   ├── README.fr.md                 # फ़्रेंच दस्तावेज़ (Français)
-│   ├── README.hi.md                 # हिन्दी दस्तावेज़ (यह फ़ाइल)
-│   └── media/                       # उत्पाद डेमो मीडिया डायरेक्टरी (8 PNG + MP4 + GIF + README)
-│       ├── README.md                # शोकेस मीडिया इंडेक्स व तकनीकी विवरण
-│       ├── antigravity-enhanced-promo.mp4     # 28s 1920×1080 @ 60fps H.264 + स्टीरियो AAC प्रोमो वीडियो
-│       ├── promo-preview.gif                  # 10.5s पहले → बाद एनिमेटेड हीरो प्रीव्यू
-│       ├── antigravity-workspace-midnight.png # Antigravity Midnight Glass + फ्रॉस्टेड Swarm साइड पैनल
-│       ├── antigravity-workspace-sakura.png   # Antigravity Sakura ग्लास + लाइव M3 Quick Panel
-│       ├── antigravity-customizations-fade.png # Crimson Customizations प्रोग्रेसिव स्टिकी हेडर फ़ेड
-│       ├── studio-presets-dark.png            # Config Studio डार्क मोड 16-प्रीसेट M3 गैलरी
-│       ├── studio-sakura-crimson.png          # Config Studio Sakura/Crimson Dynamic Color दृश्य
-│       ├── studio-light-mode.png              # Config Studio Material 3 लाइट मोड व DWM सिंक
-│       ├── studio-wallpaper-upload.png        # 512 MiB अपलोड ड्रॉपज़ोन व रिस्क एडवाइज़र
-│       └── quick-panel-showcase.png           # इन-ऐप पारदर्शी M3 Quick Panel क्लोज़-अप
-├── sidecars/daemon/                 # बैकग्राउंड Studio HTTP/SSE व पैसिव CDP वॉचर
-├── skills/atelier/SKILL.md          # बिल्ट-इन Antigravity Agent स्किल मेटाडेटा
-├── src/
-│   ├── autostart/                   # Windows डुअल-लॉन्चर व शॉर्टकट बैकअप इंजन
-│   ├── cdp/                         # पैसिव CDP ट्रांसपोर्ट व तुरंत Swarm इंजेक्टर
-│   ├── config/                      # स्कीमा वैलिडेशन, परसिस्टेंट स्टोर व पाथ रिज़ॉल्वर
-│   ├── desktop/                     # C# WebView2 होस्ट बिल्डर व प्योर-JS ICO जनरेटर
-│   ├── runtime/                     # इन-ऐप Quick Panel, फ़्रेमिंग ऑफ़सेट व WebGL रेंडरर
-│   ├── server/                      # 127.0.0.1 HTTP/SSE API, 512 MiB स्ट्रीमिंग व Range 206
-│   ├── themes/                      # 16 WCAG AA प्रीसेट, CSS कंपाइलर व मॉडल ब्रांड SVG
-│   └── wallpaper/                   # ऑटो-डिस्कवरी, वॉल्ट, रिस्क एडवाइज़र, Eco MP4, scene.pkg v5
-├── studio/                          # Material 3 Expressive Config Studio UI (6 भाषाएँ)
-└── test/                            # बिल्ट-इन node:test टेस्ट सुइट (npm test)
-```
 
 ---
 

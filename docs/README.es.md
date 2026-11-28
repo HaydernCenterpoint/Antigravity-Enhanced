@@ -32,8 +32,6 @@
   <a href="#matriz-de-funciones">Funciones</a> ·
   <a href="#16-temas-de-diseño">16 Temas</a> ·
   <a href="#carga-local-y-wallpaper-engine">Fondos</a> ·
-  <a href="#arquitectura-y-seguridad-zero-asar">Arquitectura</a> ·
-  <a href="#estructura-del-proyecto-y-demo">Directorio</a> ·
   <a href="#desinstalación-y-solución-de-problemas">Desinstalar</a>
 </p>
 
@@ -247,87 +245,6 @@ Si tienes Steam o Wallpaper Engine independiente, [`src/wallpaper/discovery.mjs`
 4. **Detección de procesos activos:** Inspecciona `wallpaper64.exe` / `wallpaper32.exe` en ejecución para deducir rutas personalizadas.
 5. **Lectura de `config.json`:** Recupera fondos activos del escritorio (`selectedwallpapers`), listas de reproducción, carpetas personalizadas y `browser.folders`.
 6. **Soporte completo de escenas y Workshop:** Importa `video`, `web`, `scene-spritesheet` y `scene.pkg` (compositor multicapa v5 + `Capture Exact (WE)`), además de búsqueda directa por URL o ID de Steam Workshop.
-
----
-
-## Arquitectura y seguridad Zero-ASAR
-
-Antigravity Enhanced está diseñado para ser **100% no destructivo** frente a actualizaciones de Antigravity y auditorías de seguridad:
-
-- **Garantía Zero-ASAR:** Nunca altera `app.asar`, binarios de Antigravity, bases de datos internas ni `~/.gemini/config/config.json`.
-- **0 dependencias externas de npm:** Construido íntegramente con módulos nativos de Node.js — sin `node_modules` ni riesgo en cadena de suministro.
-- **0 sumideros de inyección HTML:** Auditado estrictamente sin `innerHTML`, `outerHTML` ni `insertAdjacentHTML` en Studio, CLI y runtime.
-- **Plano de control solo local (Loopback):** Config Studio escucha únicamente en `127.0.0.1:19420` con listas blancas estrictas de `Host` / `Origin` y protección contra Path Traversal.
-- **Accesos directos reversibles:** Los archivos `.lnk` originales de Antigravity se respaldan en `.atelier-data/backups/autostart-shortcuts.json` antes de envolverlos y se restauran exactamente al desinstalar.
-
-```text
-+-----------------------------------+      HTTP / SSE (127.0.0.1:19420)      +-------------------------------+
-|  App Nativa de Escritorio (WV2)   | <------------------------------------> |  Demonio Config Studio/Vault  |
-|  dist/Antigravity Enhanced.exe    |      Subida 512 MiB / Asesor VRAM      |  sidecars/daemon/main.mjs     |
-+-----------------------------------+                                        +---------------+---------------+
-                                                                                             |
-                                                                            CDP pasivo (Target.setDiscoverTargets)
-                                                                            Cero parches en app.asar
-                                                                                             v
-                                                                             +-------------------------------+
-                                                                             |  Ventana Electron Antigravity |
-                                                                             |  • 16 Temas y Vidrio Esmeril. |
-                                                                             |  • Fondo bajo barra de menú   |
-                                                                             |  • Swarm UI y Quick Panel     |
-                                                                             +-------------------------------+
-```
-
----
-
-## Estructura del proyecto y demo
-
-```text
-Antigravity-Enhanced/
-├── install.ps1 / install.cmd        # Instalador Windows de 1 clic (PowerShell 5.1 + doble clic)
-├── uninstall.ps1 / uninstall.cmd    # Desinstalador reversible de 1 clic (restaura .lnk originales)
-├── INSTALL_AGENT.md                 # Manual determinista para Agentes de IA de Antigravity
-├── CHANGELOG.md                     # Historial completo de versiones
-├── LICENSE                          # Licencia GNU GPL v3.0
-├── assets/
-│   ├── antigravity-enhanced-logo.svg # Logotipo prismático A + Enhanced sin marco
-│   └── logo.svg                     # Icono emblema
-├── cli/
-│   ├── install-plugin.mjs           # CLI no interactivo --agent --json --dry-run
-│   ├── desktop-app.mjs              # Compilador C# WebView2 y creador de accesos directos
-│   ├── autostart.mjs                # Gestor reversible de inicio automático y respaldo .lnk
-│   ├── studio.mjs / inject.mjs / remove.mjs
-├── docs/
-│   ├── README.vi.md                 # Documentación en vietnamita
-│   ├── README.zh.md                 # Documentación en chino simplificado
-│   ├── README.es.md                 # Documentación en español (archivo actual)
-│   ├── README.fr.md                 # Documentación en francés
-│   ├── README.hi.md                 # Documentación en hindi
-│   └── media/                       # Recursos multimedia de demostración (8 PNG + MP4 + GIF + README)
-│       ├── README.md                # Índice y especificaciones de medios demo
-│       ├── antigravity-enhanced-promo.mp4     # Video promocional 28s 1920×1080 @ 60fps H.264 + AAC estéreo
-│       ├── promo-preview.gif                  # Vista previa animada 10.5s Antes → Después
-│       ├── antigravity-workspace-midnight.png # Antigravity Midnight Glass + Swarm Side Panel esmerilado
-│       ├── antigravity-workspace-sakura.png   # Antigravity Sakura Glass + Quick Panel M3 en vivo
-│       ├── antigravity-customizations-fade.png # Crimson Customizations desvanecimiento progresivo
-│       ├── studio-presets-dark.png            # Config Studio galería de 16 temas en modo oscuro
-│       ├── studio-sakura-crimson.png          # Config Studio armonización Dynamic Color Sakura/Crimson
-│       ├── studio-light-mode.png              # Config Studio modo claro Material 3 y DWM
-│       ├── studio-wallpaper-upload.png        # Carga local 512 MiB y Asesor de recursos
-│       └── quick-panel-showcase.png           # Detalle del Quick Panel M3 translúcido
-├── sidecars/daemon/                 # Demonio HTTP/SSE y monitor CDP pasivo
-├── skills/atelier/SKILL.md          # Metadatos de habilidad para el Agente de Antigravity
-├── src/
-│   ├── autostart/                   # Motor de lanzador dual y respaldo de accesos directos
-│   ├── cdp/                         # Transporte CDP e inyector instantáneo para Swarm UI
-│   ├── config/                      # Validación de esquemas, almacenamiento y rutas
-│   ├── desktop/                     # Compilador C# WebView2 y generador ICO puro en JS
-│   ├── runtime/                     # Quick Panel, recorte de fondo y renderizador WebGL
-│   ├── server/                      # API 127.0.0.1, streaming 512 MiB y Range 206
-│   ├── themes/                      # 16 temas WCAG AA, compilador CSS y logos SVG de modelos
-│   └── wallpaper/                   # Autodescubrimiento, Vault, Asesor, Eco MP4, scene.pkg v5
-├── studio/                          # Interfaz Config Studio Material 3 Expressive (6 idiomas)
-└── test/                            # Suite de pruebas nativa node:test (npm test)
-```
 
 ---
 

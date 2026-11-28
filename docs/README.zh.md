@@ -32,8 +32,6 @@
   <a href="#核心功能矩阵">核心功能</a> ·
   <a href="#16-套精选主题预设">16 套预设</a> ·
   <a href="#本地媒体上传与-wallpaper-engine">壁纸引擎</a> ·
-  <a href="#zero-asar-安全与架构">安全架构</a> ·
-  <a href="#项目与演示目录结构">目录结构</a> ·
   <a href="#卸载与故障排查">卸载排查</a>
 </p>
 
@@ -247,87 +245,6 @@ node cli/install-plugin.mjs --agent --json --dry-run
 4. **运行进程推断：** 检测正在运行的 `wallpaper64.exe` / `wallpaper32.exe`，反推出自定义安装目录。
 5. **`config.json` 读取：** 解析当前桌面激活壁纸（`selectedwallpapers`）、播放列表、自定义项目目录及 `browser.folders`。
 6. **全场景与工坊支持：** 原生兼容 `video`、`web`、`scene-spritesheet`、`scene.pkg`（v5 多层合成器 + `Capture Exact (WE)`）以及 Steam 创意工坊链接/ID 直接查询。
-
----
-
-## Zero-ASAR 安全与架构
-
-Antigravity Enhanced 坚持 **100% 非侵入式架构**，确保 Antigravity 每次版本更新都安全无忧：
-
-- **Zero-ASAR 承诺：** 绝不修改 `app.asar`、Antigravity 主程序、宿主数据库或 `~/.gemini/config/config.json`。
-- **零外部 npm 依赖：** 完全基于 Node.js 内置标准库构建——无 `node_modules`，无第三方供应链风险。
-- **零 HTML 注入风险面：** 严格审计全栈 Studio、CLI 与 Runtime 代码，杜绝任何 `innerHTML`、`outerHTML` 与 `insertAdjacentHTML`。
-- **仅限本地回环通信：** Config Studio 严格绑定 `127.0.0.1:19420`，强制校验 `Host`/`Origin` 白名单并对上传文件名执行防路径穿越校验。
-- **可逆快捷方式包装：** 修改前自动将原始 Antigravity `.lnk` 快捷方式完整备份至 `.atelier-data/backups/autostart-shortcuts.json`，卸载时原样还原。
-
-```text
-+-----------------------------------+      HTTP / SSE (127.0.0.1:19420)      +-------------------------------+
-|  Windows 原生桌面端 (WebView2)    | <------------------------------------> |  Config Studio & Vault 守护进程|
-|  dist/Antigravity Enhanced.exe    |      512 MiB 流式上传 / 硬件风险评估   |  sidecars/daemon/main.mjs     |
-+-----------------------------------+                                        +---------------+---------------+
-                                                                                             |
-                                                                            被动 CDP (Target.setDiscoverTargets)
-                                                                            全程不触碰 app.asar
-                                                                                             v
-                                                                             +-------------------------------+
-                                                                             |  Antigravity Electron 窗口    |
-                                                                             |  • 16 套预设与全域磨砂玻璃    |
-                                                                             |  • 顶栏下方精准壁纸构图       |
-                                                                             |  • Swarm UI 即时换肤与快捷面板 |
-                                                                             +-------------------------------+
-```
-
----
-
-## 项目与演示目录结构
-
-```text
-Antigravity-Enhanced/
-├── install.ps1 / install.cmd        # Windows 一键安装脚本（PowerShell 5.1 + 双击封装）
-├── uninstall.ps1 / uninstall.cmd    # 一键可逆卸载脚本（原样恢复 .lnk 快捷方式）
-├── INSTALL_AGENT.md                 # Antigravity AI Agent 确定性安装操作手册
-├── CHANGELOG.md                     # 完整版本更新日志
-├── LICENSE                          # GNU General Public License v3.0 许可证
-├── assets/
-│   ├── antigravity-enhanced-logo.svg # 无边框四色棱镜 A + Enhanced 标识
-│   └── logo.svg                     # 徽章形态应用图标
-├── cli/
-│   ├── install-plugin.mjs           # 非交互式 --agent --json --dry-run 安装 CLI
-│   ├── desktop-app.mjs              # 独立 C# WebView2 桌面端编译与快捷方式工具
-│   ├── autostart.mjs                # 可逆 Windows 自动启动与 .lnk 备份管理器
-│   ├── studio.mjs / inject.mjs / remove.mjs
-├── docs/
-│   ├── README.vi.md                 # 越南语文档 (Tiếng Việt)
-│   ├── README.zh.md                 # 简体中文文档（当前页面）
-│   ├── README.es.md                 # 西班牙语文档 (Español)
-│   ├── README.fr.md                 # 法语文档 (Français)
-│   ├── README.hi.md                 # 印地语文档 (हिन्दी)
-│   └── media/                       # 产品宣传与演示素材目录（8 PNG + MP4 + GIF + README）
-│       ├── README.md                # 演示媒体索引与技术参数说明
-│       ├── antigravity-enhanced-promo.mp4     # 28 秒 1920×1080 @ 60fps H.264 + 立体声 AAC 宣传视频
-│       ├── promo-preview.gif                  # 10.5 秒 Before → After 改造对比动画预览
-│       ├── antigravity-workspace-midnight.png # Antigravity Midnight Glass + 磨砂 Swarm 侧边栏
-│       ├── antigravity-workspace-sakura.png   # Antigravity Sakura 磨砂玻璃 + 实时 M3 快捷面板
-│       ├── antigravity-customizations-fade.png # Crimson Customizations 吸顶渐进虚化截图
-│       ├── studio-presets-dark.png            # Config Studio 深色模式 16 套预设画廊截图
-│       ├── studio-sakura-crimson.png          # Config Studio Sakura/Crimson 动态色彩联动截图
-│       ├── studio-light-mode.png              # Config Studio Material 3 浅色模式与 DWM 同步截图
-│       ├── studio-wallpaper-upload.png        # 本地 512 MiB 上传与硬件风险顾问截图
-│       └── quick-panel-showcase.png           # 应用内半透明 M3 快捷面板特写截图
-├── sidecars/daemon/                 # 后台 Studio HTTP/SSE 服务与被动 CDP 监听器
-├── skills/atelier/SKILL.md          # 内置 Antigravity Agent 技能定义
-├── src/
-│   ├── autostart/                   # Windows 双重启动器与快捷方式备份引擎
-│   ├── cdp/                         # 被动 CDP 传输与 Swarm iframe 即时注入器
-│   ├── config/                      # Schema 校验、持久化存储与路径解析
-│   ├── desktop/                     # C# WebView2 编译宿主与纯 JS 多尺寸 ICO 生成器
-│   ├── runtime/                     # 应用内快捷面板、构图偏移计算与 WebGL 渲染器
-│   ├── server/                      # 127.0.0.1 HTTP/SSE 接口、512 MiB 流式上传与 Range 206
-│   ├── themes/                      # 16 套 WCAG AA 预设、CSS 编译器与模型品牌 SVG 图标
-│   └── wallpaper/                   # 自动发现、Vault、资源顾问、Eco MP4、v5 scene.pkg 解析
-├── studio/                          # Material 3 Expressive 配置工作室前端（6 语言）
-└── test/                            # 内置 node:test 自动化测试套件（npm test）
-```
 
 ---
 

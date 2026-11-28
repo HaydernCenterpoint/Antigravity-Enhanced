@@ -32,8 +32,6 @@
   <a href="#bảng-tính-năng-nổi-bật">Tính năng</a> ·
   <a href="#bộ-sưu-tập-16-preset-thiết-kế">16 Preset</a> ·
   <a href="#tải-media-từ-máy--wallpaper-engine">Hình nền</a> ·
-  <a href="#kiến-trúc--bảo-mật-zero-asar">Kiến trúc</a> ·
-  <a href="#cấu-trúc-thư-mục--demo">Thư mục</a> ·
   <a href="#gỡ-cài-đặt--xử-lý-sự-cố">Gỡ cài đặt</a>
 </p>
 
@@ -247,87 +245,6 @@ Nếu máy đã cài Wallpaper Engine (bản Steam hoặc bản độc lập), [
 4. **Nhận diện tiến trình đang chạy:** Đọc đường dẫn cài đặt từ `wallpaper64.exe` / `wallpaper32.exe` đang hoạt động.
 5. **Phân tích `config.json`:** Tự lấy hình nền desktop đang dùng (`selectedwallpapers`), danh sách phát và thư mục dự án tùy chọn.
 6. **Hỗ trợ đầy đủ định dạng WE:** Nhập mượt `video`, `web`, `scene-spritesheet`, `scene.pkg` (bộ ghép đa lớp v5 + `Capture Exact (WE)`) cùng tra cứu trực tiếp bằng đường dẫn/ID Steam Workshop.
-
----
-
-## Kiến trúc & Bảo mật Zero-ASAR
-
-Antigravity Enhanced được thiết kế theo triết lý **bất biến & an toàn tuyệt đối** qua mọi bản cập nhật của Antigravity:
-
-- **Cam kết Zero-ASAR:** Tuyệt đối không sửa `app.asar`, tệp thực thi Antigravity, cơ sở dữ liệu nội bộ hay `~/.gemini/config/config.json`.
-- **0 gói npm bên ngoài:** Viết 100% bằng module tích hợp của Node.js — không `node_modules`, loại bỏ hoàn toàn rủi ro chuỗi cung ứng.
-- **0 điểm tiêm mã HTML:** Mã nguồn Studio, CLI và Runtime cam kết không sử dụng `innerHTML`, `outerHTML` hay `insertAdjacentHTML`.
-- **Chỉ lắng nghe nội bộ (Loopback):** Dịch vụ chỉ mở tại `127.0.0.1:19420` kèm kiểm tra chặt `Host` / `Origin` và chặn Path Traversal khi tải tệp.
-- **Sao lưu shortcut nguyên vẹn:** Mọi tệp `.lnk` gốc được lưu tại `.atelier-data/backups/autostart-shortcuts.json` trước khi bọc và khôi phục nguyên bản khi gỡ bỏ.
-
-```text
-+-----------------------------------+      HTTP / SSE (127.0.0.1:19420)      +-------------------------------+
-|  Ứng dụng Desktop Native (WV2)    | <------------------------------------> |  Dịch vụ Config Studio & Vault|
-|  dist/Antigravity Enhanced.exe    |      Upload 512 MiB / Cố vấn VRAM      |  sidecars/daemon/main.mjs     |
-+-----------------------------------+                                        +---------------+---------------+
-                                                                                             |
-                                                                            CDP thụ động (Target.setDiscoverTargets)
-                                                                            Không đụng chạm app.asar
-                                                                                             v
-                                                                             +-------------------------------+
-                                                                             |  Cửa sổ Antigravity Electron  |
-                                                                             |  • 16 Preset & Kính mờ đồng bộ|
-                                                                             |  • Nền khớp dưới thanh menu   |
-                                                                             |  • Swarm UI tức thì & Quick   |
-                                                                             +-------------------------------+
-```
-
----
-
-## Cấu trúc thư mục & Demo
-
-```text
-Antigravity-Enhanced/
-├── install.ps1 / install.cmd        # Bộ cài Windows 1 chạm (PowerShell 5.1 + nhấp đúp)
-├── uninstall.ps1 / uninstall.cmd    # Bộ gỡ 1 chạm (khôi phục nguyên trạng shortcut .lnk)
-├── INSTALL_AGENT.md                 # Quy trình cài đặt chuẩn cho Antigravity AI Agent
-├── CHANGELOG.md                     # Lịch sử phiên bản chi tiết
-├── LICENSE                          # Giấy phép GNU GPL v3.0
-├── assets/
-│   ├── antigravity-enhanced-logo.svg # Biểu trưng Prismatic A + Enhanced không viền
-│   └── logo.svg                     # Biểu tượng dạng huy hiệu
-├── cli/
-│   ├── install-plugin.mjs           # CLI cài đặt tự động --agent --json --dry-run
-│   ├── desktop-app.mjs              # Trình biên dịch C# WebView2 & tạo lối tắt
-│   ├── autostart.mjs                # Quản lý tự khởi động & sao lưu .lnk
-│   ├── studio.mjs / inject.mjs / remove.mjs
-├── docs/
-│   ├── README.vi.md                 # Tài liệu Tiếng Việt (trang hiện tại)
-│   ├── README.zh.md                 # Tài liệu Tiếng Trung Giản thể
-│   ├── README.es.md                 # Tài liệu Tiếng Tây Ban Nha
-│   ├── README.fr.md                 # Tài liệu Tiếng Pháp
-│   ├── README.hi.md                 # Tài liệu Tiếng Hindi
-│   └── media/                       # Thư mục ảnh & video Demo sản phẩm (8 PNG + MP4 + GIF + README)
-│       ├── README.md                # Danh mục tài nguyên Media Demo & thông số kỹ thuật
-│       ├── antigravity-enhanced-promo.mp4     # Video quảng cáo 28s 1920×1080 @ 60fps H.264 + AAC stereo
-│       ├── promo-preview.gif                  # Ảnh động 10.5s xem trước biến đổi Trước → Sau
-│       ├── antigravity-workspace-midnight.png # Không gian Antigravity Midnight Glass + Swarm Side Panel
-│       ├── antigravity-workspace-sakura.png   # Không gian Antigravity Sakura + Quick Panel M3 trực tiếp
-│       ├── antigravity-customizations-fade.png # Crimson Customizations hiệu ứng mờ dần thanh dính
-│       ├── studio-presets-dark.png            # Config Studio thư viện 16 Preset chế độ Tối
-│       ├── studio-sakura-crimson.png          # Config Studio đồng bộ màu động Sakura/Crimson
-│       ├── studio-light-mode.png              # Config Studio chế độ Sáng Material 3 & DWM
-│       ├── studio-wallpaper-upload.png        # Khu vực tải ảnh/video 512 MiB & Cố vấn tài nguyên
-│       └── quick-panel-showcase.png           # Cận cảnh Quick Panel M3 xuyên thấu trong ứng dụng
-├── sidecars/daemon/                 # Dịch vụ nền HTTP/SSE & giám sát CDP thụ động
-├── skills/atelier/SKILL.md          # Định nghĩa kỹ năng tích hợp cho AI Agent
-├── src/
-│   ├── autostart/                   # Cơ chế khởi chạy kép & sao lưu lối tắt Windows
-│   ├── cdp/                         # Giao vận CDP & tiêm giao diện Swarm tức thì
-│   ├── config/                      # Kiểm định cấu hình, lưu trữ bền vững, định tuyến đường dẫn
-│   ├── desktop/                     # Trình tạo ứng dụng C# WebView2 & biểu tượng ICO đa kích thước
-│   ├── runtime/                     # Quick Panel trong app, tính tọa độ khung nền, bộ dựng WebGL
-│   ├── server/                      # API nội bộ 127.0.0.1, tải luồng 512 MiB, phát Range 206
-│   ├── themes/                      # 16 preset WCAG AA, trình biên dịch CSS, logo SVG các mô hình AI
-│   └── wallpaper/                   # Tự quét WE, Vault, Cố vấn tài nguyên, Eco MP4, giải mã scene.pkg v5
-├── studio/                          # Giao diện Config Studio Material 3 Expressive (6 ngôn ngữ)
-└── test/                            # Bộ kiểm thử tích hợp node:test (npm test)
-```
 
 ---
 
