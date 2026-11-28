@@ -138,23 +138,29 @@
 
 Chọn một trong hai cách cài đặt tối giản — **không cần `npm install`**, **không chỉnh sửa `app.asar`**, và **hoàn tác 1 chạm**.
 
-### Cách 1: Bộ cài 1 chạm cho Windows (Khuyên dùng)
+### Cách 1: Bộ cài 1 chạm cho Windows, macOS & Linux (Khuyên dùng)
 
-Mở **PowerShell** và dán đúng 1 dòng lệnh sau (không cần cài sẵn Git):
+**Windows (PowerShell — không cần cài sẵn Git):**
 
 ```powershell
 irm https://raw.githubusercontent.com/HaydernCenterpoint/Antigravity-Enhanced/main/install.ps1 | iex
 ```
 
-**Hoặc cài từ bản ZIP:** Tải kho mã nguồn từ [GitHub](https://github.com/HaydernCenterpoint/Antigravity-Enhanced), giải nén và nhấp đúp **[`install.cmd`](../install.cmd)** (tự động gọi [`install.ps1`](../install.ps1) ở chế độ cục bộ).
+**macOS & Linux (Terminal bash / zsh — không cần cài sẵn Git):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/HaydernCenterpoint/Antigravity-Enhanced/main/install.sh | bash
+```
+
+**Hoặc cài từ bản ZIP:** Tải kho mã nguồn từ [GitHub](https://github.com/HaydernCenterpoint/Antigravity-Enhanced), giải nén rồi nhấp đúp **[`install.cmd`](../install.cmd)** trên Windows hoặc chạy **`./install.sh`** trên macOS/Linux.
 
 Trình cài đặt sẽ tự động xử lý trọn gói:
-1. Kiểm tra **Node.js `>= 18`** (khuyên dùng `22+` LTS cho WebSocket/CDP tích hợp) và gợi ý cài nhanh qua `winget` nếu máy chưa có.
-2. Cài đặt gọn gàng vào `%LOCALAPPDATA%\AntigravityEnhanced` (dùng `git` hoặc tự tải ZIP trực tiếp từ GitHub).
-3. Biên dịch ứng dụng Desktop Windows độc lập (**`dist/Antigravity Enhanced.exe`**) và tạo lối tắt trên Desktop &amp; Start Menu.
-4. Tự động quét thư viện **Wallpaper Engine** trên Steam và bản độc lập qua mọi ổ đĩa &amp; Registry.
-5. Sao lưu toàn bộ shortcut `.lnk` gốc của Antigravity và bật chế độ **Tự khởi động ngầm cùng Antigravity**.
-6. Khởi chạy dịch vụ Config Studio (`http://127.0.0.1:19420`), tự áp dụng ngay vào cửa sổ Antigravity đang mở và mở ứng dụng Desktop Native.
+1. Kiểm tra **Node.js `>= 18`** (khuyên dùng `22+` LTS cho WebSocket/CDP tích hợp).
+2. Cài đặt gọn gàng vào `%LOCALAPPDATA%\AntigravityEnhanced` (Windows), `~/Library/Application Support/AntigravityEnhanced` (macOS), hoặc `~/.local/share/antigravity-enhanced` (Linux).
+3. Đóng gói ứng dụng Desktop độc lập (**`dist/Antigravity Enhanced.exe`** trên Windows WebView2, **`dist/Antigravity Enhanced.app`** trên macOS Cocoa WKWebView/Chromium, **`dist/antigravity-enhanced`** + `.desktop` trên Linux) và tạo lối tắt ứng dụng.
+4. Tự động quét thư viện **Wallpaper Engine** trên Steam và ổ đĩa gắn ngoài (Windows Registry/ổ đĩa, macOS `/Volumes/*`, Linux Steam native/Flatpak/Snap).
+5. Sao lưu lối tắt gốc và bật **Tự khởi động ngầm** (Windows `HKCU\Run` + `.lnk`, macOS `LaunchAgent` + `Antigravity (Enhanced).app` giữ nguyên chữ ký mã Apple, Linux `systemd --user`/XDG + `.desktop`).
+6. Khởi chạy dịch vụ Config Studio (`http://127.0.0.1:19420`), tự áp dụng ngay vào cửa sổ Antigravity đang mở và mở Config Studio.
 
 ### Cách 2: Cài đặt tự động qua AI Agent trong Antigravity
 
@@ -252,12 +258,20 @@ Nếu máy đã cài Wallpaper Engine (bản Steam hoặc bản độc lập), [
 
 ### Gỡ cài đặt hoàn tác 1 chạm
 
-Nhấp đúp **[`uninstall.cmd`](../uninstall.cmd)** hoặc chạy lệnh sau trong PowerShell:
+**Windows:** Nhấp đúp **[`uninstall.cmd`](../uninstall.cmd)** hoặc chạy lệnh sau trong PowerShell:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 # Tùy chọn: xóa luôn cấu hình, hình nền đã tải lên và thư mục %LOCALAPPDATA%\AntigravityEnhanced:
 powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -PurgeData
+```
+
+**macOS & Linux:** Chạy **[`uninstall.sh`](../uninstall.sh)**:
+
+```bash
+./uninstall.sh
+# Tùy chọn: xóa luôn cấu hình, hình nền đã tải lên và thư mục cài đặt:
+./uninstall.sh --purge-data
 ```
 
 Trình gỡ cài đặt sẽ rút toàn bộ CSS/runtime qua CDP, tắt gọn dịch vụ nền và ứng dụng Desktop, xóa lối tắt cùng plugin, đồng thời khôi phục **chính xác 100% shortcut `.lnk` gốc của Antigravity**.

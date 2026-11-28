@@ -61,7 +61,7 @@ const SEVERITY_RANK = Object.freeze({
 const BASIC_DISPLAY_RE =
   /microsoft basic display|microsoft remote display|parsec virtual|indirect display|citrix|vmware|virtualbox|hyper-v|spacedesk|luminoncore/i;
 const DISCRETE_GPU_RE =
-  /\b(?:nvidia|geforce|rtx|gtx|quadro|tesla|titan)\b|\bradeon\s+(?:rx|pro|vii|vega\s+(?:56|64|frontier)|hd\s+[5-9]\d{3}|r[579]\s+\d{3}|firepro)\b|\bintel\b.*\barc\b.*\b[ab]\d{3}\b/i;
+  /\b(?:nvidia|geforce|rtx|gtx|quadro|tesla|titan)\b|\bradeon\s+(?:rx|pro|vii|vega\s+(?:56|64|frontier)|hd\s+[5-9]\d{3}|r[579]\s+\d{3}|firepro)\b|\bintel\b.*\barc\b.*\b[ab]\d{3}\b|\bapple\s+m[1-9]\s+(?:pro|max|ultra)\b/i;
 const INTEGRATED_GPU_RE =
   /\bintel\b.*\b(?:uhd|iris|hd\s+graphics|gma|arc\(?tm\)?\s+graphics|graphics)\b|\bamd\b.*\bradeon(?:\(tm\))?\s*(?:graphics|vega\s*\d{1,2}\b|\d{3}m\b)|\bapple\s+m[1-9]\b/i;
 
@@ -291,6 +291,240 @@ export function resolveVideoProfile(profileId, hardware = null) {
   return VIDEO_PROFILES['balanced-1080p30'];
 }
 
+function parseMemoryStringToMb(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw);
+  const str = String(raw || '').trim();
+  const m = /^(\d+(?:\.\d+)?)\s*(gb|gib|mb|mib)$/i.exec(str);
+  if (!m) return 0;
+  const val = Number(m[1]);
+  if (!Number.isFinite(val) || val <= 0) return 0;
+  return m[2].toLowerCase().startsWith('g') ? Math.round(val * 1024) : Math.round(val);
+}
+
+function finalizeGpuRecords(gpus) {
+  const sortedByPower = [...gpus].sort((a, b) => {
+    const rankA = a.isBasicDisplay ? 0 : a.isIntegrated ? 1 : 2;
+    const rankB = b.isBasicDisplay ? 0 : b.isIntegrated ? 1 : 2;
+    if (rankA !== rankB) return rankB - rankA;
+    return b.vramMb - a.vramMb;
+  });
+
+  const activeDisplays = gpus.filter((g) => g.width > 0 && g.height > 0);
+  const bestDisplay =
+    [...activeDisplays].sort((a, b) => {
+      const pxDiff = b.width * b.height - a.width * a.height;
+      if (pxDiff !== 0) return pxDiff;
+      return b.refreshHz - a.refreshHz;
+    })[0] || null;
+
+  const primaryGpu = sortedByPower[0] || null;
+  return {
+    gpuName: primaryGpu ? primaryGpu.name : 'Unknown GPU',
+    isIntegrated: primaryGpu ? primaryGpu.isIntegrated : true,
+    isBasicDisplay: primaryGpu ? primaryGpu.isBasicDisplay : false,
+    vramMb: primaryGpu ? primaryGpu.vramMb : 0,
+    displayWidth: bestDisplay ? bestDisplay.width : 1920,
+    displayHeight: bestDisplay ? bestDisplay.height : 1080,
+    refreshHz: bestDisplay && bestDisplay.refreshHz > 0 ? bestDisplay.refreshHz : 60,
+    gpus,
+  };
+}
+
+/**
+ * Parses `system_profiler SPDisplaysDataType -json` output on macOS (Intel & Apple Silicon).
+ */
+export function parseMacSystemProfilerDisplays(payload, totalRamGb = 16) {
+  const list = Array.isArray(payload?.SPDisplaysDataType) ? payload.SPDisplaysDataType : [];
+  const gpus = [];
+
+  for (const item of list) {
+    const name = String(item?.sppci_model || item?._name || '').trim();
+    if (!name) continue;
+    const cls = classifyGpuAdapter(name);
+    let vramMb = Math.max(
+      parseMemoryStringToMb(item?.spdisplays_vram),
+      parseMemoryStringToMb(item?.spdisplays_vram_shared)
+    );
+    // Apple Silicon uses Unified Memory (allocate ~70% of unified RAM as effective GPU memory budget)
+    if (vramMb === 0 && /\bapple\s+m[1-9]\b/i.test(name) && Number(totalRamGb) > 0) {
+      vramMb = Math.round(Number(totalRamGb) * 1024 * 0.7);
+    }
+
+    let width = 0;
+    let height = 0;
+    let refreshHz = 0;
+    const displays = Array.isArray(item?.spdisplays_ndrvs) ? item.spdisplays_ndrvs : [];
+    for (const disp of displays) {
+      const resStr = String(disp?._spdisplays_pixels || disp?._spdisplays_resolution || '');
+      const rm = /(\d{3,5})\s*[x×]\s*(\d{3,5})/i.exec(resStr);
+      const hzMatch = /@\s*(\d+(?:\.\d+)?)\s*Hz/i.exec(String(disp?._spdisplays_resolution || ''));
+      const w = rm ? Number(rm[1]) : 0;
+      const h = rm ? Number(rm[2]) : 0;
+      const hz = hzMatch ? Math.round(Number(hzMatch[1])) : 60;
+      if (w * h > width * height) {
+        width = w;
+        height = h;
+        refreshHz = hz;
+      }
+    }
+
+    gpus.push({
+      name,
+      isIntegrated: cls.isIntegrated,
+      isBasicDisplay: cls.isBasicDisplay,
+      vramMb,
+      width,
+      height,
+      refreshHz,
+    });
+  }
+
+  return finalizeGpuRecords(gpus);
+}
+
+/**
+ * Parses `xrandr --current` output for primary active display resolution and refresh rate.
+ */
+export function parseXrandrDisplayOutput(text) {
+  let width = 0;
+  let height = 0;
+  let refreshHz = 60;
+  for (const line of String(text || '').split(/\r?\n/)) {
+    // Active mode line contains `*`, e.g. "   2560x1440     144.00*+  60.00"
+    if (!line.includes('*')) continue;
+    const m = /^\s*(\d{3,5})x(\d{3,5})\s+.*?(\d+(?:\.\d+)?)\*/.exec(line);
+    if (m) {
+      const w = Number(m[1]);
+      const h = Number(m[2]);
+      const hz = Math.round(Number(m[3])) || 60;
+      if (w * h > width * height) {
+        width = w;
+        height = h;
+        refreshHz = hz;
+      }
+    }
+  }
+  return { width, height, refreshHz };
+}
+
+/**
+ * Parses Linux GPU probe outputs (`nvidia-smi`, DRM sysfs cards, `lspci -mm`, and `xrandr`).
+ */
+export function parseLinuxGpuProbe(payload = {}) {
+  const gpus = [];
+  const seen = new Set();
+  const display = parseXrandrDisplayOutput(payload.xrandrText || '');
+
+  const addGpu = (name, vramMb) => {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    const cls = classifyGpuAdapter(clean);
+    gpus.push({
+      name: clean,
+      isIntegrated: cls.isIntegrated,
+      isBasicDisplay: cls.isBasicDisplay,
+      vramMb: Math.max(0, Math.round(Number(vramMb) || 0)),
+      width: display.width,
+      height: display.height,
+      refreshHz: display.refreshHz,
+    });
+  };
+
+  // 1. nvidia-smi CSV lines: "NVIDIA GeForce RTX 4070, 12282"
+  for (const line of String(payload.nvidiaSmiText || '').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split(',');
+    if (parts.length >= 2) {
+      const name = parts[0].trim();
+      const mb = Math.round(Number(parts[1].trim()) || 0);
+      addGpu(name, mb);
+    }
+  }
+
+  // 2. DRM sysfs cards [{ name, vramBytes }]
+  for (const card of Array.isArray(payload.sysfsCards) ? payload.sysfsCards : []) {
+    if (!card || !card.name) continue;
+    const mb = Number(card.vramBytes) > 0 ? Math.round(Number(card.vramBytes) / ONE_MIB) : 0;
+    addGpu(card.name, mb);
+  }
+
+  // 3. lspci -mm VGA/3D controller lines
+  for (const line of String(payload.lspciText || '').split(/\r?\n/)) {
+    if (!/(?:VGA compatible controller|3D controller|Display controller)/i.test(line)) continue;
+    const quoted = [...line.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    if (quoted.length >= 3) {
+      const vendor = quoted[1].replace(/\s+Corporation$|\s+Inc\.?$/i, '').trim();
+      const device = quoted[2].trim();
+      addGpu(device.toLowerCase().includes(vendor.toLowerCase()) ? device : `${vendor} ${device}`, 0);
+    }
+  }
+
+  return finalizeGpuRecords(gpus);
+}
+
+function queryMacGpuDefault(timeoutMs = DEFAULT_PROBE_TIMEOUT_MS) {
+  const safeTimeout = clamp(Math.round(Number(timeoutMs) || DEFAULT_PROBE_TIMEOUT_MS), 500, 3000);
+  const stdout = execFileSync('system_profiler', ['SPDisplaysDataType', '-json'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    timeout: safeTimeout,
+  }).trim();
+  if (!stdout) return null;
+  return JSON.parse(stdout);
+}
+
+function queryLinuxGpuDefault(timeoutMs = DEFAULT_PROBE_TIMEOUT_MS) {
+  const safeTimeout = clamp(Math.round(Number(timeoutMs) || DEFAULT_PROBE_TIMEOUT_MS), 500, 2500);
+  const runSafe = (cmd, args) => {
+    try {
+      return String(
+        execFileSync(cmd, args, {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+          timeout: safeTimeout,
+        }) || ''
+      ).trim();
+    } catch {
+      return '';
+    }
+  };
+
+  const nvidiaSmiText = runSafe('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits']);
+  const lspciText = runSafe('lspci', ['-mm']);
+  const xrandrText = process.env.DISPLAY ? runSafe('xrandr', ['--current']) : '';
+
+  const sysfsCards = [];
+  try {
+    const drmRoot = '/sys/class/drm';
+    if (fs.existsSync(drmRoot)) {
+      for (const entry of fs.readdirSync(drmRoot)) {
+        if (!/^card\d+$/.test(entry)) continue;
+        const devDir = path.join(drmRoot, entry, 'device');
+        const vramPath = path.join(devDir, 'mem_info_vram_total');
+        if (!fs.existsSync(vramPath)) continue;
+        const vramBytes = Number(fs.readFileSync(vramPath, 'utf8').trim()) || 0;
+        let vendorId = '';
+        try {
+          vendorId = fs.readFileSync(path.join(devDir, 'vendor'), 'utf8').trim().toLowerCase();
+        } catch {
+          vendorId = '';
+        }
+        const vendorLabel =
+          vendorId === '0x1002' ? 'AMD Radeon GPU' : vendorId === '0x10de' ? 'NVIDIA GPU' : vendorId === '0x8086' ? 'Intel Graphics' : `Linux DRM ${entry}`;
+        sysfsCards.push({ name: vendorLabel, vramBytes });
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  return { nvidiaSmiText, sysfsCards, lspciText, xrandrText };
+}
+
 function queryWindowsGpuDefault(timeoutMs = DEFAULT_PROBE_TIMEOUT_MS) {
   const safeTimeout = clamp(Math.round(Number(timeoutMs) || DEFAULT_PROBE_TIMEOUT_MS), 500, 3000);
   const encoded = Buffer.from(WINDOWS_GPU_PROBE_SCRIPT, 'utf16le').toString('base64');
@@ -320,8 +554,20 @@ export function clearHardwareProfileCache() {
  * Cached in memory with a safe, fast fallback on non-Windows or probe error.
  */
 export function detectHardwareProfile(options = {}) {
-  const { forceRefresh = false, timeoutMs = DEFAULT_PROBE_TIMEOUT_MS, probeWindowsGpu } = options || {};
-  const isCustomProbe = typeof probeWindowsGpu === 'function';
+  const {
+    forceRefresh = false,
+    timeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
+    platform = process.platform,
+    probeWindowsGpu,
+    probeMacGpu,
+    probeLinuxGpu,
+    totalRamGbOverride,
+  } = options || {};
+  const isCustomProbe =
+    typeof probeWindowsGpu === 'function' ||
+    typeof probeMacGpu === 'function' ||
+    typeof probeLinuxGpu === 'function' ||
+    options?.platform !== undefined;
 
   if (!forceRefresh && !isCustomProbe && cachedHardwareProfile) {
     return structuredClone(cachedHardwareProfile);
@@ -330,7 +576,9 @@ export function detectHardwareProfile(options = {}) {
   const cpus = os.cpus() || [];
   const cpuCores = cpus.length || 1;
   const cpuModel = String(cpus[0]?.model || 'Unknown CPU').replace(/\s+/g, ' ').trim();
-  const ramGb = round1(os.totalmem() / ONE_GIB);
+  const ramGb = Number.isFinite(Number(totalRamGbOverride))
+    ? round1(Number(totalRamGbOverride))
+    : round1(os.totalmem() / ONE_GIB);
 
   let gpuInfo = {
     gpuName: 'Unknown GPU',
@@ -344,16 +592,35 @@ export function detectHardwareProfile(options = {}) {
   };
   let probeSource = 'fallback';
 
-  const shouldProbeWindows = isCustomProbe || process.platform === 'win32';
-  if (shouldProbeWindows) {
+  if (typeof probeWindowsGpu === 'function' || (platform === 'win32' && !probeMacGpu && !probeLinuxGpu)) {
     try {
-      const raw = isCustomProbe ? probeWindowsGpu() : queryWindowsGpuDefault(timeoutMs);
+      const raw = typeof probeWindowsGpu === 'function' ? probeWindowsGpu() : queryWindowsGpuDefault(timeoutMs);
       if (raw && typeof raw === 'object') {
         gpuInfo = parseWindowsGpuProbePayload(raw);
         probeSource = 'windows-cim-registry';
       }
     } catch {
       // Safe fast fallback using os.totalmem/os.cpus
+    }
+  } else if (typeof probeMacGpu === 'function' || platform === 'darwin') {
+    try {
+      const raw = typeof probeMacGpu === 'function' ? probeMacGpu() : queryMacGpuDefault(timeoutMs);
+      if (raw && typeof raw === 'object') {
+        gpuInfo = parseMacSystemProfilerDisplays(raw, ramGb);
+        probeSource = 'macos-system-profiler';
+      }
+    } catch {
+      // Safe fallback
+    }
+  } else if (typeof probeLinuxGpu === 'function' || platform === 'linux') {
+    try {
+      const raw = typeof probeLinuxGpu === 'function' ? probeLinuxGpu() : queryLinuxGpuDefault(timeoutMs);
+      if (raw && typeof raw === 'object') {
+        gpuInfo = parseLinuxGpuProbe(raw);
+        probeSource = 'linux-gpu-probe';
+      }
+    } catch {
+      // Safe fallback
     }
   }
 
@@ -367,7 +634,7 @@ export function detectHardwareProfile(options = {}) {
   });
 
   const profile = {
-    platform: process.platform,
+    platform,
     cpuModel,
     cpuCores,
     ramGb,
@@ -431,15 +698,23 @@ export function findFfprobePath(options = {}) {
       }
     }
   } else {
-    try {
-      const out = execFileSync('which', ['ffprobe'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 3000,
-      }).trim();
-      if (out && fs.existsSync(out)) found = out;
-    } catch {
-      found = '';
+    for (const candidate of ['/opt/homebrew/bin/ffprobe', '/usr/local/bin/ffprobe', '/usr/bin/ffprobe']) {
+      if (fs.existsSync(candidate)) {
+        found = candidate;
+        break;
+      }
+    }
+    if (!found) {
+      try {
+        const out = execFileSync('which', ['ffprobe'], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+          timeout: 3000,
+        }).trim();
+        if (out && fs.existsSync(out)) found = out;
+      } catch {
+        found = '';
+      }
     }
   }
 

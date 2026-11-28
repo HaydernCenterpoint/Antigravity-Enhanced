@@ -710,15 +710,53 @@ function getDefaultSteamCandidates(platform = process.platform, env = process.en
     list.push(path.join(home, 'Library', 'Application Support', 'Steam'));
   } else {
     const home = env.HOME || os.homedir();
+    const xdgData = env.XDG_DATA_HOME || path.join(home, '.local', 'share');
     list.push(
+      path.join(xdgData, 'Steam'),
       path.join(home, '.local', 'share', 'Steam'),
       path.join(home, '.steam', 'steam'),
       path.join(home, '.steam', 'root'),
       path.join(home, '.var', 'app', 'com.valvesoftware.Steam', '.local', 'share', 'Steam'),
+      path.join(home, '.var', 'app', 'com.valvesoftware.Steam', '.steam', 'steam'),
       path.join(home, 'snap', 'steam', 'common', '.local', 'share', 'Steam')
     );
   }
   return list;
+}
+
+/**
+ * Discovers secondary mounted volume roots on macOS (/Volumes/*) and Linux (/mnt/*, /media/<user>/*, /run/media/<user>/*)
+ * without deep recursive crawls (supports external drives & Steam Deck SD cards).
+ */
+export function getMountedUnixVolumes(platform = process.platform, env = process.env) {
+  const roots = [];
+  const parents = [];
+  if (platform === 'darwin') {
+    parents.push('/Volumes');
+  } else if (platform === 'linux') {
+    const user = env.USER || env.LOGNAME || '';
+    parents.push('/mnt');
+    if (user) {
+      parents.push(`/run/media/${user}`, `/media/${user}`);
+    }
+    parents.push('/media');
+  } else {
+    return roots;
+  }
+
+  for (const parent of parents) {
+    try {
+      if (!fs.existsSync(parent)) continue;
+      for (const ent of fs.readdirSync(parent, { withFileTypes: true })) {
+        if (ent.isDirectory() && !ent.name.startsWith('.')) {
+          roots.push(path.join(parent, ent.name));
+        }
+      }
+    } catch {
+      // Ignore inaccessible mount dirs
+    }
+  }
+  return roots;
 }
 
 function getEnvDiscoveryCandidates(env = process.env) {
@@ -1181,12 +1219,18 @@ export function discoverSteamRoots(options = {}) {
       }
     }
 
-    // 2d. Multi-drive Steam & Standalone Wallpaper Engine scan (C:\ through Z:\ or injected `drives`)
+    // 2d. Multi-drive / external-volume Steam & Standalone Wallpaper Engine scan
+    //     (C:\ through Z:\ on Windows, /Volumes/* on macOS, /mnt + /run/media on Linux, or injected `drives`)
     const shouldScanDrives =
-      Array.isArray(drives) || (!hasExplicitDefaultRoots && platform === 'win32');
+      Array.isArray(drives) ||
+      (!hasExplicitDefaultRoots && (platform === 'win32' || platform === 'darwin' || platform === 'linux'));
 
     if (shouldScanDrives) {
-      const targetDrives = Array.isArray(drives) ? drives : getMountedWindowsDrives();
+      const targetDrives = Array.isArray(drives)
+        ? drives
+        : platform === 'win32'
+          ? getMountedWindowsDrives()
+          : getMountedUnixVolumes(platform, env);
       const { steamCandidates, standaloneWeCandidates } = buildMultiDriveCandidates(targetDrives, platform);
 
       for (const candidate of steamCandidates) {
@@ -1195,6 +1239,7 @@ export function discoverSteamRoots(options = {}) {
         if (!resolved) continue;
         if (
           fs.existsSync(path.join(resolved, 'steamapps')) ||
+          fs.existsSync(path.join(resolved, 'SteamApps')) ||
           fs.existsSync(path.join(resolved, 'config', 'libraryfolders.vdf'))
         ) {
           addSteamRoot(resolved, 'driveScan', 'drive_scan');

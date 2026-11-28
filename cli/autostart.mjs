@@ -34,8 +34,10 @@ function parseArgs(argv = process.argv.slice(2)) {
 }
 
 function formatStatusText(status) {
+  const osLabel =
+    status.platform === 'darwin' ? 'macOS' : status.platform === 'linux' ? 'Linux' : 'Windows';
   const lines = [
-    `[Antigravity Atelier] Windows Auto-Start Status`,
+    `[Antigravity Atelier] ${osLabel} Auto-Start Status`,
     `  Supported:           ${status.supported ? 'yes' : 'no'}`,
     `  Enabled:             ${status.enabled ? 'YES' : 'NO'}`,
     `  Startup Registered:  ${status.startupRegistered ? 'yes' : 'no'} (${status.startupMethod})`,

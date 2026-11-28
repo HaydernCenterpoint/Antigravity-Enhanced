@@ -4,7 +4,17 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 export const ICON_SIZES = Object.freeze([16, 32, 48, 256]);
+export const ICNS_SIZES = Object.freeze([16, 32, 128, 256]);
 export const ICON_DESIGN_VERSION = 'v2-prismatic-a-frameless';
+
+const ICNS_TYPE_BY_SIZE = Object.freeze({
+  16: 'icp4',
+  32: 'icp5',
+  64: 'icp6',
+  128: 'ic07',
+  256: 'ic08',
+  512: 'ic09',
+});
 
 // Standard IEEE 802.3 CRC-32 lookup table for PNG chunks
 const CRC_TABLE = (() => {
@@ -390,4 +400,160 @@ export function ensureStudioIcon(iconPath, options = {}) {
   fs.writeFileSync(metaPath, `${versionKey}\n`, 'utf8');
   const hash = crypto.createHash('sha256').update(icoBuf).digest('hex').slice(0, 16);
   return { iconPath: targetPath, created: true, sizeBytes: icoBuf.length, sizes, hash };
+}
+
+/**
+ * Generates a single-size crisp transparent PNG Buffer of the Prismatic "A" logo
+ * (used for Linux hicolor application icons and cross-platform UI assets).
+ */
+export function generateStudioPngBuffer(size = 256) {
+  const s = Math.trunc(Number(size) || 256);
+  const rgba = renderLogoRgba(s);
+  return encodePngRgba(s, s, rgba);
+}
+
+/**
+ * Packages PNG frames [{ size, png }] into a valid Apple .icns icon container.
+ */
+export function encodeIcnsFromPngs(frames) {
+  if (!Array.isArray(frames) || frames.length === 0) {
+    throw new Error('At least one PNG frame is required to build an ICNS file');
+  }
+  const chunks = [];
+  let totalLen = 8;
+  for (const frame of frames) {
+    const size = Math.trunc(Number(frame.size));
+    const type = ICNS_TYPE_BY_SIZE[size];
+    if (!type) {
+      throw new Error(`Unsupported ICNS frame size: ${frame.size}`);
+    }
+    const png = Buffer.isBuffer(frame.png) ? frame.png : Buffer.from(frame.png);
+    const header = Buffer.alloc(8);
+    header.write(type, 0, 4, 'ascii');
+    header.writeUInt32BE(8 + png.length, 4);
+    chunks.push(header, png);
+    totalLen += 8 + png.length;
+  }
+  const fileHeader = Buffer.alloc(8);
+  fileHeader.write('icns', 0, 4, 'ascii');
+  fileHeader.writeUInt32BE(totalLen, 4);
+  return Buffer.concat([fileHeader, ...chunks]);
+}
+
+/**
+ * Generates a multi-size Apple .icns icon Buffer (16, 32, 128, 256px PNG chunks).
+ */
+export function generateStudioIcnsBuffer(sizes = ICNS_SIZES) {
+  const frames = sizes.map((size) => ({
+    size,
+    png: generateStudioPngBuffer(size),
+  }));
+  return encodeIcnsFromPngs(frames);
+}
+
+/**
+ * Parses and validates an Apple .icns Buffer (useful for verification & tests).
+ */
+export function inspectIcnsBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 8) {
+    return { valid: false, reason: 'Buffer too small' };
+  }
+  const magic = buf.subarray(0, 4).toString('ascii');
+  const declaredLen = buf.readUInt32BE(4);
+  if (magic !== 'icns' || declaredLen !== buf.length) {
+    return { valid: false, reason: 'Invalid ICNS header' };
+  }
+  const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const entries = [];
+  let offset = 8;
+  while (offset + 8 <= buf.length) {
+    const type = buf.subarray(offset, offset + 4).toString('ascii');
+    const chunkLen = buf.readUInt32BE(offset + 4);
+    if (chunkLen < 8 || offset + chunkLen > buf.length) {
+      return { valid: false, reason: `Corrupt ICNS chunk at ${offset}` };
+    }
+    const payload = buf.subarray(offset + 8, offset + chunkLen);
+    const isPng = payload.length >= 24 && payload.subarray(0, 8).equals(pngSig);
+    const pngWidth = isPng ? payload.readUInt32BE(16) : null;
+    const pngHeight = isPng ? payload.readUInt32BE(20) : null;
+    entries.push({ type, chunkLen, isPng, pngWidth, pngHeight });
+    offset += chunkLen;
+  }
+  return { valid: entries.length > 0 && offset === buf.length, count: entries.length, entries };
+}
+
+/**
+ * Ensures a cached PNG icon exists on disk (used on Linux & macOS).
+ */
+export function ensureStudioPngIcon(pngPath, options = {}) {
+  const targetPath = path.resolve(pngPath);
+  const metaPath = `${targetPath}.ver`;
+  const size = Math.trunc(Number(options.size) || 256);
+  const versionKey = `${ICON_DESIGN_VERSION}:png:${size}`;
+
+  if (!options.force && fs.existsSync(targetPath) && fs.existsSync(metaPath)) {
+    try {
+      const existingVer = fs.readFileSync(metaPath, 'utf8').trim();
+      const stat = fs.statSync(targetPath);
+      if (existingVer === versionKey && stat.size > 256) {
+        const buf = fs.readFileSync(targetPath);
+        const hash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
+        return { iconPath: targetPath, created: false, sizeBytes: stat.size, size, hash };
+      }
+    } catch {
+      // Regenerate
+    }
+  }
+
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const pngBuf = generateStudioPngBuffer(size);
+  const tmpPath = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(tmpPath, pngBuf);
+  try {
+    fs.renameSync(tmpPath, targetPath);
+  } catch {
+    fs.copyFileSync(tmpPath, targetPath);
+    fs.rmSync(tmpPath, { force: true });
+  }
+  fs.writeFileSync(metaPath, `${versionKey}\n`, 'utf8');
+  const hash = crypto.createHash('sha256').update(pngBuf).digest('hex').slice(0, 16);
+  return { iconPath: targetPath, created: true, sizeBytes: pngBuf.length, size, hash };
+}
+
+/**
+ * Ensures a cached Apple .icns icon exists on disk (used for macOS .app bundles).
+ */
+export function ensureStudioIcnsIcon(icnsPath, options = {}) {
+  const targetPath = path.resolve(icnsPath);
+  const metaPath = `${targetPath}.ver`;
+  const sizes = Array.isArray(options.sizes) && options.sizes.length > 0 ? options.sizes : ICNS_SIZES;
+  const versionKey = `${ICON_DESIGN_VERSION}:icns:${sizes.join(',')}`;
+
+  if (!options.force && fs.existsSync(targetPath) && fs.existsSync(metaPath)) {
+    try {
+      const existingVer = fs.readFileSync(metaPath, 'utf8').trim();
+      const stat = fs.statSync(targetPath);
+      if (existingVer === versionKey && stat.size > 512) {
+        const buf = fs.readFileSync(targetPath);
+        const hash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
+        return { iconPath: targetPath, created: false, sizeBytes: stat.size, sizes, hash };
+      }
+    } catch {
+      // Regenerate
+    }
+  }
+
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const icnsBuf = generateStudioIcnsBuffer(sizes);
+  const tmpPath = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(tmpPath, icnsBuf);
+  try {
+    fs.renameSync(tmpPath, targetPath);
+  } catch {
+    fs.copyFileSync(tmpPath, targetPath);
+    fs.rmSync(tmpPath, { force: true });
+  }
+  fs.writeFileSync(metaPath, `${versionKey}\n`, 'utf8');
+  const hash = crypto.createHash('sha256').update(icnsBuf).digest('hex').slice(0, 16);
+  return { iconPath: targetPath, created: true, sizeBytes: icnsBuf.length, sizes, hash };
 }

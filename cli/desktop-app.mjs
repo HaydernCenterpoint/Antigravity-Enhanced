@@ -104,17 +104,17 @@ export async function ensureDaemonRunning(options = {}) {
 }
 
 function printHelp() {
-  console.log('Antigravity Enhanced — Native Windows Desktop App');
+  console.log('Antigravity Enhanced — Cross-Platform Desktop App (Windows, macOS, Linux)');
   console.log('');
   console.log('Usage:');
   console.log('  node cli/desktop-app.mjs [options]');
   console.log('');
   console.log('Options:');
-  console.log('  --build-only          Generate .ico and compile dist/Antigravity Enhanced.exe without opening GUI');
+  console.log('  --build-only          Build standalone Desktop App (.exe / .app / Linux launcher) without opening GUI');
   console.log('  --status              Print JSON capability and binary status');
-  console.log('  --shortcut            Create/update Start Menu & Desktop shortcuts');
-  console.log('  --no-desktop-shortcut With --shortcut, create Start Menu shortcut only');
-  console.log('  --force               Force rebuild of native .exe even if cache hash matches');
+  console.log('  --shortcut            Create/update Application Menu & Desktop shortcuts');
+  console.log('  --no-desktop-shortcut With --shortcut, skip Desktop icon and create menu/Applications entry only');
+  console.log('  --force               Force rebuild even if cache hash matches');
   console.log('  --json                Emit raw JSON output for --build-only / --shortcut');
   console.log('  --port <n>            Studio daemon port (default: config studioPort or 19420)');
   console.log('  --data-dir <path>     Override persistent .atelier-data directory');

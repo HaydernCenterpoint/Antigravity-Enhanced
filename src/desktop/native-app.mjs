@@ -7,6 +7,31 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { resolveDataDir } from '../config/paths.mjs';
 import { ensureStudioIcon, ICON_DESIGN_VERSION } from './icon-gen.mjs';
+import {
+  buildUnixDesktopApp,
+  createUnixDesktopShortcuts,
+  findChromiumAppBrowser,
+  findSwiftCompiler,
+  LINUX_LAUNCHER_NAME,
+  MAC_APP_BUNDLE_NAME,
+  MAC_EXECUTABLE_NAME,
+  NATIVE_HOST_SWIFT_HASH,
+} from './unix-desktop.mjs';
+
+export {
+  buildLinuxStudioDesktopEntry,
+  buildMacStudioInfoPlist,
+  buildUnixStudioLauncherScript,
+  findChromiumAppBrowser,
+  findSwiftCompiler,
+  LINUX_DESKTOP_FILE_NAME,
+  LINUX_LAUNCHER_NAME,
+  MAC_APP_BUNDLE_NAME,
+  MAC_BUNDLE_ID,
+  MAC_EXECUTABLE_NAME,
+  NATIVE_HOST_SWIFT_HASH,
+  NATIVE_HOST_SWIFT_SOURCE,
+} from './unix-desktop.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -1761,21 +1786,48 @@ export function isDefaultRepoDataDir(dataDir) {
  * Resolves all desktop-app artifact paths cleanly under the resolved dataDir.
  */
 export function getDesktopPaths(options = {}) {
+  const platform = options.platform ?? process.platform;
   const dataDir = resolveDataDir(options);
   const binDir = path.join(dataDir, 'bin');
   const defaultRepoData = isDefaultRepoDataDir(options.dataDir ?? dataDir);
+  const icoPath = path.join(binDir, 'antigravity-studio.ico');
+  const pngIconPath = path.join(binDir, 'antigravity-studio.png');
+  const icnsIconPath = path.join(binDir, 'antigravity-studio.icns');
+  const appBundlePath = path.join(binDir, MAC_APP_BUNDLE_NAME);
+
+  let binaryPath = path.join(binDir, STUDIO_BINARY_NAME);
+  let distBinaryPath = defaultRepoData ? path.join(REPO_ROOT, 'dist', DIST_BINARY_NAME) : null;
+  let iconPath = icoPath;
+
+  if (platform === 'darwin') {
+    binaryPath = path.join(appBundlePath, 'Contents', 'MacOS', MAC_EXECUTABLE_NAME);
+    distBinaryPath = defaultRepoData ? path.join(REPO_ROOT, 'dist', MAC_APP_BUNDLE_NAME) : null;
+    iconPath = icnsIconPath;
+  } else if (platform === 'linux') {
+    binaryPath = path.join(binDir, LINUX_LAUNCHER_NAME);
+    distBinaryPath = defaultRepoData ? path.join(REPO_ROOT, 'dist', LINUX_LAUNCHER_NAME) : null;
+    iconPath = pngIconPath;
+  }
+
   return {
+    platform,
     dataDir,
     binDir,
     isDefaultDataDir: defaultRepoData,
-    binaryPath: path.join(binDir, STUDIO_BINARY_NAME),
-    distBinaryPath: defaultRepoData ? path.join(REPO_ROOT, 'dist', DIST_BINARY_NAME) : null,
+    binaryPath,
+    distBinaryPath,
+    appBundlePath,
     sourceHashPath: path.join(binDir, 'AntigravityEnhancedStudio.sha256'),
-    iconPath: path.join(binDir, 'antigravity-studio.ico'),
+    macSourceHashPath: path.join(binDir, 'AntigravityEnhancedStudio.macos.sha256'),
+    iconPath,
+    icoPath,
+    pngIconPath,
+    icnsIconPath,
     statePath: path.join(dataDir, 'desktop-window.json'),
     pidPath: path.join(dataDir, 'desktop-app.pid'),
     webView2ProfileDir: path.join(dataDir, 'webview2-profile'),
     edgeProfileDir: path.join(dataDir, 'edge-app-profile'),
+    chromiumProfileDir: path.join(dataDir, 'chromium-app-profile'),
   };
 }
 
@@ -1892,31 +1944,47 @@ function isBinaryHashUpToDate(paths) {
   }
 }
 
+function isMacBinaryHashUpToDate(paths) {
+  try {
+    if (!fs.existsSync(paths.binaryPath) || !fs.existsSync(paths.macSourceHashPath)) return false;
+    const currentHash = fs.readFileSync(paths.macSourceHashPath, 'utf8').trim();
+    return currentHash === NATIVE_HOST_SWIFT_HASH;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Probes native Windows desktop host capabilities and selects the best launch mode.
+ * Probes desktop host capabilities across Windows, macOS, and Linux and selects the best launch mode.
  */
 export function detectDesktopCapabilities(options = {}) {
   const platform = options.platform ?? process.platform;
-  const paths = getDesktopPaths(options);
-  const cscPath = findCscCompiler(options);
-  const webView2 = findWebView2Runtime(options);
-  const edgePath = findEdgeExecutable(options);
+  const paths = getDesktopPaths({ ...options, platform });
+  const cscPath = findCscCompiler({ ...options, platform });
+  const webView2 = findWebView2Runtime({ ...options, platform });
+  const edgePath = findEdgeExecutable({ ...options, platform });
+  const swiftcPath = findSwiftCompiler({ ...options, platform });
+  const chromiumPath = findChromiumAppBrowser({ ...options, platform });
   const binaryExists = fs.existsSync(paths.binaryPath);
   const distBinaryExists = Boolean(paths.distBinaryPath && fs.existsSync(paths.distBinaryPath));
-  const binaryUpToDate = isBinaryHashUpToDate(paths);
+  const binaryUpToDate = platform === 'darwin' ? isMacBinaryHashUpToDate(paths) : isBinaryHashUpToDate(paths);
   const iconExists = fs.existsSync(paths.iconPath);
 
   const canUseNativeWebView2 =
     platform === 'win32' && webView2.available && (Boolean(cscPath) || binaryExists || distBinaryExists);
   const canUseEdgeApp = platform === 'win32' && Boolean(edgePath);
+  const canUseMacWkWebView = platform === 'darwin' && (Boolean(swiftcPath) || binaryUpToDate);
+  const canUseChromiumApp = (platform === 'darwin' || platform === 'linux') && Boolean(chromiumPath);
 
   let mode = 'browser';
   if (canUseNativeWebView2) mode = 'native-webview2';
   else if (canUseEdgeApp) mode = 'edge-app';
+  else if (canUseMacWkWebView) mode = 'native-wkwebview';
+  else if (canUseChromiumApp) mode = 'chromium-app';
 
   return {
     platform,
-    supported: mode === 'native-webview2' || mode === 'edge-app',
+    supported: mode !== 'browser',
     mode,
     cscAvailable: Boolean(cscPath),
     cscPath,
@@ -1925,17 +1993,25 @@ export function detectDesktopCapabilities(options = {}) {
     webView2DllPath: webView2.dllPath || '',
     edgeAvailable: Boolean(edgePath),
     edgePath,
+    swiftcAvailable: Boolean(swiftcPath),
+    swiftcPath,
+    chromiumAvailable: Boolean(chromiumPath),
+    chromiumPath,
     binaryPath: paths.binaryPath,
     binaryExists,
     distBinaryPath: paths.distBinaryPath,
     distBinaryExists,
+    appBundlePath: paths.appBundlePath,
     binaryUpToDate,
     iconPath: paths.iconPath,
+    pngIconPath: paths.pngIconPath,
+    icnsIconPath: paths.icnsIconPath,
     iconExists,
     statePath: paths.statePath,
     pidPath: paths.pidPath,
     webView2ProfileDir: paths.webView2ProfileDir,
     edgeProfileDir: paths.edgeProfileDir,
+    chromiumProfileDir: paths.chromiumProfileDir,
   };
 }
 
@@ -2056,6 +2132,7 @@ export function getDesktopStatus(options = {}) {
   const cap = detectDesktopCapabilities(options);
   const desk = detectVisibleDesktopSession(options);
   return {
+    platform: cap.platform,
     supported: cap.supported,
     mode: cap.mode,
     binaryExists: cap.binaryExists,
@@ -2065,6 +2142,8 @@ export function getDesktopStatus(options = {}) {
     webView2Available: cap.webView2Available,
     webView2Version: cap.webView2Version,
     cscAvailable: cap.cscAvailable,
+    swiftcAvailable: cap.swiftcAvailable,
+    chromiumAvailable: cap.chromiumAvailable,
     interactiveDesktop: desk.interactiveDesktop,
     windowStation: desk.windowStation,
     desktopName: desk.desktopName,
@@ -2197,20 +2276,34 @@ function syncDistBinary(sourceBinaryPath, options = {}) {
 }
 
 /**
- * Compiles (and caches by SHA-256 source hash) the native Windows desktop app binary
- * into .atelier-data/bin/AntigravityEnhancedStudio.exe and publishes dist/Antigravity Enhanced.exe
- * using built-in Windows .NET csc.exe.
+ * Builds the standalone Desktop Studio host:
+ * - Windows (win32): compiles C# WebView2 executable into .atelier-data/bin & dist/Antigravity Enhanced.exe
+ * - macOS (darwin): generates .icns + Antigravity Enhanced.app bundle (native Swift WKWebView if swiftc is present)
+ * - Linux (linux): generates 256px PNG icon + standalone antigravity-enhanced executable launcher
  */
 export function buildNativeStudioBinary(options = {}) {
-  const cap = detectDesktopCapabilities(options);
-  const paths = getDesktopPaths(options);
+  const platform = options.platform ?? process.platform;
+  const cap = detectDesktopCapabilities({ ...options, platform });
+  const paths = getDesktopPaths({ ...options, platform });
   fs.mkdirSync(paths.binDir, { recursive: true });
 
-  // Always ensure the multi-size .ico exists first
+  if (platform === 'darwin' || platform === 'linux') {
+    const shouldPublishDist =
+      options.publishDist === true || (options.publishDist !== false && isDefaultRepoDataDir(options.dataDir));
+    return buildUnixDesktopApp({
+      ...options,
+      platform,
+      repoRoot: options.repoRoot || REPO_ROOT,
+      paths,
+      publishDist: shouldPublishDist,
+    });
+  }
+
+  // Always ensure the multi-size .ico exists first on Windows
   const iconInfo = ensureStudioIcon(paths.iconPath, { force: Boolean(options.forceIcon) });
 
   if (cap.platform !== 'win32') {
-    throw new Error('Native Windows desktop binary compilation is only supported on Windows (win32).');
+    throw new Error(`Desktop app packaging is supported on Windows, macOS, and Linux (unsupported platform: ${cap.platform}).`);
   }
   if (!cap.cscAvailable) {
     throw new Error('Windows .NET csc.exe compiler was not found.');
@@ -2460,6 +2553,65 @@ export async function launchNativeDesktopStudio(options = {}) {
     };
   }
 
+  if (cap.mode === 'native-wkwebview') {
+    let binaryPath = cap.binaryPath;
+    let distBinaryPath = cap.distBinaryExists ? cap.distBinaryPath : null;
+    let iconPath = cap.iconPath;
+    try {
+      if (cap.swiftcAvailable) {
+        const buildInfo = buildNativeStudioBinary({ ...options, platform: 'darwin' });
+        binaryPath = buildInfo.binaryPath;
+        distBinaryPath = buildInfo.distBinaryPath || distBinaryPath;
+        iconPath = buildInfo.iconPath;
+      }
+    } catch (err) {
+      if (!fs.existsSync(binaryPath)) {
+        if (cap.chromiumAvailable) {
+          return launchChromiumAppFallback(cap, studioUrl, spawnImpl, options, err.message);
+        }
+        const pid = openBrowserFallback(studioUrl, spawnImpl, cap.platform);
+        return {
+          ok: true,
+          mode: 'browser',
+          pid,
+          focused: false,
+          binaryPath: null,
+          iconPath: fs.existsSync(iconPath) ? iconPath : null,
+          url: studioUrl,
+          fallbackReason: err.message,
+        };
+      }
+    }
+
+    const running = readRunningDesktopPid(cap.pidPath);
+    const args = buildNativeHostArgs({
+      studioUrl,
+      statePath: cap.statePath,
+      pidPath: cap.pidPath,
+      title: options.title || STUDIO_WINDOW_TITLE,
+    });
+    const child = spawnImpl(binaryPath, args, {
+      detached: true,
+      stdio: 'ignore',
+    });
+    child?.unref?.();
+
+    return {
+      ok: true,
+      mode: 'native-wkwebview',
+      pid: running ? running.pid : child?.pid ?? null,
+      focused: Boolean(running),
+      binaryPath,
+      distBinaryPath,
+      iconPath,
+      url: studioUrl,
+    };
+  }
+
+  if (cap.mode === 'chromium-app') {
+    return launchChromiumAppFallback(cap, studioUrl, spawnImpl, options, '');
+  }
+
   if (cap.mode === 'edge-app') {
     return launchEdgeFallback(cap, studioUrl, spawnImpl, options, 'WebView2/csc unavailable');
   }
@@ -2473,6 +2625,29 @@ export async function launchNativeDesktopStudio(options = {}) {
     binaryPath: null,
     iconPath: cap.iconExists ? cap.iconPath : null,
     url: studioUrl,
+  };
+}
+
+function launchChromiumAppFallback(cap, studioUrl, spawnImpl, options, reason) {
+  const args = buildEdgeAppFallbackArgs({
+    studioUrl,
+    edgeProfileDir: cap.chromiumProfileDir,
+    ...options,
+  });
+  const child = spawnImpl(cap.chromiumPath, args, {
+    detached: true,
+    stdio: 'ignore',
+  });
+  child?.unref?.();
+  return {
+    ok: true,
+    mode: 'chromium-app',
+    pid: child?.pid ?? null,
+    focused: false,
+    binaryPath: cap.chromiumPath,
+    iconPath: cap.iconExists ? cap.iconPath : null,
+    url: studioUrl,
+    ...(reason ? { fallbackReason: reason } : {}),
   };
 }
 
@@ -2501,17 +2676,30 @@ function launchEdgeFallback(cap, studioUrl, spawnImpl, options, reason) {
 }
 
 /**
- * Creates/updates Start Menu (and optionally Desktop) shortcuts ("Antigravity Enhanced.lnk")
- * pointing directly to dist/Antigravity Enhanced.exe (or fallback launch-studio-app.vbs).
+ * Creates/updates application menu & desktop shortcuts on Windows (.lnk),
+ * macOS (~/Applications/Antigravity Enhanced.app), and Linux (.desktop + hicolor PNG icon).
  */
 export async function createDesktopShortcuts(options = {}) {
   const platform = options.platform ?? process.platform;
-  if (platform !== 'win32') {
-    return { ok: false, supported: false, shortcuts: [], reason: 'Windows only' };
+  const repoRoot = path.resolve(options.repoRoot || REPO_ROOT);
+  const paths = getDesktopPaths({ ...options, platform });
+
+  if (platform === 'darwin' || platform === 'linux') {
+    const shouldPublishDist =
+      options.publishDist === true || (options.publishDist !== false && isDefaultRepoDataDir(options.dataDir));
+    return createUnixDesktopShortcuts({
+      ...options,
+      platform,
+      repoRoot,
+      paths,
+      publishDist: shouldPublishDist,
+    });
   }
 
-  const repoRoot = path.resolve(options.repoRoot || REPO_ROOT);
-  const paths = getDesktopPaths(options);
+  if (platform !== 'win32') {
+    return { ok: false, supported: false, shortcuts: [], reason: `Unsupported platform: ${platform}` };
+  }
+
   const iconInfo = ensureStudioIcon(paths.iconPath);
   const vbsPath = path.join(repoRoot, 'launch-studio-app.vbs');
   const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';

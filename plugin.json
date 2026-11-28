@@ -2,12 +2,12 @@
   "name": "antigravity-enhanced",
   "displayName": "Antigravity Enhanced",
   "version": "1.2.0",
-  "description": "Zero-ASAR frosted glass themes (16 designer presets incl. Sakura & Crimson), local image/video upload, automatic Steam Wallpaper Engine discovery, frameless Google Sans M3 Expressive Native Desktop App, instant Swarm UI theming, and silent Windows auto-start for Antigravity.",
+  "description": "Zero-ASAR frosted glass themes (16 designer presets incl. Sakura & Crimson), local image/video upload, cross-platform Desktop Wallpaper Acrylic mode, automatic Steam Wallpaper Engine discovery, standalone Desktop App, instant Swarm UI theming, and silent auto-start for Antigravity on Windows, macOS, and Linux.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Install Antigravity Enhanced automatically using INSTALL_AGENT.md and report the JSON status",
     "Open Antigravity Enhanced Desktop Studio and switch the theme preset to Sakura or Crimson",
     "Auto-discover my Steam Wallpaper Engine library or upload a local video wallpaper for Antigravity",
-    "Enable silent Windows Auto-Start and check Antigravity Enhanced Studio health and resource advisor"
+    "Enable silent Auto-Start and check Antigravity Enhanced Studio health and resource advisor"
   ]
 }

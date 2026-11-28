@@ -138,23 +138,29 @@
 
 Choose either zero-friction installation path — **zero `npm install`**, **zero `app.asar` patching**, and **1-click reversible uninstall**.
 
-### Option 1: One-Click Windows Installer (Recommended for Users)
+### Option 1: One-Click Installer (Windows, macOS & Linux — Recommended)
 
-Open **PowerShell** and run this single command (no Git required):
+**Windows (PowerShell — no Git required):**
 
 ```powershell
 irm https://raw.githubusercontent.com/HaydernCenterpoint/Antigravity-Enhanced/main/install.ps1 | iex
 ```
 
-**Prefer a local archive?** Download the repository ZIP from [GitHub](https://github.com/HaydernCenterpoint/Antigravity-Enhanced), extract it, and double-click **[`install.cmd`](install.cmd)** (which invokes [`install.ps1`](install.ps1) in local mode).
+**macOS & Linux (bash / zsh — no Git required):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/HaydernCenterpoint/Antigravity-Enhanced/main/install.sh | bash
+```
+
+**Prefer a local archive?** Download the repository ZIP from [GitHub](https://github.com/HaydernCenterpoint/Antigravity-Enhanced), extract it, and double-click **[`install.cmd`](install.cmd)** on Windows or run **`./install.sh`** on macOS/Linux.
 
 What the installer automates cleanly:
-1. Checks **Node.js `>= 18`** (`22+` LTS recommended for native WebSocket/CDP live theming) and offers `winget` installation if missing.
-2. Installs cleanly into `%LOCALAPPDATA%\AntigravityEnhanced` (via `git` or zero-git GitHub ZIP download).
-3. Compiles the standalone Native Windows Desktop App (**`dist/Antigravity Enhanced.exe`**) and creates Desktop &amp; Start Menu shortcuts.
-4. Auto-discovers your Steam &amp; standalone **Wallpaper Engine** libraries across drives and Registry.
-5. Backs up your original Antigravity `.lnk` shortcuts and enables silent **Windows Auto-Start**.
-6. Starts the Config Studio daemon (`http://127.0.0.1:19420`), applies immediately to running Antigravity targets via CDP, and opens the Native Desktop App.
+1. Checks **Node.js `>= 18`** (`22+` LTS recommended for native WebSocket/CDP live theming).
+2. Installs cleanly into `%LOCALAPPDATA%\AntigravityEnhanced` (Windows), `~/Library/Application Support/AntigravityEnhanced` (macOS), or `~/.local/share/antigravity-enhanced` (Linux).
+3. Builds the standalone Desktop App (**`dist/Antigravity Enhanced.exe`** on Windows WebView2, **`dist/Antigravity Enhanced.app`** on macOS Cocoa WKWebView/Chromium, **`dist/antigravity-enhanced`** + `.desktop` on Linux) and creates app shortcuts.
+4. Auto-discovers your Steam &amp; standalone **Wallpaper Engine** libraries (Windows Registry/drives, macOS `/Volumes/*`, Linux native/Flatpak/Snap Steam &amp; mounts).
+5. Enables reversible silent **Auto-Start** (Windows `HKCU\Run` + `.lnk` backup, macOS `LaunchAgent` + Apple-safe `Antigravity (Enhanced).app` wrapper, Linux `systemd --user`/XDG + `.desktop` backup).
+6. Starts the Config Studio daemon (`http://127.0.0.1:19420`), applies immediately to running Antigravity targets via CDP, and opens Config Studio.
 
 ### Option 2: Install via Antigravity AI Agent
 
@@ -252,12 +258,20 @@ When Steam or standalone Wallpaper Engine is installed, [`src/wallpaper/discover
 
 ### 1-Click Reversible Uninstall
 
-Double-click **[`uninstall.cmd`](uninstall.cmd)**, or run in PowerShell:
+**Windows:** Double-click **[`uninstall.cmd`](uninstall.cmd)**, or run in PowerShell:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 # Optional: also purge saved themes, uploaded wallpapers, and %LOCALAPPDATA%\AntigravityEnhanced:
 powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -PurgeData
+```
+
+**macOS & Linux:** Run **[`uninstall.sh`](uninstall.sh)**:
+
+```bash
+./uninstall.sh
+# Optional: also purge saved themes, uploaded wallpapers, and the installation directory:
+./uninstall.sh --purge-data
 ```
 
 The uninstaller cleanly removes injected styles via CDP, stops the background daemon and Desktop App, deletes `Antigravity Enhanced` shortcuts and plugin files, and restores your **exact original Antigravity `.lnk` shortcuts**.

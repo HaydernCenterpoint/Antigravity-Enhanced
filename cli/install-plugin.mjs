@@ -38,12 +38,17 @@ export const INSTALL_ITEMS = Object.freeze([
   'INSTALL_AGENT.md',
   'install.ps1',
   'install.cmd',
+  'install.sh',
   'uninstall.ps1',
   'uninstall.cmd',
+  'uninstall.sh',
   'start-atelier.cmd',
   'start-atelier-silent.vbs',
+  'start-atelier-silent.sh',
   'launch-antigravity-with-atelier.vbs',
+  'launch-antigravity-with-atelier.sh',
   'launch-studio-app.vbs',
+  'launch-studio-app.sh',
   'assets',
   'sidecars',
   'skills',
@@ -280,10 +285,13 @@ export async function runAgentInstall(options = {}) {
     };
   }
 
-  // Step 2: Build standalone Native Desktop App (dist/Antigravity Enhanced.exe) & shortcuts
+  // Step 2: Build standalone Desktop App & application/desktop shortcuts (Windows, macOS, Linux)
   let desktopStep;
-  const desktopStatusBefore = getDesktopStatus({ dataDir });
-  const desktopPlatform = desktopStatusBefore.platform || process.platform;
+  const targetPlatform = options.platform ?? process.platform;
+  const desktopStatusBefore = getDesktopStatus({ dataDir, platform: targetPlatform });
+  const desktopPlatform = desktopStatusBefore.platform || targetPlatform;
+  const isSupportedDesktopPlatform =
+    desktopPlatform === 'win32' || desktopPlatform === 'darwin' || desktopPlatform === 'linux';
   if (dryRun) {
     desktopStep = {
       ok: true,
@@ -294,16 +302,18 @@ export async function runAgentInstall(options = {}) {
       cscAvailable: desktopStatusBefore.cscAvailable,
       webView2Available: desktopStatusBefore.webView2Available,
       webView2Version: desktopStatusBefore.webView2Version || null,
+      swiftcAvailable: Boolean(desktopStatusBefore.swiftcAvailable),
+      chromiumAvailable: Boolean(desktopStatusBefore.chromiumAvailable),
       distBinaryPath: desktopStatusBefore.distBinaryPath,
       distBinaryExists: desktopStatusBefore.distBinaryExists,
-      shortcutsPlanned: !noShortcuts && desktopPlatform === 'win32',
+      shortcutsPlanned: !noShortcuts && isSupportedDesktopPlatform,
     };
-  } else if (desktopPlatform !== 'win32') {
+  } else if (!isSupportedDesktopPlatform) {
     desktopStep = {
       ok: true,
       dryRun: false,
       skipped: true,
-      reason: 'Native Windows WebView2 .exe build is Windows-only; browser Studio remains available.',
+      reason: `Desktop packaging is supported on Windows, macOS, and Linux (current: ${desktopPlatform}); browser Studio remains available.`,
       platform: desktopPlatform,
       mode: desktopStatusBefore.mode,
       distBinaryPath: null,
@@ -311,11 +321,11 @@ export async function runAgentInstall(options = {}) {
     };
   } else {
     try {
-      const build = buildNativeStudioBinary({ dataDir, force });
+      const build = buildNativeStudioBinary({ dataDir, force, platform: desktopPlatform, repoRoot });
       let shortcuts = [];
       if (!noShortcuts) {
         try {
-          const sc = await createDesktopShortcuts({ dataDir, repoRoot });
+          const sc = await createDesktopShortcuts({ dataDir, repoRoot, platform: desktopPlatform });
           shortcuts = sc.shortcuts || [];
         } catch (scErr) {
           warnings.push(`Desktop shortcut creation warning: ${scErr.message}`);
@@ -325,6 +335,7 @@ export async function runAgentInstall(options = {}) {
         ok: true,
         dryRun: false,
         action: build.cached ? 'cached' : 'built',
+        platform: desktopPlatform,
         built: Boolean(build.built),
         cached: Boolean(build.cached),
         binaryPath: build.binaryPath,
@@ -335,12 +346,15 @@ export async function runAgentInstall(options = {}) {
         shortcuts,
         webView2Available: desktopStatusBefore.webView2Available,
         webView2Version: desktopStatusBefore.webView2Version || null,
+        swiftcAvailable: Boolean(desktopStatusBefore.swiftcAvailable),
+        chromiumAvailable: Boolean(desktopStatusBefore.chromiumAvailable),
       };
     } catch (err) {
       warnings.push(`Native Desktop App build skipped: ${err.message}`);
       desktopStep = {
         ok: false,
         dryRun: false,
+        platform: desktopPlatform,
         action: 'failed',
         error: err.message,
         fallbackMode: desktopStatusBefore.mode,
@@ -384,11 +398,11 @@ export async function runAgentInstall(options = {}) {
     };
   }
 
-  // Step 4: Antigravity Auto-Start (safely backs up .lnk shortcuts first!)
+  // Step 4: Antigravity Auto-Start (Windows .lnk, macOS LaunchAgent + wrapper .app, Linux systemd/XDG + .desktop)
   let autostartStep;
   if (dryRun || noAutostart) {
     try {
-      const status = await getAutostartStatus({ dataDir, port, repoRoot });
+      const status = await getAutostartStatus({ dataDir, port, repoRoot, platform: targetPlatform });
       autostartStep = {
         ok: true,
         dryRun,
@@ -407,7 +421,7 @@ export async function runAgentInstall(options = {}) {
     }
   } else {
     try {
-      const status = await enableAutostart({ dataDir, port, repoRoot });
+      const status = await enableAutostart({ dataDir, port, repoRoot, platform: targetPlatform });
       autostartStep = {
         ok: Boolean(status.ok),
         dryRun: false,
@@ -514,6 +528,12 @@ export async function runAgentInstall(options = {}) {
         };
       }
     } else {
+      const restartHint =
+        targetPlatform === 'darwin'
+          ? 'No active CDP port detected. Quit Antigravity and launch "Antigravity (Enhanced).app" from ~/Applications to activate Enhanced.'
+          : targetPlatform === 'linux'
+            ? 'No active CDP port detected. Close and reopen Antigravity once via your Application Menu launcher (or with --remote-debugging-port=0) to activate Enhanced.'
+            : 'No active CDP port detected. Close and reopen Antigravity once via its Desktop or Start Menu shortcut to activate Enhanced.';
       injectionStep = {
         ok: true,
         dryRun: false,
@@ -521,7 +541,7 @@ export async function runAgentInstall(options = {}) {
         injected: false,
         targetCount: 0,
         restartAntigravityRequired: true,
-        hint: 'No active CDP port detected. Close and reopen Antigravity once via its Desktop or Start Menu shortcut to activate Enhanced.',
+        hint: restartHint,
       };
     }
 

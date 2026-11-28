@@ -1,6 +1,6 @@
 ---
 name: atelier
-description: Install, configure, and troubleshoot Antigravity Enhanced (16 frosted-glass presets incl. Sakura & Crimson, local image/video wallpaper upload up to 512 MB, automatic Wallpaper Engine discovery, standalone Windows WebView2 Desktop App, Eco Video Converter, and silent Auto-Start). Use when installing Antigravity Enhanced, launching Config Studio, switching presets, scanning or uploading wallpapers, or toggling CDP/Auto-Start.
+description: Install, configure, and troubleshoot Antigravity Enhanced on Windows, macOS, and Linux (16 frosted-glass presets incl. Sakura & Crimson, local image/video wallpaper upload up to 512 MB, Desktop Wallpaper Acrylic mode, automatic Wallpaper Engine discovery, standalone Desktop App, Eco Video Converter, and silent Auto-Start). Use when installing Antigravity Enhanced, launching Config Studio, switching presets, scanning or uploading wallpapers, or toggling CDP/Auto-Start.
 ---
 
 # Antigravity Enhanced
@@ -27,14 +27,14 @@ node cli/install-plugin.mjs --agent --json --dry-run
   - Dark: `midnight-glass`, `obsidian-slate`, `tokyo-night`, `sakura`, `crimson`, `catppuccin-mocha`, `dracula`, `rose-pine`, `gruvbox`, `cyberpunk`, `emerald`, `amethyst`
   - Light: `frosted-daylight`, `warm-paper`, `nord-snow`, `sakura-day`
 - **Local Image & Video Upload**: drag-and-drop or browse local media up to **512 MB** (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.bmp`, `.mp4`, `.webm`, `.mov`, `.m4v`, `.mkv`) via `POST /api/wallpapers/upload`.
-- **Automatic Wallpaper Engine Discovery**: scans Windows Registry, `libraryfolders.vdf`, multi-drive Steam Workshop `431960`, standalone WE folders, and active WE `config.json`.
-- **Hardware Resource Advisor & Eco Video Converter**: detects CPU/RAM/GPU VRAM (`GET /api/advisor`) and converts heavy media into hardware-decoded H.264 MP4 (`eco-720p24` / `balanced-1080p30` / `high-1440p30`) with lossless 1-click revert.
-- **Standalone Native Desktop App**: frameless Google Sans M3 Expressive WebView2 host built to `dist/Antigravity Enhanced.exe` with single-instance Win32 focus and Desktop/Start Menu shortcuts.
+- **Automatic Wallpaper Engine Discovery**: scans Windows Registry & drives, macOS `/Volumes/*` & Steam, Linux native/Flatpak/Snap Steam & mounts, `libraryfolders.vdf`, standalone WE folders, and active WE `config.json`.
+- **Hardware Resource Advisor & Eco Video Converter**: detects CPU/RAM/GPU VRAM across Windows (CIM/Registry), macOS (`system_profiler` + Apple Silicon Unified Memory), and Linux (`nvidia-smi` / DRM sysfs / `lspci`) (`GET /api/advisor`), and converts heavy media into hardware-decoded H.264 MP4 (`eco-720p24` / `balanced-1080p30` / `high-1440p30`) with lossless 1-click revert.
+- **Cross-Platform Standalone Desktop App**: Windows C# WebView2 host (`dist/Antigravity Enhanced.exe`), macOS Cocoa `WKWebView` / `.app` bundle (`dist/Antigravity Enhanced.app`), and Linux launcher + `.desktop` entry (`dist/antigravity-enhanced`).
 - **Instant Swarm UI & Smooth Browser Side Panel**: `Target.setDiscoverTargets` live Swarm theming, top-bar wallpaper framing, and lag-free `xterm` isolation.
 
 ## Common CLI Commands
 
-- **Build or launch the standalone Native Desktop App (`dist/Antigravity Enhanced.exe`):**
+- **Build or launch the standalone Desktop App (`.exe` / `.app` / Linux launcher):**
   ```bash
   node cli/desktop-app.mjs --build-only
   node cli/desktop-app.mjs --shortcut
@@ -44,7 +44,7 @@ node cli/install-plugin.mjs --agent --json --dry-run
   ```bash
   npm run studio -- --open
   ```
-- **Manage reversible Windows Auto-Start (backs up original `.lnk` shortcuts):**
+- **Manage reversible Auto-Start (Windows `.lnk`, macOS `LaunchAgent` + wrapper `.app`, Linux `systemd --user`/XDG + `.desktop`):**
   ```bash
   node cli/autostart.mjs enable
   node cli/autostart.mjs status --json

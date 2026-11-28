@@ -23,8 +23,13 @@ const FORBIDDEN_PATTERNS = [
 const OWNED_FILES = [
   'install.ps1',
   'install.cmd',
+  'install.sh',
   'uninstall.ps1',
   'uninstall.cmd',
+  'uninstall.sh',
+  'start-atelier-silent.sh',
+  'launch-antigravity-with-atelier.sh',
+  'launch-studio-app.sh',
   'INSTALL_AGENT.md',
   'cli/install-plugin.mjs',
   'skills/atelier/SKILL.md',
@@ -150,12 +155,36 @@ test('all installer artifacts exist, reference the real GitHub repository, and s
   const uninstallCmd = fs.readFileSync(path.join(REPO_ROOT, 'uninstall.cmd'), 'utf8');
   assert.ok(uninstallCmd.includes('uninstall.ps1') && uninstallCmd.includes('-LocalDir'), 'uninstall.cmd must invoke uninstall.ps1 -LocalDir');
 
-  // Verify README.md documents both 1-click user installer and AI-agent installation commands
+  // Verify README.md documents Windows, macOS/Linux 1-click installers and AI-agent installation commands
   const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
   assert.ok(readme.includes(`https://raw.githubusercontent.com/${EXPECTED_REPO_SLUG}/main/install.ps1`), 'README.md must include 1-line irm install URL');
+  assert.ok(readme.includes(`https://raw.githubusercontent.com/${EXPECTED_REPO_SLUG}/main/install.sh`), 'README.md must include 1-line curl install.sh URL');
   assert.ok(readme.includes('install.cmd'), 'README.md must mention install.cmd');
+  assert.ok(readme.includes('uninstall.sh'), 'README.md must mention uninstall.sh');
   assert.ok(readme.includes('INSTALL_AGENT.md'), 'README.md must link to INSTALL_AGENT.md');
   assert.ok(readme.includes('cli/install-plugin.mjs --agent --json'), 'README.md must document agent CLI command');
+
+  // Verify shell scripts use LF-only line endings (no CRLF) and valid bash syntax
+  const shFiles = [
+    'install.sh',
+    'uninstall.sh',
+    'start-atelier-silent.sh',
+    'launch-antigravity-with-atelier.sh',
+    'launch-studio-app.sh',
+  ];
+  for (const rel of shFiles) {
+    const raw = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+    assert.ok(raw.startsWith('#!/usr/bin/env bash\n'), `${rel} must start with POSIX bash shebang and LF`);
+    assert.equal(raw.includes('\r'), false, `${rel} must use LF-only line endings (no CRLF)`);
+  }
+  const installSh = fs.readFileSync(path.join(REPO_ROOT, 'install.sh'), 'utf8');
+  assert.ok(installSh.includes(EXPECTED_REPO_SLUG), 'install.sh must reference official repo');
+  assert.ok(installSh.includes('cli/install-plugin.mjs'), 'install.sh must invoke cli/install-plugin.mjs');
+  assert.ok(installSh.includes('/api/health'), 'install.sh must verify Studio /api/health');
+
+  const uninstallSh = fs.readFileSync(path.join(REPO_ROOT, 'uninstall.sh'), 'utf8');
+  assert.ok(uninstallSh.includes('cli/autostart.mjs'), 'uninstall.sh must disable Auto-Start');
+  assert.ok(uninstallSh.includes('--purge-data'), 'uninstall.sh must support --purge-data');
 
   // Verify plugin.json validity and CLI hygiene (0 HTML sinks)
   const pluginMeta = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8'));
@@ -230,7 +259,10 @@ test('node cli/install-plugin.mjs --agent --json --dry-run returns valid JSON wi
     assert.equal(result.steps.plugin.targetDir, path.resolve(nonExistentPluginDir));
     assert.equal(result.steps.desktopApp.dryRun, true);
     assert.equal(result.steps.desktopApp.platform, process.platform);
-    assert.equal(result.steps.desktopApp.shortcutsPlanned, process.platform === 'win32');
+    assert.equal(
+      result.steps.desktopApp.shortcutsPlanned,
+      process.platform === 'win32' || process.platform === 'darwin' || process.platform === 'linux'
+    );
     assert.equal(result.steps.autostart.dryRun, true);
     assert.equal(result.steps.daemon.dryRun, true);
     assert.equal(result.steps.injection.dryRun, true);
@@ -256,7 +288,12 @@ test('installPlugin copies a self-contained plugin bundle into an isolated direc
       'hooks.json',
       'INSTALL_AGENT.md',
       'install.ps1',
+      'install.sh',
       'uninstall.ps1',
+      'uninstall.sh',
+      'start-atelier-silent.sh',
+      'launch-antigravity-with-atelier.sh',
+      'launch-studio-app.sh',
       'cli/install-plugin.mjs',
       'skills/atelier/SKILL.md',
     ]) {

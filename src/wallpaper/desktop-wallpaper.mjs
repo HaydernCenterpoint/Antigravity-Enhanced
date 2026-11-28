@@ -385,8 +385,416 @@ export function toPublicDesktopWallpaperMeta(resolved) {
 }
 
 /**
- * Resolves the user's current Windows Desktop Wallpaper (Registry WallPaper + TranscodedWallpaper,
- * cached 5s, with optional Wallpaper Engine active preview fallback). Cross-platform safe.
+ * Decodes file:// URIs, strips surrounding quotes, and expands leading ~/ cleanly.
+ */
+export function decodeFileUriToPath(rawInput, env = process.env) {
+  if (typeof rawInput !== 'string') return '';
+  let val = rawInput.trim().replace(/^['"]+|['"]+$/g, '').trim();
+  if (!val) return '';
+
+  if (/^file:\/\//i.test(val)) {
+    try {
+      const parsed = new URL(val);
+      val = decodeURIComponent(parsed.pathname || '');
+      // Strip leading slash before Windows drive letter if tested on win32
+      if (/^\/[A-Za-z]:\//.test(val)) {
+        val = val.slice(1);
+      }
+    } catch {
+      val = val.replace(/^file:\/\//i, '');
+      try {
+        val = decodeURIComponent(val);
+      } catch {
+        // Keep raw decoded fallback
+      }
+    }
+  }
+
+  if (val.startsWith('~/') && env?.HOME) {
+    val = path.join(String(env.HOME), val.slice(2));
+  }
+  return val.trim();
+}
+
+function extractFileUrlsFromBinaryOrText(rawStr) {
+  const results = [];
+  const text = String(rawStr || '');
+  const re = /file:\/\/\/[^\s"'<>\\\x00-\x1f]+/gi;
+  for (const m of text.matchAll(re)) {
+    const cleaned = m[0].replace(/[,;)\]]+$/, '');
+    if (cleaned) results.push(cleaned);
+  }
+  return results;
+}
+
+/**
+ * Pure parser for macOS Sonoma/Sequoia `com.apple.wallpaper/Store/Index.plist` (converted to JSON via plutil).
+ */
+export function parseMacWallpaperIndexJson(indexObj, env = process.env) {
+  if (!indexObj || typeof indexObj !== 'object') return [];
+  const out = [];
+  const seen = new Set();
+
+  const pushPath = (raw) => {
+    const decoded = decodeFileUriToPath(raw, env);
+    if (!decoded || seen.has(decoded)) return;
+    seen.add(decoded);
+    out.push(decoded);
+  };
+
+  const visit = (node, depth = 0) => {
+    if (!node || depth > 12) return;
+    if (typeof node === 'string') {
+      if (/^file:\/\//i.test(node.trim())) {
+        pushPath(node);
+        return;
+      }
+      if (node.startsWith('/') && /\.(?:png|jpe?g|webp|gif|avif|bmp|heic|tiff?)$/i.test(node)) {
+        pushPath(node);
+        return;
+      }
+      // macOS stores Configuration blobs as base64-encoded binary/XML plists containing file:/// URLs
+      if (node.length >= 24 && /^[A-Za-z0-9+/=\r\n]+$/.test(node.trim())) {
+        try {
+          const decodedText = Buffer.from(node.trim(), 'base64').toString('latin1');
+          for (const url of extractFileUrlsFromBinaryOrText(decodedText)) {
+            pushPath(url);
+          }
+        } catch {
+          // Ignore non-base64 strings
+        }
+      }
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, depth + 1);
+      return;
+    }
+    if (typeof node === 'object') {
+      // Prioritize active desktop buckets first
+      const priorityKeys = ['AllSpacesAndDisplays', 'SystemDefault', 'Desktop', 'Content', 'Choices', 'Files', 'Configuration', 'relative'];
+      for (const k of priorityKeys) {
+        if (Object.prototype.hasOwnProperty.call(node, k)) {
+          visit(node[k], depth + 1);
+        }
+      }
+      for (const [k, v] of Object.entries(node)) {
+        if (!priorityKeys.includes(k)) visit(v, depth + 1);
+      }
+    }
+  };
+
+  visit(indexObj, 0);
+  return out;
+}
+
+/**
+ * Pure parser for GNOME / Cinnamon / MATE `gsettings get` wallpaper output.
+ */
+export function parseGsettingsWallpaperOutput(rawOutput, env = process.env) {
+  const line = String(rawOutput || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
+  if (!line || /^['"]?(?:none|''|"")['"]?$/i.test(line)) return '';
+  return decodeFileUriToPath(line, env);
+}
+
+/**
+ * Pure parser for KDE Plasma 5/6 `~/.config/plasma-org.kde.plasma.desktop-appletsrc`.
+ */
+export function parseKdePlasmaAppletsRc(text, env = process.env) {
+  const lines = String(text || '').split(/\r?\n/);
+  const out = [];
+  let inWallpaperGeneral = false;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (line.startsWith('[') && line.endsWith(']')) {
+      inWallpaperGeneral = /\[Wallpaper\]\[org\.kde\.image\]\[General\]$/i.test(line);
+      continue;
+    }
+    if (!inWallpaperGeneral) continue;
+    const m = /^Image\s*=\s*(.+)$/i.exec(line);
+    if (m && m[1]) {
+      const p = decodeFileUriToPath(m[1], env);
+      if (p) out.push(p);
+    }
+  }
+  return out;
+}
+
+/**
+ * Pure parser for XFCE `~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml`.
+ */
+export function parseXfceDesktopXml(text, env = process.env) {
+  const out = [];
+  const re = /<property\b[^>]*name=["'](?:last-image|image-path)["'][^>]*value=["']([^"']+)["']/gi;
+  for (const m of String(text || '').matchAll(re)) {
+    const p = decodeFileUriToPath(m[1], env);
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Pure parser for Hyprland `~/.config/hypr/hyprpaper.conf`.
+ */
+export function parseHyprpaperConfig(text, env = process.env) {
+  const out = [];
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, '').trim();
+    if (!line) continue;
+    const wpMatch = /^wallpaper\s*=\s*[^,]*,\s*(.+)$/i.exec(line);
+    if (wpMatch && wpMatch[1]) {
+      const p = decodeFileUriToPath(wpMatch[1].replace(/^(?:contain|cover|tile):/i, ''), env);
+      if (p) out.push(p);
+      continue;
+    }
+    const preloadMatch = /^preload\s*=\s*(.+)$/i.exec(line);
+    if (preloadMatch && preloadMatch[1]) {
+      const p = decodeFileUriToPath(preloadMatch[1], env);
+      if (p) out.push(p);
+    }
+  }
+  return out;
+}
+
+/**
+ * Pure parser for `~/.fehbg` wallpaper script.
+ */
+export function parseFehBgScript(text, env = process.env) {
+  const out = [];
+  const re = /['"]((?:\/|~\/)[^'"]+\.(?:png|jpe?g|webp|gif|avif|bmp))['"]/gi;
+  for (const m of String(text || '').matchAll(re)) {
+    const p = decodeFileUriToPath(m[1], env);
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Pure parser for Nitrogen `~/.config/nitrogen/bg-saved.cfg`.
+ */
+export function parseNitrogenConfig(text, env = process.env) {
+  const out = [];
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    const m = /^file\s*=\s*(.+)$/i.exec(rawLine.trim());
+    if (m && m[1]) {
+      const p = decodeFileUriToPath(m[1], env);
+      if (p) out.push(p);
+    }
+  }
+  return out;
+}
+
+function queryMacDesktopWallpaperCandidates(options = {}) {
+  const env = options.env || process.env;
+  const home = env.HOME || '';
+  const execRunner = options.execFileSyncImpl || execFileSync;
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : REG_QUERY_TIMEOUT_MS;
+  const candidates = [];
+
+  // 1. macOS Sonoma 14+ / Sequoia 15+ Index.plist
+  if (home) {
+    const indexPlist = path.join(home, 'Library', 'Application Support', 'com.apple.wallpaper', 'Store', 'Index.plist');
+    if (fs.existsSync(indexPlist) || typeof options.execFileSyncImpl === 'function') {
+      try {
+        const jsonOut = String(
+          execRunner('plutil', ['-convert', 'json', '-o', '-', indexPlist], {
+            encoding: 'utf8',
+            timeout: timeoutMs,
+            stdio: ['ignore', 'pipe', 'ignore'],
+          }) || ''
+        ).trim();
+        if (jsonOut) {
+          const parsed = JSON.parse(jsonOut);
+          for (const p of parseMacWallpaperIndexJson(parsed, env)) {
+            candidates.push({ filePath: p, source: 'macos-wallpaper-store' });
+          }
+        }
+      } catch {
+        // Fallback to Finder AppleScript / Dock DB
+      }
+    }
+  }
+
+  // 2. macOS Finder AppleScript fallback (Ventura & earlier, plus static wallpapers on Sonoma+)
+  if (candidates.length === 0) {
+    try {
+      const out = String(
+        execRunner(
+          'osascript',
+          ['-e', 'tell application "Finder" to get POSIX path of (desktop picture as alias)'],
+          {
+            encoding: 'utf8',
+            timeout: timeoutMs,
+            stdio: ['ignore', 'pipe', 'ignore'],
+          }
+        ) || ''
+      ).trim();
+      const decoded = decodeFileUriToPath(out, env);
+      if (decoded) {
+        candidates.push({ filePath: decoded, source: 'macos-finder' });
+      }
+    } catch {
+      // Fallback to Dock desktoppicture.db
+    }
+  }
+
+  // 3. Legacy Dock SQLite database fallback
+  if (candidates.length === 0 && home) {
+    const dockDb = path.join(home, 'Library', 'Application Support', 'Dock', 'desktoppicture.db');
+    if (fs.existsSync(dockDb)) {
+      try {
+        const out = String(
+          execRunner('sqlite3', [dockDb, 'SELECT value FROM data ORDER BY rowid DESC LIMIT 6;'], {
+            encoding: 'utf8',
+            timeout: timeoutMs,
+            stdio: ['ignore', 'pipe', 'ignore'],
+          }) || ''
+        );
+        for (const line of out.split(/\r?\n/)) {
+          const p = decodeFileUriToPath(line, env);
+          if (p) candidates.push({ filePath: p, source: 'macos-dock-db' });
+        }
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  return candidates;
+}
+
+function queryLinuxDesktopWallpaperCandidates(options = {}) {
+  const env = options.env || process.env;
+  const home = env.HOME || '';
+  const xdgConfig = env.XDG_CONFIG_HOME || (home ? path.join(home, '.config') : '');
+  const desktopEnv = `${env.XDG_CURRENT_DESKTOP || ''} ${env.DESKTOP_SESSION || ''}`.toLowerCase();
+  const hasExecMock = typeof options.execFileSyncImpl === 'function';
+  const execRunner = options.execFileSyncImpl || execFileSync;
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : REG_QUERY_TIMEOUT_MS;
+
+  if (!home && !xdgConfig && !desktopEnv.trim() && !hasExecMock) {
+    return [];
+  }
+
+  const candidates = [];
+  const runSafe = (cmd, args) => {
+    try {
+      return String(
+        execRunner(cmd, args, {
+          encoding: 'utf8',
+          timeout: timeoutMs,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }) || ''
+      ).trim();
+    } catch {
+      return '';
+    }
+  };
+
+  // 1. GNOME / Ubuntu / Pop!_OS / Budgie / Cinnamon / MATE (gsettings)
+  const looksGnome = /gnome|ubuntu|unity|budgie|pop|pantheon|zorin/.test(desktopEnv);
+  const looksCinnamon = desktopEnv.includes('cinnamon');
+  const looksMate = desktopEnv.includes('mate');
+
+  if (looksGnome || hasExecMock) {
+    const colorScheme = runSafe('gsettings', ['get', 'org.gnome.desktop.interface', 'color-scheme']).toLowerCase();
+    const keys = colorScheme.includes('prefer-dark')
+      ? ['picture-uri-dark', 'picture-uri']
+      : ['picture-uri', 'picture-uri-dark'];
+    for (const key of keys) {
+      const p = parseGsettingsWallpaperOutput(runSafe('gsettings', ['get', 'org.gnome.desktop.background', key]), env);
+      if (p) candidates.push({ filePath: p, source: 'linux-gnome' });
+    }
+  }
+
+  if (looksCinnamon) {
+    const p = parseGsettingsWallpaperOutput(
+      runSafe('gsettings', ['get', 'org.cinnamon.desktop.background', 'picture-uri']),
+      env
+    );
+    if (p) candidates.push({ filePath: p, source: 'linux-cinnamon' });
+  }
+
+  if (looksMate) {
+    const p = parseGsettingsWallpaperOutput(
+      runSafe('gsettings', ['get', 'org.mate.background', 'picture-filename']),
+      env
+    );
+    if (p) candidates.push({ filePath: p, source: 'linux-mate' });
+  }
+
+  // 2. KDE Plasma 5 & 6 config file (zero subprocess)
+  if (xdgConfig) {
+    const kdeRc = path.join(xdgConfig, 'plasma-org.kde.plasma.desktop-appletsrc');
+    if (fs.existsSync(kdeRc)) {
+      try {
+        for (const p of parseKdePlasmaAppletsRc(fs.readFileSync(kdeRc, 'utf8'), env)) {
+          candidates.push({ filePath: p, source: 'linux-kde' });
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    // 3. XFCE XML config file (zero subprocess)
+    const xfceXml = path.join(xdgConfig, 'xfce4', 'xfconf', 'xfce-perchannel-xml', 'xfce4-desktop.xml');
+    if (fs.existsSync(xfceXml)) {
+      try {
+        for (const p of parseXfceDesktopXml(fs.readFileSync(xfceXml, 'utf8'), env)) {
+          candidates.push({ filePath: p, source: 'linux-xfce' });
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    // 4. Hyprland hyprpaper config
+    const hyprConf = path.join(xdgConfig, 'hypr', 'hyprpaper.conf');
+    if (fs.existsSync(hyprConf)) {
+      try {
+        for (const p of parseHyprpaperConfig(fs.readFileSync(hyprConf, 'utf8'), env)) {
+          candidates.push({ filePath: p, source: 'linux-hyprpaper' });
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    // 5. Nitrogen config
+    const nitroCfg = path.join(xdgConfig, 'nitrogen', 'bg-saved.cfg');
+    if (fs.existsSync(nitroCfg)) {
+      try {
+        for (const p of parseNitrogenConfig(fs.readFileSync(nitroCfg, 'utf8'), env)) {
+          candidates.push({ filePath: p, source: 'linux-nitrogen' });
+        }
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  // 6. feh ~/.fehbg
+  if (home) {
+    const fehBg = path.join(home, '.fehbg');
+    if (fs.existsSync(fehBg)) {
+      try {
+        for (const p of parseFehBgScript(fs.readFileSync(fehBg, 'utf8'), env)) {
+          candidates.push({ filePath: p, source: 'linux-feh' });
+        }
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  return candidates;
+}
+
+/**
+ * Resolves the user's current Desktop Wallpaper across Windows (Registry + TranscodedWallpaper),
+ * macOS (Wallpaper Store Index.plist + Finder + Dock DB), and Linux (GNOME, KDE, XFCE, Hyprpaper,
+ * feh, nitrogen), with optional Wallpaper Engine preview fallback.
  */
 export function resolveDesktopWallpaper(options = {}) {
   const platform = options.platform ?? process.platform;
@@ -406,32 +814,37 @@ export function resolveDesktopWallpaper(options = {}) {
     return { ...cachedResolution.result };
   }
 
-  if (platform !== 'win32' && options.registryPath === undefined && options.transcodedPath === undefined) {
-    return emptyDesktopWallpaper();
-  }
-
   const candidates = [];
-  const regPath =
-    options.registryPath !== undefined
-      ? String(options.registryPath || '')
-      : queryWindowsRegistryWallpaper({
-          platform,
-          env,
-          execFileSyncImpl: options.execFileSyncImpl,
-          timeoutMs: options.timeoutMs,
-        });
-  if (regPath) {
-    candidates.push({ filePath: regPath, source: 'registry' });
-  }
 
-  const transcodedPath =
-    options.transcodedPath !== undefined
-      ? String(options.transcodedPath || '')
-      : env?.APPDATA
-        ? path.join(env.APPDATA, 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper')
-        : '';
-  if (transcodedPath) {
-    candidates.push({ filePath: transcodedPath, source: 'transcoded' });
+  if (platform === 'darwin') {
+    candidates.push(...queryMacDesktopWallpaperCandidates({ ...options, env }));
+  } else if (platform === 'linux') {
+    candidates.push(...queryLinuxDesktopWallpaperCandidates({ ...options, env }));
+  } else if (platform !== 'win32' && options.registryPath === undefined && options.transcodedPath === undefined) {
+    return emptyDesktopWallpaper();
+  } else {
+    const regPath =
+      options.registryPath !== undefined
+        ? String(options.registryPath || '')
+        : queryWindowsRegistryWallpaper({
+            platform,
+            env,
+            execFileSyncImpl: options.execFileSyncImpl,
+            timeoutMs: options.timeoutMs,
+          });
+    if (regPath) {
+      candidates.push({ filePath: regPath, source: 'registry' });
+    }
+
+    const transcodedPath =
+      options.transcodedPath !== undefined
+        ? String(options.transcodedPath || '')
+        : env?.APPDATA
+          ? path.join(env.APPDATA, 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper')
+          : '';
+    if (transcodedPath) {
+      candidates.push({ filePath: transcodedPath, source: 'transcoded' });
+    }
   }
 
   let resolved = pickBestDesktopWallpaperCandidate(candidates, { platform });

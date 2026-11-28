@@ -6,6 +6,26 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { resolveDataDir } from '../config/paths.mjs';
 import { atomicWriteFile } from '../config/store.mjs';
+import {
+  disableLinuxAutostart,
+  disableMacAutostart,
+  enableLinuxAutostart,
+  enableMacAutostart,
+  ensureUnixLauncherFiles,
+  getLinuxAutostartStatus,
+  getMacAutostartStatus,
+} from './unix-autostart.mjs';
+
+export {
+  buildLinuxSystemdUnit,
+  buildLinuxXdgAutostartEntry,
+  buildMacLaunchAgentPlist,
+  buildPatchedDesktopContent,
+  buildSilentShContent,
+  ensureUnixLauncherFiles,
+  parseDesktopEntry,
+  tokenizeDesktopExec,
+} from './unix-autostart.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -750,6 +770,7 @@ function buildUnsupportedStatus(cfg, extraNotes = []) {
   return {
     ok: true,
     supported: false,
+    platform: cfg.platform,
     enabled: false,
     startupRegistered: false,
     startupMethod: 'unsupported',
@@ -759,7 +780,7 @@ function buildUnsupportedStatus(cfg, extraNotes = []) {
     daemonLockActive: cfg.assumeDaemonActive || isDaemonLockActive(cfg.dataDir),
     antigravityExe: null,
     pluginHookSupported: cfg.pluginHookSupported,
-    notes: ['Windows auto-start is only supported on Windows (win32).', ...extraNotes],
+    notes: [`Auto-start is supported on Windows, macOS, and Linux (current platform: ${cfg.platform}).`, ...extraNotes],
   };
 }
 
@@ -856,10 +877,18 @@ function formatStatusFromInspection(cfg, inspectData, backup, extraNotes = []) {
 }
 
 /**
- * Queries current Windows auto-start registration and Antigravity shortcut CDP status (read-only).
+ * Queries current OS auto-start registration and Antigravity launcher CDP status (read-only).
+ * Supports Windows (win32), macOS (darwin), and Linux (linux).
  */
 export async function getAutostartStatus(options = {}) {
   const cfg = resolveAutostartConfig(options);
+  const unixCfg = { ...cfg, daemonLockActive: cfg.assumeDaemonActive || isDaemonLockActive(cfg.dataDir) };
+  if (cfg.platform === 'darwin') {
+    return getMacAutostartStatus(unixCfg, options);
+  }
+  if (cfg.platform === 'linux') {
+    return getLinuxAutostartStatus(unixCfg, options);
+  }
   if (cfg.platform !== 'win32') {
     return buildUnsupportedStatus(cfg);
   }
@@ -870,11 +899,18 @@ export async function getAutostartStatus(options = {}) {
 }
 
 /**
- * Enables silent Windows user-level auto-start and safely backs up & patches user Antigravity shortcuts
- * to include --remote-debugging-port=0 (preserving any pre-existing port flag).
+ * Enables silent user-level auto-start and safely backs up & configures Antigravity launchers
+ * with --remote-debugging-port=0 on Windows, macOS, and Linux.
  */
 export async function enableAutostart(options = {}) {
   const cfg = resolveAutostartConfig(options);
+  const unixCfg = { ...cfg, daemonLockActive: cfg.assumeDaemonActive || isDaemonLockActive(cfg.dataDir) };
+  if (cfg.platform === 'darwin') {
+    return enableMacAutostart(unixCfg, options);
+  }
+  if (cfg.platform === 'linux') {
+    return enableLinuxAutostart(unixCfg, options);
+  }
   if (cfg.platform !== 'win32') {
     return buildUnsupportedStatus(cfg);
   }
@@ -985,11 +1021,18 @@ export async function enableAutostart(options = {}) {
 }
 
 /**
- * Cleanly removes Windows Startup registration and restores all backed-up Antigravity shortcuts
- * to their exact original arguments.
+ * Cleanly removes OS Startup registration and restores all backed-up Antigravity shortcuts/launchers
+ * on Windows, macOS, and Linux.
  */
 export async function disableAutostart(options = {}) {
   const cfg = resolveAutostartConfig(options);
+  const unixCfg = { ...cfg, daemonLockActive: cfg.assumeDaemonActive || isDaemonLockActive(cfg.dataDir) };
+  if (cfg.platform === 'darwin') {
+    return disableMacAutostart(unixCfg, options);
+  }
+  if (cfg.platform === 'linux') {
+    return disableLinuxAutostart(unixCfg, options);
+  }
   if (cfg.platform !== 'win32') {
     return buildUnsupportedStatus(cfg);
   }

@@ -522,13 +522,13 @@ test('Real Windows temp .lnk backup, CDP patching, read-only skip, exact restore
     assert.equal(restoredV1.iconLocation, ',0');
     assert.equal(fs.existsSync(backupFile), false);
 
-    // Non-Windows platform returns supported: false cleanly
-    const nonWin = await getAutostartStatus({ ...autostartOpts, platform: 'linux' });
-    assert.equal(nonWin.ok, true);
-    assert.equal(nonWin.supported, false);
-    assert.equal(nonWin.enabled, false);
-    const nonWinDis = await disableAutostart({ ...autostartOpts, platform: 'darwin' });
-    assert.equal(nonWinDis.supported, false);
+    // Unsupported OS returns supported: false cleanly, while Linux & macOS are supported
+    const unsupported = await getAutostartStatus({ ...autostartOpts, platform: 'freebsd' });
+    assert.equal(unsupported.ok, true);
+    assert.equal(unsupported.supported, false);
+    assert.equal(unsupported.enabled, false);
+    const unsupportedDis = await disableAutostart({ ...autostartOpts, platform: 'sunos' });
+    assert.equal(unsupportedDis.supported, false);
   } finally {
     if (server) await server.close();
     try {

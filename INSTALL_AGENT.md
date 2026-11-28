@@ -1,12 +1,15 @@
 # Antigravity Enhanced — AI Agent Installation Runbook
 
-Deterministic, non-interactive installation procedure for **Antigravity AI Agents** installing [Antigravity Enhanced](https://github.com/HaydernCenterpoint/Antigravity-Enhanced) on Windows.
+Deterministic, non-interactive installation procedure for **Antigravity AI Agents** installing [Antigravity Enhanced](https://github.com/HaydernCenterpoint/Antigravity-Enhanced) on **Windows, macOS, and Linux**.
 
 ## Safety Guarantees
 
-- **Zero-ASAR**: Never edits `app.asar`, Antigravity binaries, host databases, or `~/.gemini/config/config.json`.
+- **Zero-ASAR**: Never edits `app.asar`, Antigravity binaries, macOS `.app` code signatures, host databases, or `~/.gemini/config/config.json`.
 - **Zero npm dependencies**: Uses Node.js built-ins only (`npm install` is unnecessary).
-- **Reversible shortcuts**: Original Antigravity `.lnk` shortcuts are backed up to `.atelier-data/backups/autostart-shortcuts.json` before wrapping and restored cleanly via `uninstall.ps1` or `node cli/autostart.mjs disable`.
+- **Reversible launchers & shortcuts**:
+  - **Windows**: Original `.lnk` shortcuts are backed up to `.atelier-data/backups/autostart-shortcuts.json` and restored via `uninstall.ps1` or `node cli/autostart.mjs disable`.
+  - **macOS**: Creates an Apple-safe `~/Applications/Antigravity (Enhanced).app` wrapper and `~/Library/LaunchAgents/com.antigravity.enhanced.daemon.plist` without modifying `/Applications/Antigravity.app`; cleanly removed via `./uninstall.sh` or `node cli/autostart.mjs disable`.
+  - **Linux**: Creates a `systemd --user` unit (or XDG autostart fallback) and user-level `.desktop` overrides in `~/.local/share/applications/` (exact originals backed up); cleanly restored via `./uninstall.sh` or `node cli/autostart.mjs disable`.
 - **Dry-run safe**: `node cli/install-plugin.mjs --agent --json --dry-run` performs read-only probes with zero disk, registry, shortcut, or process side effects.
 
 ---
@@ -15,18 +18,23 @@ Deterministic, non-interactive installation procedure for **Antigravity AI Agent
 
 Run:
 
-```powershell
+```bash
 node -v
 ```
 
 - **Done when**: Major version is `>= 18` (`>= 22` recommended for built-in WebSocket/CDP live theming).
-- **If missing**: Stop and inform the user to install Node.js LTS (`winget install --id OpenJS.NodeJS.LTS -e --source winget` or `https://nodejs.org/`).
+- **If missing**: Stop and inform the user to install Node.js LTS (`winget install --id OpenJS.NodeJS.LTS -e --source winget` on Windows, `brew install node` on macOS, or distro package / `https://nodejs.org/` on Linux).
 
 ---
 
 ## Step 2 — Clone or Update Repository
 
-Default target directory: `$env:LOCALAPPDATA\AntigravityEnhanced` (or use the current workspace if it already contains `package.json` and `cli/install-plugin.mjs`).
+Default target directories:
+- **Windows**: `$env:LOCALAPPDATA\AntigravityEnhanced`
+- **macOS**: `$HOME/Library/Application Support/AntigravityEnhanced`
+- **Linux**: `${XDG_DATA_HOME:-$HOME/.local/share}/antigravity-enhanced`
+
+**Windows (PowerShell):**
 
 ```powershell
 $TargetDir = Join-Path $env:LOCALAPPDATA 'AntigravityEnhanced'
@@ -47,24 +55,41 @@ if (Test-Path (Join-Path $TargetDir '.git')) {
 Set-Location $TargetDir
 ```
 
-- **Done when**: `cli/install-plugin.mjs`, `cli/desktop-app.mjs`, and `cli/autostart.mjs` exist in `$TargetDir`.
+**macOS & Linux (bash):**
+
+```bash
+if [ "$(uname -s)" = "Darwin" ]; then
+  TARGET_DIR="$HOME/Library/Application Support/AntigravityEnhanced"
+else
+  TARGET_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/antigravity-enhanced"
+fi
+if [ -d "$TARGET_DIR/.git" ]; then
+  git -C "$TARGET_DIR" pull --ff-only
+else
+  git clone --depth 1 https://github.com/HaydernCenterpoint/Antigravity-Enhanced.git "$TARGET_DIR"
+fi
+cd "$TARGET_DIR"
+chmod +x install.sh uninstall.sh start-atelier-silent.sh launch-antigravity-with-atelier.sh launch-studio-app.sh
+```
+
+- **Done when**: `cli/install-plugin.mjs`, `cli/desktop-app.mjs`, and `cli/autostart.mjs` exist in the target directory.
 
 ---
 
 ## Step 3 — Run the Non-Interactive Agent Installer
 
-Run inside `$TargetDir`:
+Run inside the target directory (identical command on Windows, macOS, and Linux):
 
-```powershell
+```bash
 node cli/install-plugin.mjs --agent --json
 ```
 
 This single idempotent command performs all setup stages automatically:
 
 1. Registers/updates the self-contained plugin, `skills/atelier/SKILL.md`, and `hooks.json` in `~/.gemini/config/plugins/antigravity-enhanced` (never touching `~/.gemini/config/config.json`).
-2. Compiles the standalone Native Windows Desktop App (`dist/Antigravity Enhanced.exe`) via `buildNativeStudioBinary` and creates Desktop & Start Menu shortcuts.
-3. Executes read-only Wallpaper Engine auto-discovery (Steam Registry, `libraryfolders.vdf`, multi-drive Workshop `431960`, standalone WE folders).
-4. Backs up original Antigravity `.lnk` shortcuts and enables silent Windows Auto-Start via `enableAutostart`.
+2. Builds the standalone Desktop App (`dist/Antigravity Enhanced.exe` on Windows, `dist/Antigravity Enhanced.app` on macOS, `dist/antigravity-enhanced` on Linux) and creates menu/Applications shortcuts.
+3. Executes read-only Wallpaper Engine auto-discovery (Steam Registry/drives on Windows, `/Volumes/*` & Steam on macOS, native/Flatpak/Snap Steam & mounts on Linux).
+4. Backs up existing launchers and enables silent OS Auto-Start (`HKCU\Run` + `.lnk` on Windows, `LaunchAgent` + `Antigravity (Enhanced).app` on macOS, `systemd --user`/XDG + `.desktop` on Linux).
 5. Starts/verifies the Studio background daemon on `http://127.0.0.1:19420` and immediately injects into any running Antigravity CDP target.
 6. Prints a single JSON payload to `stdout`.
 
@@ -122,9 +147,18 @@ Return a concise summary built directly from the Step 3 JSON output and Step 4 h
 
 ## Rollback / Uninstall (Reference)
 
+**Windows:**
+
 ```powershell
 Set-Location (Join-Path $env:LOCALAPPDATA 'AntigravityEnhanced')
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -Silent
+```
+
+**macOS & Linux:**
+
+```bash
+./uninstall.sh --silent
+# Add --purge-data to also delete saved themes, uploaded wallpapers, and the install directory
 ```
 
 Add `-PurgeData` to remove saved themes, wallpapers, and the `%LOCALAPPDATA%\AntigravityEnhanced` directory as well.

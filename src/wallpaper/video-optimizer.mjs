@@ -55,15 +55,23 @@ export function findFfmpegPath(options = {}) {
       }
     }
   } else {
-    try {
-      const out = execFileSync('which', ['ffmpeg'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 3000,
-      }).trim();
-      if (out && fs.existsSync(out)) found = out;
-    } catch {
-      found = '';
+    for (const candidate of ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg']) {
+      if (fs.existsSync(candidate)) {
+        found = candidate;
+        break;
+      }
+    }
+    if (!found) {
+      try {
+        const out = execFileSync('which', ['ffmpeg'], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+          timeout: 3000,
+        }).trim();
+        if (out && fs.existsSync(out)) found = out;
+      } catch {
+        found = '';
+      }
     }
   }
 
