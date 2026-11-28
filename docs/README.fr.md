@@ -14,7 +14,7 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  Moteur visuel en verre dépoli <strong>Zero-ASAR</strong> pour <strong>Antigravity</strong> : 16 thèmes Material 3 Expressive, mode Acrylic <strong>Fond d’écran Bureau (Flouté)</strong> de Windows, téléversement local d'images et vidéos en streaming jusqu'à 512&nbsp;Mio, détection automatique de Steam Wallpaper Engine, habillage instantané de Swarm UI et application de bureau Windows native sans bordure.
+  Thèmes, verre dépoli et fonds d'écran animés pour <strong>Antigravity</strong> — sans toucher aux fichiers de l'application.
 </p>
 
 <p align="center">

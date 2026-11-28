@@ -14,7 +14,7 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  Bộ tùy biến giao diện kính mờ chuẩn <strong>Zero-ASAR</strong> cho <strong>Antigravity</strong> — 16 bộ chủ đề Material 3 Expressive, chế độ <strong>Hình nền Desktop (Làm mờ)</strong> kiểu kính Acrylic, tải trực tiếp ảnh &amp; video nền tới 512&nbsp;MiB, tự động quét Steam Wallpaper Engine, đồng bộ giao diện Swarm UI tức thì và ứng dụng Desktop Windows Native không viền.
+  Theme, kính mờ và hình nền động cho <strong>Antigravity</strong> — không chỉnh sửa file cài đặt gốc.
 </p>
 
 <p align="center">

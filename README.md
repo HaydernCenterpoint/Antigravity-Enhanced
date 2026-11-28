@@ -14,7 +14,7 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  <strong>Zero-ASAR</strong> frosted-glass visual engine, 16 Material 3 Expressive presets, blurred Windows <strong>Desktop Wallpaper (Acrylic)</strong> mode, 512&nbsp;MiB local image &amp; video wallpaper streaming, automatic Steam Wallpaper Engine discovery, instant Swarm UI theming, and a frameless Windows Native Desktop App for <strong>Antigravity</strong>.
+  Themes, frosted glass, and live wallpapers for <strong>Antigravity</strong> — without touching app files.
 </p>
 
 <p align="center">

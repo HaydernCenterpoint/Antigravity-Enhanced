@@ -14,7 +14,7 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  Motor visual de vidrio esmerilado <strong>Zero-ASAR</strong> para <strong>Antigravity</strong>: 16 temas Material 3 Expressive, modo Acrylic <strong>Fondo de escritorio (Desenfocado)</strong> de Windows, carga local en streaming de imágenes y videos de hasta 512&nbsp;MiB, detección automática de Steam Wallpaper Engine, estilizado instantáneo de Swarm UI y aplicación nativa de escritorio sin marcos para Windows.
+  Temas, cristal esmerilado y fondos en vivo para <strong>Antigravity</strong> — sin modificar los archivos de la app.
 </p>
 
 <p align="center">

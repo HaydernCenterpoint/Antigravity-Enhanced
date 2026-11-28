@@ -14,7 +14,7 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  <strong>Antigravity</strong> के लिए <strong>Zero-ASAR</strong> फ्रॉस्टेड-ग्लास विज़ुअल इंजन — 16 Material 3 Expressive थीम प्रीसेट, Windows Acrylic-शैली <strong>डेस्कटॉप वॉलपेपर (ब्लर)</strong> मोड, 512&nbsp;MiB तक लोकल इमेज और वीडियो वॉलपेपर स्ट्रीमिंग अपलोड, ऑटोमैटिक Steam Wallpaper Engine डिस्कवरी, तुरंत Swarm UI थीमिंग और फ्रेमलेस Windows नेटिव डेस्कटॉप ऐप।
+  <strong>Antigravity</strong> के लिए थीम, फ्रॉस्टेड ग्लास और लाइव वॉलपेपर — ऐप की मूल फ़ाइलों को बदले बिना।
 </p>
 
 <p align="center">

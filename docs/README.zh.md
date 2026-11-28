@@ -14,7 +14,7 @@
 <h1 align="center">Antigravity Enhanced</h1>
 
 <p align="center">
-  面向 <strong>Antigravity</strong> 的 <strong>Zero-ASAR</strong> 磨砂玻璃视觉定制引擎——内置 16 套 Material 3 Expressive 主题预设、Acrylic 风格<strong>桌面壁纸（毛玻璃模糊）</strong>透视模式、最高 512&nbsp;MiB 本地图片/视频壁纸流式上传、Steam Wallpaper Engine 自动发现、Swarm UI 即时换肤以及无边框 Windows 原生桌面应用。
+  为 <strong>Antigravity</strong> 打造主题、毛玻璃与动态壁纸 — 无需修改应用原文件。
 </p>
 
 <p align="center">
