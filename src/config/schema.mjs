@@ -25,6 +25,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     studioPort: 19420,
     translateHostUi: true,
     autoUpdate: true,
+    homeStatsCard: true,
   },
   theme: {
     enabled: true,
@@ -168,6 +169,7 @@ export function validateConfig(raw) {
       studioPort: clampNumber(uiSrc.studioPort, 1024, 65535, DEFAULT_CONFIG.ui.studioPort),
       translateHostUi: asBoolean(uiSrc.translateHostUi, DEFAULT_CONFIG.ui.translateHostUi),
       autoUpdate: asBoolean(uiSrc.autoUpdate, DEFAULT_CONFIG.ui.autoUpdate),
+      homeStatsCard: asBoolean(uiSrc.homeStatsCard, DEFAULT_CONFIG.ui.homeStatsCard),
     },
     theme: {
       enabled: asBoolean(themeSrc.enabled, DEFAULT_CONFIG.theme.enabled),

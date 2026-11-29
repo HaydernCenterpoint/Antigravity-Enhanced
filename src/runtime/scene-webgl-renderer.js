@@ -127,6 +127,8 @@ uniform vec2 uMouse;
 uniform vec4 uUvRect;
 uniform vec4 uMaskRect;
 uniform vec4 uParams;
+uniform vec4 uParams2;
+uniform vec4 uAudioParams;
 uniform float uAudioBass;
 uniform float uAudioMid;
 uniform float uAudioTreble;
@@ -297,12 +299,81 @@ vec2 sampleFlow(vec2 uv) {
   }
   float t = uTime * clamp(uSpeed, 0.05, 10.0);
   float wave = 0.5 + 0.5 * sin(t * 2.4 + vUv.x * 0.5);
-  float audioPulse = (uAudioBass * 0.60 + uAudioBeat * 0.80 + uAudioRms * 0.25) * uAudioWeight;
-  float amt = clamp(uStrength, 0.0, 2.0) * 0.38 * mask;
-  float drive = clamp(wave + audioPulse, 0.0, 1.85);
-  col.rgb *= (1.0 - amt * 0.28) + amt * 1.05 * drive;
-  col.rgb += col.rgb * (amt * 0.28 * drive + audioPulse * 0.22 * mask);
+  float rawAudio = uAudioBass * 0.60 + uAudioBeat * 0.75 + uAudioRms * 0.25;
+  if (uAudioParams.x > 0.0001) {
+    rawAudio = mix(rawAudio, uAudioParams.x + uAudioBeat * 0.30, 0.65);
+  }
+  float lo = clamp(uAudioParams.y, 0.0, 0.90);
+  float hi = max(lo + 0.08, clamp(uAudioParams.z, 0.10, 1.5));
+  float expPow = clamp(uAudioParams.w > 0.01 ? uAudioParams.w : 1.0, 0.2, 4.0);
+  float audioShaped = pow(clamp(smoothstep(lo * 0.55, hi, rawAudio), 0.0, 1.0), expPow);
+  float audioPulse = clamp(audioShaped * uAudioWeight, 0.0, 1.6);
+
+  float mode = uParams.w;
+  bool hasTint = mode > 0.5;
+  bool audioOnly = (mode > 1.5) || (mode < -0.5);
+  float str = clamp(uStrength, 0.0, 2.0);
+
+  if (hasTint) {
+    vec3 tHigh = clamp(uParams.rgb, vec3(0.0), vec3(1.5));
+    vec3 tLow = clamp(uParams2.rgb, vec3(0.0), vec3(1.5));
+    float drive = audioOnly ? audioPulse : clamp(wave * str * 0.65 + audioPulse, 0.0, 1.5);
+    float lowMix = clamp(0.18 * str * (audioOnly ? clamp(audioPulse * 2.0, 0.0, 1.0) : 1.0), 0.0, 0.35);
+    vec3 lowCol = mix(col.rgb, col.rgb * tLow, lowMix);
+    float luma = dot(col.rgb, vec3(0.299, 0.587, 0.114));
+    vec3 highCol = col.rgb * tHigh + tHigh * (0.14 * luma + 0.04);
+    float blendCode = uParams2.w;
+    vec3 pulsed = blendCode < 0.5
+      ? mix(lowCol, highCol, clamp(drive * 0.72, 0.0, 0.85))
+      : lowCol + highCol * (drive * 0.68);
+    col.rgb = mix(col.rgb, min(pulsed, vec3(1.0)), mask);
+    fragColor = col;
+    return;
+  }
+
+  float amt = str * 0.38 * mask;
+  float drive = audioOnly ? clamp(audioPulse * 1.15, 0.0, 1.85) : clamp(wave + audioPulse, 0.0, 1.85);
+  if (audioOnly) {
+    col.rgb += col.rgb * (amt * 0.85 * drive + audioPulse * 0.25 * mask);
+  } else {
+    col.rgb *= (1.0 - amt * 0.28) + amt * 1.05 * drive;
+    col.rgb += col.rgb * (amt * 0.28 * drive + audioPulse * 0.22 * mask);
+  }
   fragColor = vec4(min(col.rgb, vec3(1.0)), col.a);
+}`,
+
+    chromatic: `void main() {
+  float mask = sampleMask(vUv);
+  vec4 scene = sampleSrc(vUv);
+  if (mask <= 0.002) {
+    fragColor = scene;
+    return;
+  }
+  float rOff = uParams.x;
+  float gOff = uParams.y;
+  float bOff = uParams.z;
+  float caOpacity = clamp(uParams.w > 0.0001 ? uParams.w : 1.0, 0.0, 1.0);
+  float rawAudio = uAudioBass * 0.50 + uAudioMid * 0.35 + uAudioBeat * 0.45;
+  if (uAudioParams.x > 0.0001) {
+    rawAudio = mix(rawAudio, uAudioParams.x + uAudioBeat * 0.25, 0.65);
+  }
+  float lo = clamp(uAudioParams.y, 0.0, 0.90);
+  float hi = max(lo + 0.08, clamp(uAudioParams.z, 0.10, 1.5));
+  float expPow = clamp(uAudioParams.w > 0.01 ? uAudioParams.w : 1.0, 0.15, 4.0);
+  float shaped = pow(clamp(smoothstep(lo, hi, rawAudio), 0.0, 1.0), expPow);
+  float audioShift = clamp(shaped * uAudioWeight, 0.0, 1.2);
+  bool audioOnly = uParams2.w > 0.5;
+  float shiftAmt = audioOnly
+    ? audioShift * 0.24
+    : clamp(uStrength, 0.0, 2.0) * (0.04 + 0.04 * sin(uTime * max(0.2, uSpeed * 40.0))) + audioShift * 0.24;
+  float ptr = (uMouse.x - 0.5) * uParams2.y * 0.4;
+  vec2 dir = vec2(1.0, 0.35);
+  vec2 rShift = dir * clamp(rOff * shiftAmt + ptr * rOff, -0.022, 0.022);
+  vec2 gShift = dir * clamp(gOff * shiftAmt + ptr * gOff, -0.022, 0.022);
+  vec2 bShift = dir * clamp(bOff * shiftAmt + ptr * bOff, -0.022, 0.022);
+  vec3 caCol = vec3(sampleSrc(vUv - rShift).r, sampleSrc(vUv - gShift).g, sampleSrc(vUv - bShift).b);
+  float blendAmt = clamp(caOpacity * mask * (audioOnly ? smoothstep(0.002, 0.06, audioShift) : 1.0), 0.0, 1.0);
+  fragColor = vec4(mix(scene.rgb, caCol, blendAmt), scene.a);
 }`,
 
     godrays: `void main() {
@@ -460,6 +531,9 @@ vec2 sampleFlow(vec2 uv) {
     audiopulse: 'audioglow',
     bloom: 'pulse',
     glow: 'pulse',
+    chromaticaberration: 'chromatic',
+    rgbshift: 'chromatic',
+    ca: 'chromatic',
   };
 
   // Dedicated high-aesthetic WebGL2 Audio Visualizer Shader (Bars / Ring / Ambient Glow)
@@ -664,6 +738,479 @@ void main() {
   fragColor = vec4(min(outCol, vec3(1.2)) * uOpacity, finalAlpha);
 }`;
 
+  // World-space Ortho Vertex Shader for Authored Wallpaper Engine Audio Widgets (supports alignment & negative scale flips)
+  const AUTHORED_WIDGET_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aLocal;
+layout(location = 1) in vec2 aUv;
+uniform vec2 uOrtho;
+uniform vec2 uOrigin;
+uniform vec2 uSize;
+uniform vec2 uScale;
+uniform float uRotation;
+uniform vec2 uAnchorOffset;
+uniform vec2 uCamOffset;
+uniform float uCamZoom;
+out vec2 vUv;
+void main() {
+  vec2 p = (aLocal + uAnchorOffset) * uSize * uScale;
+  float c = cos(uRotation);
+  float s = sin(uRotation);
+  vec2 rot = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+  vec2 world = uOrigin + rot;
+  vec2 center = uOrtho * 0.5;
+  vec2 camPos = (world - center) * uCamZoom + center + uCamOffset;
+  vec2 ndc = vec2((camPos.x / uOrtho.x) * 2.0 - 1.0, 1.0 - (camPos.y / uOrtho.y) * 2.0);
+  // Convert layerVao OpenGL UV (v=1 top, v=0 bottom) to Wallpaper Engine DirectX UV (v=0 top, v=1 bottom)
+  vUv = vec2(aUv.x, 1.0 - aUv.y);
+  gl_Position = vec4(ndc, 0.0, 1.0);
+}`;
+
+  // Authentic Wallpaper Engine Simple_Audio_Bars (SHAPE 0..9) + Ring Mirror / Wave / Dots / Audio Ring Fragment Shader
+  const AUTHORED_SHADER_BARS_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uAudioTex;
+uniform float uTime;
+uniform int uShapeMode;
+uniform float uSmoothCurve;
+uniform float uBarCount;
+uniform float uBarSpacing;
+uniform vec2 uBounds;
+uniform vec2 uCircleAngles;
+uniform float uResolutionBins;
+uniform vec3 uColorA;
+uniform vec3 uColorB;
+uniform float uUseGradient;
+uniform float uRainbow;
+uniform float uOpacity;
+uniform int uBlendMode;
+uniform int uTransMode;
+uniform float uClipLow;
+uniform float uClipHigh;
+uniform float uAntiAlias;
+uniform vec2 uAASmoothness;
+uniform float uLineThickness;
+uniform float uAmplitude;
+uniform float uAudioBass;
+uniform float uAudioBeat;
+uniform float uAudioRms;
+out vec4 fragColor;
+
+const float PI = 3.14159265359;
+const float TWO_PI = 6.28318530718;
+
+float mod2(float x, float y) {
+  return x - y * floor(x / y);
+}
+
+float safeSmoothstep(float e0, float e1, float x) {
+  if (e1 <= e0 + 0.00001) return step(e0, x);
+  return smoothstep(e0, e1, x);
+}
+
+vec3 hsv2rgb(vec3 c) {
+  vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+  vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+  return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+float sdRoundBox2(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + vec2(r);
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+float sampleAudioBin(float binIdx, float res, int channel) {
+  float r = max(1.0, res);
+  float b = clamp(binIdx, 0.0, r - 1.0);
+  float u = clamp((b + 0.5) / r, 0.008, 0.992);
+  vec4 s = texture(uAudioTex, vec2(u, 0.5));
+  if (channel == 1) return s.b;
+  if (channel == 2) return s.a;
+  return s.r;
+}
+
+float sampleSpectrumSmooth(float freqPos, float res, int channel, bool wrap) {
+  float r = max(1.0, res);
+  float f1 = mod2(floor(freqPos), r);
+  float f2 = wrap ? mod2(f1 + 1.0, r) : min(f1 + 1.0, r - 1.0);
+  float v1 = sampleAudioBin(f1, r, channel);
+  float v2 = sampleAudioBin(f2, r, channel);
+  return mix(v1, v2, smoothstep(0.0, 1.0, fract(freqPos)));
+}
+
+float cubicSpline(float p0, float p1, float p2, float p3, float t) {
+  float t2 = t * t;
+  float t3 = t2 * t;
+  return 0.5 * (
+    (2.0 * p1) +
+    (-p0 + p2) * t +
+    (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+    (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+  );
+}
+
+vec4 emitWidgetColor(vec3 rgb, float alpha) {
+  float a = clamp(alpha, 0.0, 1.0);
+  if (a <= 0.002) discard;
+  if (uBlendMode == 2) {
+    return vec4(rgb * a, a);
+  }
+  if (uBlendMode == 3) {
+    return vec4(mix(vec3(1.0), rgb, a), 1.0);
+  }
+  return vec4(rgb, a);
+}
+
+vec3 pickBarColor(float alongX, float alongHeight) {
+  if (uRainbow > 0.5) {
+    return hsv2rgb(vec3(fract(alongX + uTime * 0.06), 0.85, 1.0));
+  }
+  if (uUseGradient > 0.5) {
+    return mix(uColorA, uColorB, clamp(alongHeight * 0.7 + alongX * 0.3, 0.0, 1.0));
+  }
+  return uColorA;
+}
+
+void main() {
+  if (uOpacity <= 0.002) discard;
+
+  float res = clamp(uResolutionBins, 16.0, 64.0);
+  float barCount = clamp(uBarCount, 1.0, 200.0);
+  float spacing = clamp(uBarSpacing, 0.0, 0.95);
+  float aaEnabled = uAntiAlias;
+
+  // Mode 11: Smooth glowing frequency waveform ribbon (wave / audioline)
+  if (uShapeMode == 11) {
+    float x = clamp(vUv.x, 0.0, 1.0);
+    float maxBand = max(8.0, res - 1.0);
+    float idxF = x * maxBand;
+    float i1 = floor(idxF);
+    float t = fract(idxF);
+    float p0 = sampleAudioBin(max(0.0, i1 - 1.0), res, 0);
+    float p1 = sampleAudioBin(i1, res, 0);
+    float p2 = sampleAudioBin(min(maxBand, i1 + 1.0), res, 0);
+    float p3 = sampleAudioBin(min(maxBand, i1 + 2.0), res, 0);
+    float val = clamp(cubicSpline(p0, p1, p2, p3, t), 0.0, 1.2);
+    float env = pow(max(0.0001, sin(x * PI)), 0.55);
+    float waveVal = val * env;
+    float amp = clamp(uAmplitude, 0.05, 1.5);
+    float baseY = 0.52;
+    float targetY = baseY - (waveVal * 0.44 * amp) + sin(x * 12.0 - uTime * 2.4) * (0.012 * waveVal);
+    float dist = abs(vUv.y - targetY);
+    float thick = max(uLineThickness, max(fwidth(vUv.y) * 1.6, 0.003));
+    float core = 1.0 - safeSmoothstep(thick * 0.35, thick * 1.15, dist);
+    float halo = exp(-dist / max(0.012, thick * 3.8)) * (0.28 + waveVal * 0.48);
+    // Soft fill glow under wave toward baseline
+    float under = (vUv.y > targetY && vUv.y <= baseY)
+      ? (1.0 - clamp((vUv.y - targetY) / max(0.02, baseY - targetY), 0.0, 1.0)) * 0.22 * waveVal
+      : 0.0;
+    float intensity = clamp(core + halo * 0.72 + under, 0.0, 1.0);
+    vec3 col = pickBarColor(x, clamp(waveVal, 0.0, 1.0));
+    col = mix(col, vec3(1.0), core * 0.30);
+    fragColor = emitWidgetColor(col, intensity * uOpacity);
+    return;
+  }
+
+  // Mode 12: Rounded pill / LED segmented vertical bars (dots)
+  if (uShapeMode == 12) {
+    float x = clamp(vUv.x, 0.0, 1.0);
+    float yUp = 1.0 - clamp(vUv.y, 0.0, 1.0);
+    float colIdx = floor(x * barCount);
+    float freq = (colIdx / barCount) * res;
+    float vol = sampleSpectrumSmooth(freq, res, 0, false);
+    float barHeight = mix(uBounds.x, uBounds.y, vol);
+
+    float segCount = 16.0;
+    float segIdx = floor(yUp * segCount);
+    float segCenterY = (segIdx + 0.5) / segCount;
+    float segVisible = step(segCenterY, barHeight);
+    if (uClipLow > 0.5) segVisible *= 1.0 - step(segCenterY, uBounds.x);
+    if (uClipHigh > 0.5) segVisible *= step(segCenterY, uBounds.y);
+    if (segVisible <= 0.001) discard;
+
+    vec2 cell = vec2(fract(x * barCount) - 0.5, fract(yUp * segCount) - 0.5);
+    vec2 halfBox = vec2(max(0.06, (1.0 - spacing) * 0.44), 0.34);
+    float rad = min(halfBox.x, halfBox.y) * 0.75;
+    float d = sdRoundBox2(cell, halfBox, rad);
+    float fw = max(max(fwidth(cell.x), fwidth(cell.y)) * 1.15, 0.02);
+    float fill = 1.0 - safeSmoothstep(-fw, fw, d);
+    float glow = exp(-max(0.0, d) * 6.0) * 0.25 * vol;
+    float mask = clamp(fill + glow, 0.0, 1.0);
+    if (uTransMode == 6) mask *= (0.35 + 0.65 * vol);
+    else if (uTransMode == 7) mask *= (1.0 - 0.45 * clamp(segCenterY / max(0.05, barHeight), 0.0, 1.0));
+    vec3 col = pickBarColor((colIdx + 0.5) / barCount, clamp(segCenterY / max(0.05, uBounds.y), 0.0, 1.0));
+    fragColor = emitWidgetColor(col, mask * uOpacity);
+    return;
+  }
+
+  // Mode 13: Spinning audio-reactive luminous ring (audio-ring)
+  if (uShapeMode == 13) {
+    vec2 cc = (vUv - 0.5) * 2.0;
+    float r = length(cc);
+    float ang = atan(cc.y, abs(cc.x) + abs(cc.y) < 0.00001 ? 0.00001 : cc.x);
+    float normAng = fract((ang + PI) / TWO_PI + uTime * 0.08);
+    float symAng = abs(normAng * 2.0 - 1.0);
+    float vol = sampleSpectrumSmooth(symAng * (res - 1.0), res, 0, true);
+    float baseR = clamp(mix(max(0.25, uBounds.x), min(0.82, max(0.55, uBounds.y)), 0.5), 0.28, 0.78);
+    float dispR = baseR + vol * 0.14 + uAudioBeat * 0.03;
+    float dist = abs(r - dispR);
+    float thick = max(uLineThickness * 2.5, 0.014);
+    float core = 1.0 - safeSmoothstep(thick * 0.35, thick, dist);
+    float halo = exp(-dist * 18.0) * (0.30 + vol * 0.45 + uAudioBass * 0.20);
+    float ringMask = clamp(core + halo * 0.70, 0.0, 1.0);
+    vec3 col = pickBarColor(normAng, clamp(vol, 0.0, 1.0));
+    col = mix(col, vec3(1.0), core * 0.28);
+    fragColor = emitWidgetColor(col, ringMask * uOpacity);
+    return;
+  }
+
+  // Mode 10: Symmetric inward+outward circular mirrored ring bars (ring-mirror)
+  if (uShapeMode == 10) {
+    vec2 cc = (vUv - 0.5) * 2.0;
+    float r = length(cc);
+    if (r > 1.02) discard;
+    float startAngle = uCircleAngles.x / 360.0;
+    float endAngle = uCircleAngles.y / 360.0;
+    float angleDiff = endAngle - startAngle;
+    float sx = (atan(cc.y, abs(cc.x) + abs(cc.y) < 0.00001 ? 0.00001 : cc.x) + PI) / TWO_PI;
+    sx = mod2(sx - min(startAngle, endAngle), 1.0);
+    float denom = abs(mod2(angleDiff - 1.0, 4.0) - 2.0) - 1.0;
+    if (abs(denom) < 0.0001) denom = 1.0;
+    sx = sx / denom;
+    if (angleDiff < 0.0) sx += 1.0;
+    if (sx < 0.0 || sx > 1.0) discard;
+
+    float barDist = abs(fract(sx * barCount) * 2.0 - 1.0);
+    float freq = uSmoothCurve > 0.5
+      ? sx * res
+      : floor(sx * barCount) / barCount * res;
+    float volL = sampleSpectrumSmooth(freq, res, 1, true);
+    float volR = sampleSpectrumSmooth(freq, res, 2, true);
+    float rMid = clamp(mix(max(0.28, uBounds.x), min(0.76, max(0.50, uBounds.y)), 0.5), 0.30, 0.70);
+    float maxHalf = min(rMid - 0.06, 0.96 - rMid);
+    float outR = rMid + max(0.008, volL * maxHalf);
+    float inR = rMid - max(0.008, volR * maxHalf);
+    float vSmooth = max(uAASmoothness.y * 0.06, max(fwidth(r) * 1.35, 0.006));
+    float barOut = (r >= rMid) ? (1.0 - safeSmoothstep(outR - vSmooth, outR + vSmooth, r)) : 0.0;
+    float barIn = (r < rMid) ? safeSmoothstep(inR - vSmooth, inR + vSmooth, r) : 0.0;
+    float bar = max(barOut, barIn);
+    if (uSmoothCurve <= 0.5) {
+      float aaX = max(uAASmoothness.x, max(fwidth(sx * barCount) * 1.2, 0.02));
+      bar *= max(1.0 - step(0.01, spacing), safeSmoothstep(barDist - aaX, barDist + aaX, 1.0 - spacing));
+    }
+    float midGlow = exp(-abs(r - rMid) * 85.0) * (0.28 + uAudioRms * 0.35);
+    float mask = clamp(bar + midGlow, 0.0, 1.0);
+    float gradH = clamp(abs(r - rMid) / max(0.05, maxHalf), 0.0, 1.0);
+    vec3 col = pickBarColor(sx, gradH);
+    fragColor = emitWidgetColor(col, mask * uOpacity);
+    return;
+  }
+
+  // Modes 0..9: Authentic Wallpaper Engine Simple_Audio_Bars.frag (1:1 SHAPE & stereo math)
+  vec2 shapeCoord = vUv;
+  bool isCircle = (uShapeMode == 4 || uShapeMode == 5);
+  bool isCenter = (uShapeMode == 6 || uShapeMode == 7);
+  bool isStereo = (uShapeMode == 6 || uShapeMode == 7 || uShapeMode == 8 || uShapeMode == 9);
+  float circleRadius = 0.0;
+
+  if (uShapeMode == 0) {
+    // BOTTOM
+    shapeCoord = vUv;
+  } else if (uShapeMode == 1) {
+    // TOP
+    shapeCoord = vec2(vUv.x, 1.0 - vUv.y);
+  } else if (uShapeMode == 2) {
+    // LEFT
+    shapeCoord = vec2(vUv.y, 1.0 - vUv.x);
+  } else if (uShapeMode == 3) {
+    // RIGHT
+    shapeCoord = vUv.yx;
+  } else if (uShapeMode == 6) {
+    // CENTER_H (stereo L/R from vertical midline)
+    shapeCoord = vec2(vUv.y, fract(0.5 - vUv.x));
+  } else if (uShapeMode == 7) {
+    // CENTER_V (stereo U/D from horizontal midline)
+    shapeCoord = vec2(vUv.x, fract(0.5 - vUv.y));
+  } else if (uShapeMode == 8) {
+    // STEREO_H (opposing L/R edges)
+    shapeCoord = vUv.yx;
+  } else if (uShapeMode == 9) {
+    // STEREO_V (opposing U/D edges)
+    shapeCoord = vUv;
+  } else if (isCircle) {
+    // CIRCLE_INNER (4) & CIRCLE_OUTER (5)
+    vec2 circleCoord = (vUv - 0.5) * 2.0;
+    float startAngle = uCircleAngles.x / 360.0;
+    float endAngle = uCircleAngles.y / 360.0;
+    float angleDiff = endAngle - startAngle;
+    float sx = (atan(circleCoord.y, abs(circleCoord.x) + abs(circleCoord.y) < 0.00001 ? 0.00001 : circleCoord.x) + PI) / TWO_PI;
+    sx = mod2(sx - min(startAngle, endAngle), 1.0);
+    float denom = abs(mod2(angleDiff - 1.0, 4.0) - 2.0) - 1.0;
+    if (abs(denom) < 0.0001) denom = 1.0;
+    sx = sx / denom;
+    if (angleDiff < 0.0) sx += 1.0;
+    circleRadius = length(circleCoord);
+    shapeCoord = vec2(sx, uShapeMode == 4 ? (1.0 - circleRadius) : circleRadius);
+  }
+
+  float barDist = abs(fract(shapeCoord.x * barCount) * 2.0 - 1.0);
+  float frequency = uSmoothCurve > 0.5
+    ? shapeCoord.x * res
+    : floor(shapeCoord.x * barCount) / barCount * res;
+
+  float bar = 0.0;
+  float barVolVis = 0.0;
+  float tipFrac = 0.0;
+
+  if (isStereo) {
+    float barVolL = sampleSpectrumSmooth(frequency, res, 1, false);
+    float barVolR = sampleSpectrumSmooth(frequency, res, 2, false);
+    barVolVis = max(barVolL, barVolR);
+
+    float barHeightL = 0.5 * mix(uBounds.x, uBounds.y, barVolL);
+    float barHeightR = 0.5 * mix(uBounds.x, uBounds.y, barVolR);
+
+    float barL = 0.0;
+    float barR = 0.0;
+    float vSmoothL = uAASmoothness.y * 0.05 * clamp(barVolL * 100.0, 0.0, 1.0);
+    float vSmoothR = uAASmoothness.y * 0.05 * clamp(barVolR * 100.0, 0.0, 1.0);
+
+    if (aaEnabled > 0.5) {
+      barL = safeSmoothstep(shapeCoord.y - vSmoothL, shapeCoord.y + vSmoothL, barHeightL);
+      barR = safeSmoothstep((1.0 - shapeCoord.y) - vSmoothR, (1.0 - shapeCoord.y) + vSmoothR, barHeightR);
+    } else {
+      barL = step(shapeCoord.y, barHeightL);
+      barR = step(1.0 - shapeCoord.y, barHeightR);
+    }
+
+    if (isCenter) {
+      if (shapeCoord.y >= 0.49) barL = 0.0;
+      if (shapeCoord.y <= 0.51) barR = 0.0;
+    }
+
+    if (uClipLow > 0.5) {
+      float lowHalf = 0.5 * uBounds.x;
+      if (aaEnabled > 0.5) {
+        barL *= 1.0 - safeSmoothstep(shapeCoord.y - vSmoothL, shapeCoord.y + vSmoothL, lowHalf);
+        barR *= 1.0 - safeSmoothstep((1.0 - shapeCoord.y) - vSmoothR, (1.0 - shapeCoord.y) + vSmoothR, lowHalf);
+      } else {
+        barL *= 1.0 - step(shapeCoord.y, lowHalf);
+        barR *= 1.0 - step(1.0 - shapeCoord.y, lowHalf);
+      }
+    }
+    if (uClipHigh > 0.5) {
+      float highHalf = 0.5 * uBounds.y;
+      if (aaEnabled > 0.5) {
+        barL *= safeSmoothstep(shapeCoord.y - vSmoothL, shapeCoord.y + vSmoothL, highHalf);
+        barR *= safeSmoothstep((1.0 - shapeCoord.y) - vSmoothR, (1.0 - shapeCoord.y) + vSmoothR, highHalf);
+      } else {
+        barL *= step(shapeCoord.y, highHalf);
+        barR *= step(1.0 - shapeCoord.y, highHalf);
+      }
+    }
+
+    bar = max(barL, barR);
+    tipFrac = barL >= barR
+      ? clamp(shapeCoord.y / max(0.01, barHeightL), 0.0, 1.0)
+      : clamp((1.0 - shapeCoord.y) / max(0.01, barHeightR), 0.0, 1.0);
+  } else {
+    float barVol = sampleSpectrumSmooth(frequency, res, 0, isCircle);
+    barVolVis = barVol;
+    float barHeight = mix(uBounds.x, uBounds.y, barVol);
+    float yCoord = 1.0 - shapeCoord.y;
+    float vSmooth = uAASmoothness.y * 0.05 * clamp(barVol * 100.0, 0.0, 1.0);
+
+    if (aaEnabled > 0.5) {
+      bar = safeSmoothstep(yCoord - vSmooth, yCoord + vSmooth, barHeight);
+    } else {
+      bar = step(yCoord, barHeight);
+    }
+
+    if (uClipLow > 0.5) {
+      if (aaEnabled > 0.5) {
+        bar *= 1.0 - safeSmoothstep(yCoord - vSmooth, yCoord + vSmooth, uBounds.x);
+      } else {
+        bar *= 1.0 - step(yCoord, uBounds.x);
+      }
+    }
+    if (uClipHigh > 0.5) {
+      if (aaEnabled > 0.5) {
+        bar *= safeSmoothstep(yCoord - vSmooth, yCoord + vSmooth, uBounds.y);
+      } else {
+        bar *= step(yCoord, uBounds.y);
+      }
+    }
+
+    tipFrac = clamp((yCoord - uBounds.x) / max(0.01, barHeight - uBounds.x), 0.0, 1.0);
+  }
+
+  // Semi-circle & outer-radius clipping
+  if (isCircle) {
+    if (shapeCoord.x < 0.0 || shapeCoord.x > 1.0 || circleRadius > 1.0) {
+      bar = 0.0;
+    }
+  }
+
+  // Bar spacing (skipped when A_SMOOTH_CURVE == 1)
+  if (uSmoothCurve <= 0.5) {
+    if (aaEnabled > 0.5) {
+      float aaX = max(uAASmoothness.x, fwidth(shapeCoord.x * barCount) * 0.85);
+      bar *= max(1.0 - step(0.01, spacing), safeSmoothstep(barDist - aaX, barDist + aaX, 1.0 - spacing));
+    } else {
+      bar *= step(barDist, 1.0 - spacing);
+    }
+  }
+
+  // Transparency mode modifiers (WE TRANSPARENCY 0..5 + semantic modes 6..7)
+  float alpha = bar * uOpacity;
+  if (uTransMode == 3) {
+    // SUBTRACT: subtle inverse outline
+    alpha = (1.0 - bar) * uOpacity * 0.35;
+  } else if (uTransMode == 5) {
+    // OPAQUE / SOLID: full crisp bar alpha
+    alpha = bar * min(1.0, uOpacity * 1.15);
+  } else if (uTransMode == 6) {
+    // Audio-reactive alpha
+    alpha = bar * uOpacity * clamp(0.28 + 0.72 * barVolVis, 0.0, 1.0);
+  } else if (uTransMode == 7) {
+    // Fade toward tips
+    alpha = bar * uOpacity * (1.0 - 0.55 * tipFrac);
+  }
+
+  vec3 finalRgb = pickBarColor(clamp(shapeCoord.x, 0.0, 1.0), tipFrac);
+  if (uBlendMode == 1) {
+    // Slight luminous lift on additive bars matching Wallpaper Engine additive glow
+    finalRgb = min(finalRgb * (1.0 + 0.14 * barVolVis), vec3(1.25));
+  }
+  fragColor = emitWidgetColor(finalRgb, alpha);
+}`;
+
+  // Dynamic WebGL2 quad-batch fragment shader for authored scripted-bars (e.g. Cyberpunk Edgerunners)
+  const SCRIPTED_BAR_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+in vec4 vColor;
+uniform int uBlendMode;
+out vec4 fragColor;
+void main() {
+  vec2 edgeDist = min(vUv, vec2(1.0) - vUv);
+  vec2 fw = max(fwidth(vUv), vec2(0.002));
+  vec2 aa = smoothstep(vec2(0.0), fw * 1.35, edgeDist);
+  float mask = aa.x * aa.y;
+  float tipLift = mix(0.90, 1.12, clamp(vUv.y, 0.0, 1.0));
+  vec3 rgb = min(vColor.rgb * tipLift, vec3(1.25));
+  float a = clamp(vColor.a * mask, 0.0, 1.0);
+  if (a <= 0.002) discard;
+  if (uBlendMode == 2) {
+    fragColor = vec4(rgb * a, a);
+  } else if (uBlendMode == 3) {
+    fragColor = vec4(mix(vec3(1.0), rgb, a), 1.0);
+  } else {
+    fragColor = vec4(rgb, a);
+  }
+}`;
+
   const SILENT_AUDIO = Object.freeze({
     active: false,
     presence: 0,
@@ -798,7 +1345,7 @@ void main() {
 
   function defaultAudioWeightForEffect(type) {
     if (type === 'pulse' || type === 'audioglow') return 1.15;
-    if (type === 'godrays') return 0.9;
+    if (type === 'chromatic' || type === 'godrays') return 0.9;
     if (type === 'shake' || type === 'waterripple') return 0.75;
     if (type === 'waterwaves' || type === 'waterflow' || type === 'blend' || type === 'tint') return 0.65;
     if (type === 'foliagesway' || type === 'depthparallax' || type === 'blur') return 0.45;
@@ -811,6 +1358,168 @@ void main() {
     if (s === 'screen') return 'screen';
     if (s === 'multiply' || s === 'mul') return 'multiply';
     return 'normal';
+  }
+
+  function alignmentToAnchorOffset(alignment) {
+    const a = String(alignment || 'center').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (a === 'bottomleft' || a === 'leftbottom') return [0.5, -0.5];
+    if (a === 'bottomright' || a === 'rightbottom') return [-0.5, -0.5];
+    if (a === 'bottom') return [0, -0.5];
+    if (a === 'topleft' || a === 'lefttop') return [0.5, 0.5];
+    if (a === 'topright' || a === 'righttop') return [-0.5, 0.5];
+    if (a === 'top') return [0, 0.5];
+    if (a === 'left') return [0.5, 0];
+    if (a === 'right') return [-0.5, 0];
+    return [0, 0];
+  }
+
+  function resolveShaderBarShapeMode(w) {
+    const shaderKind = String(w.shaderKind || '').trim().toLowerCase();
+    const shape = String(w.shape || '').trim().toLowerCase();
+    const hasRawCode = w.rawShapeCode !== undefined && w.rawShapeCode !== null && Number.isFinite(Number(w.rawShapeCode));
+    const rawCode = hasRawCode ? Math.round(Number(w.rawShapeCode)) : -1;
+
+    if (shaderKind === 'audioline') return 11;
+    if (shaderKind === 'audio-ring') return 13;
+    if (shape === 'ring-mirror') return 10;
+    if (shape === 'dots') return 12;
+    if (shape === 'wave' && (rawCode < 0 || rawCode > 9)) return 11;
+    if (rawCode >= 0 && rawCode <= 9) return rawCode;
+    if (shape === 'mirrored-bars') return 7;
+    if (shape === 'ring' || shape === 'radial-bars') return 4;
+    if (shape === 'bars') return 0;
+    return 0;
+  }
+
+  function resolveTransparencyCode(w) {
+    const mode = String(w.transparencyMode || '').trim().toLowerCase();
+    if (mode === 'audio-reactive' || mode === 'audioreactive') return 6;
+    if (mode === 'fade-tips' || mode === 'fadetips' || mode === 'fade') return 7;
+    if (mode === 'preserve') return 0;
+    if (mode === 'replace') return 1;
+    if (mode === 'add') return 2;
+    if (mode === 'subtract') return 3;
+    if (mode === 'intersect') return 4;
+    if (mode === 'opaque' || mode === 'solid' || mode === 'remove') return 5;
+    if (w.rawTransparencyCode !== undefined && w.rawTransparencyCode !== null && Number.isFinite(Number(w.rawTransparencyCode))) {
+      return clamp(Math.round(Number(w.rawTransparencyCode)), 0, 5);
+    }
+    return 1;
+  }
+
+  function normalizeAudioWidgets(rawWidgets, orthoW, orthoH) {
+    const out = [];
+    if (!Array.isArray(rawWidgets)) return out;
+    for (let wi = 0; wi < rawWidgets.length; wi++) {
+      const w = rawWidgets[wi];
+      if (!w || typeof w !== 'object') continue;
+      const kind = String(w.kind || '').trim().toLowerCase();
+
+      if (kind === 'scripted-bars') {
+        const rawBars = Array.isArray(w.bars) ? w.bars : [];
+        if (rawBars.length === 0) continue;
+        const defaultColor = parseColorToRgb01(w.color) || parseColorToRgb01(w.colorHex) || [1, 1, 1];
+        const defaultBlend = normalizeBlendMode(w.blending || 'normal');
+        const defaultParallax = parseParallaxDepth(w.parallaxDepth, 1.0, 3.0);
+        const defaultAlign = String(w.alignment || 'center').toLowerCase();
+        const bars = [];
+        for (let bi = 0; bi < rawBars.length; bi++) {
+          const b = rawBars[bi];
+          if (!b || typeof b !== 'object') continue;
+          const res = clamp(Math.round(num(b.freqResolution, 64)), 1, AUDIO_BAND_COUNT);
+          const fIdx = clamp(Math.round(num(b.freqIndex, bi % res)), 0, res - 1);
+          const minS = num(b.minScale, 0.0);
+          const maxS = num(b.maxScale, 1.0);
+          bars.push({
+            id: b.id || `sb-${wi}-${bi}`,
+            origin: vec2From(b.origin, orthoW * 0.5, orthoH * 0.5),
+            size: vec2From(b.size, 16, 240),
+            scale: vec2From(b.scale, 1, 1),
+            rotation: num(b.rotation, 0),
+            anchor: alignmentToAnchorOffset(b.alignment || defaultAlign),
+            parallaxDepth: parseParallaxDepth(b.parallaxDepth !== undefined ? b.parallaxDepth : defaultParallax, 1.0, 3.0),
+            color: parseColorToRgb01(b.color) || parseColorToRgb01(b.colorHex) || defaultColor,
+            alpha: clamp(num(b.alpha, num(w.opacity, 1.0)), 0, 1),
+            blending: normalizeBlendMode(b.blending || defaultBlend),
+            axis: String(b.axis || 'y').trim().toLowerCase() === 'x' ? 'x' : 'y',
+            freqResolution: res,
+            freqIndex: fIdx,
+            smoothing: num(b.smoothing, 3.0),
+            minScale: minS,
+            maxScale: maxS,
+            smoothValue: 0,
+          });
+        }
+        if (bars.length > 0) {
+          out.push({
+            id: w.id || `widget-${wi}`,
+            name: String(w.name || 'Scripted Audio Bars'),
+            kind: 'scripted-bars',
+            shape: 'scripted-bars',
+            blending: defaultBlend,
+            parallaxDepth: defaultParallax,
+            color: defaultColor,
+            bars,
+          });
+        }
+        continue;
+      }
+
+      if (kind === 'shader-bars' || !kind) {
+        const shapeMode = resolveShaderBarShapeMode(w);
+        const hasRawCode = w.rawShapeCode !== undefined && w.rawShapeCode !== null && Number.isFinite(Number(w.rawShapeCode));
+        const rawBounds = Array.isArray(w.bounds) && w.bounds.length >= 2 ? w.bounds : [0, 1];
+        let bLo = clamp(num(rawBounds[0], 0), 0, 0.99);
+        let bHi = clamp(num(rawBounds[1], 1), bLo + 0.01, 1.0);
+        let clipLow = Boolean(w.clipLow);
+        // For synthetic 'ring' / 'radial-bars' without an explicit rawShapeCode or inner bound, create a clean hollow ring
+        if (!hasRawCode && shapeMode === 4 && bLo <= 0.005 && !clipLow) {
+          bLo = 0.34;
+          bHi = Math.max(bHi, 0.92);
+          clipLow = true;
+        }
+        const rawAngles = Array.isArray(w.circleAngles) && w.circleAngles.length >= 2 ? w.circleAngles : [0, 360];
+        const colorA = parseColorToRgb01(w.color) || parseColorToRgb01(w.colorHex) || [1, 1, 1];
+        const secColor = parseColorToRgb01(w.secondaryColor);
+        const aaVec = vec2From(w.aaSmoothness, 0.02, 0.02);
+        const resRaw = Math.round(num(w.resolution, 32));
+        const resolution = resRaw === 16 || resRaw === 32 || resRaw === 64 ? resRaw : 32;
+        out.push({
+          id: w.id || `widget-${wi}`,
+          name: String(w.name || 'Audio Bars'),
+          kind: 'shader-bars',
+          shaderKind: String(w.shaderKind || 'simple-audio-bars').toLowerCase(),
+          shape: String(w.shape || 'bars').toLowerCase(),
+          shapeMode,
+          smoothCurve: Boolean(w.smoothCurve),
+          origin: vec2From(w.origin, orthoW * 0.5, orthoH * 0.5),
+          size: vec2From(w.size, orthoW, orthoH),
+          scale: vec2From(w.scale, 1, 1),
+          rotation: num(w.rotation, 0),
+          anchor: alignmentToAnchorOffset(w.alignment || 'center'),
+          parallaxDepth: parseParallaxDepth(w.parallaxDepth, 1.0, 3.0),
+          barCount: clamp(num(w.barCount, 32), 1, 200),
+          barSpacing: clamp(num(w.barSpacing, 0.1), 0, 0.95),
+          bounds: [bLo, bHi],
+          circleAngles: [num(rawAngles[0], 0), num(rawAngles[1], 360)],
+          resolution,
+          colorA,
+          colorB: secColor || colorA,
+          useGradient: Boolean(secColor),
+          rainbow: Boolean(w.rainbow),
+          opacity: clamp(num(w.opacity, 1.0), 0, 1),
+          blending: normalizeBlendMode(w.blending || 'additive'),
+          transCode: resolveTransparencyCode(w),
+          clipLow,
+          clipHigh: Boolean(w.clipHigh),
+          antiAlias: w.antiAlias !== undefined ? Boolean(w.antiAlias) : true,
+          aaSmoothness: [clamp(aaVec[0], 0.002, 0.6), clamp(aaVec[1], 0.002, 0.6)],
+          lineThickness: clamp(num(w.lineThickness, 0.012), 0.002, 0.12),
+          amplitude: clamp(num(w.amplitude, 0.48), 0.05, 2.0),
+        });
+      }
+    }
+    return out;
   }
 
   function compileShader(gl, type, source) {
@@ -1482,10 +2191,14 @@ void main() {
     const compositeProg = linkProgram(gl, LAYER_COMPOSITE_VS, LAYER_COMPOSITE_FS);
     const particleProg = linkProgram(gl, PARTICLE_VS, PARTICLE_FS);
     const audioVizProg = linkProgram(gl, FULLSCREEN_VS, AUDIO_VIZ_FS);
+    const shaderBarsProg = linkProgram(gl, AUTHORED_WIDGET_VS, AUTHORED_SHADER_BARS_FS);
+    const scriptedBarProg = linkProgram(gl, PARTICLE_VS, SCRIPTED_BAR_FS);
     if (!compositeProg || !particleProg) {
       if (compositeProg) gl.deleteProgram(compositeProg);
       if (particleProg) gl.deleteProgram(particleProg);
       if (audioVizProg) gl.deleteProgram(audioVizProg);
+      if (shaderBarsProg) gl.deleteProgram(shaderBarsProg);
+      if (scriptedBarProg) gl.deleteProgram(scriptedBarProg);
       if (ownsCanvas && canvas.parentNode) canvas.remove();
       const err = new Error('Failed to compile core WebGL2 shaders');
       if (options.onError) options.onError(err);
@@ -1518,6 +2231,8 @@ void main() {
         uUvRect: gl.getUniformLocation(prog, 'uUvRect'),
         uMaskRect: gl.getUniformLocation(prog, 'uMaskRect'),
         uParams: gl.getUniformLocation(prog, 'uParams'),
+        uParams2: gl.getUniformLocation(prog, 'uParams2'),
+        uAudioParams: gl.getUniformLocation(prog, 'uAudioParams'),
         uAudioBass: gl.getUniformLocation(prog, 'uAudioBass'),
         uAudioMid: gl.getUniformLocation(prog, 'uAudioMid'),
         uAudioTreble: gl.getUniformLocation(prog, 'uAudioTreble'),
@@ -1569,6 +2284,53 @@ void main() {
           uAudioBeat: gl.getUniformLocation(audioVizProg, 'uAudioBeat'),
           uAudioRms: gl.getUniformLocation(audioVizProg, 'uAudioRms'),
           uMouse: gl.getUniformLocation(audioVizProg, 'uMouse'),
+        }
+      : null;
+
+    const sbLoc = shaderBarsProg
+      ? {
+          uOrtho: gl.getUniformLocation(shaderBarsProg, 'uOrtho'),
+          uOrigin: gl.getUniformLocation(shaderBarsProg, 'uOrigin'),
+          uSize: gl.getUniformLocation(shaderBarsProg, 'uSize'),
+          uScale: gl.getUniformLocation(shaderBarsProg, 'uScale'),
+          uRotation: gl.getUniformLocation(shaderBarsProg, 'uRotation'),
+          uAnchorOffset: gl.getUniformLocation(shaderBarsProg, 'uAnchorOffset'),
+          uCamOffset: gl.getUniformLocation(shaderBarsProg, 'uCamOffset'),
+          uCamZoom: gl.getUniformLocation(shaderBarsProg, 'uCamZoom'),
+          uAudioTex: gl.getUniformLocation(shaderBarsProg, 'uAudioTex'),
+          uTime: gl.getUniformLocation(shaderBarsProg, 'uTime'),
+          uShapeMode: gl.getUniformLocation(shaderBarsProg, 'uShapeMode'),
+          uSmoothCurve: gl.getUniformLocation(shaderBarsProg, 'uSmoothCurve'),
+          uBarCount: gl.getUniformLocation(shaderBarsProg, 'uBarCount'),
+          uBarSpacing: gl.getUniformLocation(shaderBarsProg, 'uBarSpacing'),
+          uBounds: gl.getUniformLocation(shaderBarsProg, 'uBounds'),
+          uCircleAngles: gl.getUniformLocation(shaderBarsProg, 'uCircleAngles'),
+          uResolutionBins: gl.getUniformLocation(shaderBarsProg, 'uResolutionBins'),
+          uColorA: gl.getUniformLocation(shaderBarsProg, 'uColorA'),
+          uColorB: gl.getUniformLocation(shaderBarsProg, 'uColorB'),
+          uUseGradient: gl.getUniformLocation(shaderBarsProg, 'uUseGradient'),
+          uRainbow: gl.getUniformLocation(shaderBarsProg, 'uRainbow'),
+          uOpacity: gl.getUniformLocation(shaderBarsProg, 'uOpacity'),
+          uBlendMode: gl.getUniformLocation(shaderBarsProg, 'uBlendMode'),
+          uTransMode: gl.getUniformLocation(shaderBarsProg, 'uTransMode'),
+          uClipLow: gl.getUniformLocation(shaderBarsProg, 'uClipLow'),
+          uClipHigh: gl.getUniformLocation(shaderBarsProg, 'uClipHigh'),
+          uAntiAlias: gl.getUniformLocation(shaderBarsProg, 'uAntiAlias'),
+          uAASmoothness: gl.getUniformLocation(shaderBarsProg, 'uAASmoothness'),
+          uLineThickness: gl.getUniformLocation(shaderBarsProg, 'uLineThickness'),
+          uAmplitude: gl.getUniformLocation(shaderBarsProg, 'uAmplitude'),
+          uAudioBass: gl.getUniformLocation(shaderBarsProg, 'uAudioBass'),
+          uAudioBeat: gl.getUniformLocation(shaderBarsProg, 'uAudioBeat'),
+          uAudioRms: gl.getUniformLocation(shaderBarsProg, 'uAudioRms'),
+        }
+      : null;
+
+    const scbLoc = scriptedBarProg
+      ? {
+          uOrtho: gl.getUniformLocation(scriptedBarProg, 'uOrtho'),
+          uCamOffset: gl.getUniformLocation(scriptedBarProg, 'uCamOffset'),
+          uCamZoom: gl.getUniformLocation(scriptedBarProg, 'uCamZoom'),
+          uBlendMode: gl.getUniformLocation(scriptedBarProg, 'uBlendMode'),
         }
       : null;
 
@@ -1739,11 +2501,16 @@ void main() {
       return urls;
     }
 
-    // Audio smoothing & interpolation state (smooths 30Hz WASAPI packets to 60fps)
+    // Audio smoothing & interpolation state (smooths 30Hz WASAPI packets to 60fps, preserving stereo L/R)
     const targetBands = new Float32Array(AUDIO_BAND_COUNT);
+    const targetBandsL = new Float32Array(AUDIO_BAND_COUNT);
+    const targetBandsR = new Float32Array(AUDIO_BAND_COUNT);
     const smoothBands = new Float32Array(AUDIO_BAND_COUNT);
+    const smoothBandsL = new Float32Array(AUDIO_BAND_COUNT);
+    const smoothBandsR = new Float32Array(AUDIO_BAND_COUNT);
     const peakBands = new Float32Array(AUDIO_BAND_COUNT);
     const audioTexBuf = new Uint8Array(AUDIO_BAND_COUNT * 4);
+    const authoredWidgets = normalizeAudioWidgets(bundle.audioWidgets, orthoW, orthoH);
 
     let lastAudioPacketAt = 0;
     let targetAudioActive = false;
@@ -1766,28 +2533,73 @@ void main() {
     function resolveVisualizerConfig() {
       const modeOpt = optAudioVisualizer || 'auto';
       const meta = optAudioMeta || {};
-      const mType = String(manifestAudio.visualizerType || meta.visualizerType || '').toLowerCase();
-      const supported = Boolean(manifestAudio.supported || meta.supported);
+      const manifestStyle = String(manifestAudio.style || meta.style || '').trim().toLowerCase();
+      const mType = String(manifestAudio.visualizerType || meta.visualizerType || '').trim().toLowerCase();
+      const hasAuthored = authoredWidgets.length > 0;
+      const hasAudioEffects = Boolean(manifestAudio.hasAudioEffects || manifestStyle === 'effects-only');
+      const explicitBundleSupported =
+        bundle.audioReactive && typeof bundle.audioReactive.supported === 'boolean'
+          ? bundle.audioReactive.supported
+          : undefined;
+      const supported =
+        explicitBundleSupported === true ||
+        (explicitBundleSupported === undefined && Boolean(meta.supported)) ||
+        hasAuthored;
+      const allowCameraBassThump = Boolean(optAudioSync && bundle.audioReactive?.supported === true);
 
       let modeName = 'off';
+      let renderAuthored = false;
+      let activeAudioStyle = 'none';
+      let sceneAudioAllowed = Boolean(optAudioSync && supported);
+
       if (!optAudioSync) {
         modeName = 'off';
+        activeAudioStyle = 'off';
+        sceneAudioAllowed = false;
       } else if (modeOpt === 'off' || modeOpt === 'none') {
         modeName = 'off';
+        activeAudioStyle = 'off';
       } else if (modeOpt === 'bars' || modeOpt === 'ring' || modeOpt === 'glow') {
         modeName = modeOpt;
+        activeAudioStyle = modeOpt;
       } else if (modeOpt === 'pulse') {
         modeName = 'glow';
+        activeAudioStyle = 'glow';
       } else {
-        // 'auto'
-        if (mType === 'bars') modeName = 'bars';
-        else if (mType === 'ring') modeName = 'ring';
-        else if (mType === 'glow' || mType === 'pulse') modeName = 'glow';
-        else if (supported) modeName = 'glow';
-        else modeName = 'off';
+        // STRICT 'auto' Audio Visualizer & Reactivity Policy
+        if (hasAuthored) {
+          renderAuthored = true;
+          modeName = 'authored';
+          const firstWidget = authoredWidgets[0];
+          activeAudioStyle =
+            manifestStyle && manifestStyle !== 'none'
+              ? manifestStyle
+              : firstWidget.kind === 'scripted-bars'
+                ? 'scripted-bars'
+                : firstWidget.shape || 'bars';
+        } else if (hasAudioEffects) {
+          modeName = 'effects-only';
+          activeAudioStyle = 'effects-only';
+        } else if (!supported) {
+          modeName = 'off';
+          activeAudioStyle = 'none';
+          sceneAudioAllowed = false;
+        } else if (mType === 'bars') {
+          modeName = 'bars';
+          activeAudioStyle = 'bars';
+        } else if (mType === 'ring') {
+          modeName = 'ring';
+          activeAudioStyle = 'ring';
+        } else if (mType === 'glow' || mType === 'pulse') {
+          modeName = 'glow';
+          activeAudioStyle = 'glow';
+        } else {
+          modeName = 'off';
+          activeAudioStyle = manifestStyle && manifestStyle !== 'none' ? manifestStyle : 'effects-only';
+        }
       }
 
-      const modeCode = modeName === 'bars' ? 1 : modeName === 'ring' ? 2 : modeName === 'glow' ? 3 : 0;
+      const modeCode = renderAuthored ? 0 : modeName === 'bars' ? 1 : modeName === 'ring' ? 2 : modeName === 'glow' ? 3 : 0;
 
       const posRaw = String(manifestAudio.position || meta.position || 'bottom').toLowerCase();
       const posCode = posRaw === 'center' ? 1 : posRaw === 'edges' ? 2 : 0;
@@ -1814,7 +2626,19 @@ void main() {
       const colorA = rawColors[0] || [0.22, 0.74, 0.97];
       const colorB = rawColors[1] || deriveSecondaryColor(colorA);
 
-      return { modeName, modeCode, posCode, barCount, intensity, colorA, colorB };
+      return {
+        modeName,
+        modeCode,
+        renderAuthored,
+        activeAudioStyle,
+        sceneAudioAllowed,
+        allowCameraBassThump,
+        posCode,
+        barCount,
+        intensity,
+        colorA,
+        colorB,
+      };
     }
 
     let vizCfg = resolveVisualizerConfig();
@@ -1936,6 +2760,8 @@ void main() {
         targetTreble = 0;
         targetBeat = 0;
         targetBands.fill(0);
+        targetBandsL.fill(0);
+        targetBandsR.fill(0);
         return;
       }
       lastAudioPacketAt = nowMs();
@@ -1948,6 +2774,8 @@ void main() {
         targetTreble = 0;
         targetBeat = 0;
         targetBands.fill(0);
+        targetBandsL.fill(0);
+        targetBandsR.fill(0);
         return;
       }
 
@@ -1959,15 +2787,22 @@ void main() {
 
       const bands = Array.isArray(frame.bands) ? frame.bands : null;
       const bands128 = Array.isArray(frame.bands128) ? frame.bands128 : null;
-      if (bands && bands.length > 0) {
+      if (bands128 && bands128.length >= 128) {
+        for (let i = 0; i < AUDIO_BAND_COUNT; i++) {
+          const l = scaleAudioEnergy(bands128[i]);
+          const r = scaleAudioEnergy(bands128[i + 64]);
+          targetBandsL[i] = l;
+          targetBandsR[i] = r;
+          targetBands[i] = (l + r) * 0.5;
+        }
+      } else if (bands && bands.length > 0) {
         const len = bands.length;
         for (let i = 0; i < AUDIO_BAND_COUNT; i++) {
           const idx = Math.min(len - 1, Math.floor((i * len) / AUDIO_BAND_COUNT));
-          targetBands[i] = scaleAudioEnergy(bands[idx]);
-        }
-      } else if (bands128 && bands128.length >= 128) {
-        for (let i = 0; i < AUDIO_BAND_COUNT; i++) {
-          targetBands[i] = scaleAudioEnergy((num(bands128[i], 0) + num(bands128[i + 64], 0)) * 0.5);
+          const v = scaleAudioEnergy(bands[idx]);
+          targetBands[i] = v;
+          targetBandsL[i] = v;
+          targetBandsR[i] = v;
         }
       } else {
         // Synthesize smooth musical curve from bass/mid/treble if only scalar energies were supplied
@@ -1975,6 +2810,8 @@ void main() {
           const u = i / (AUDIO_BAND_COUNT - 1);
           const v = u < 0.35 ? targetBass : u < 0.72 ? targetMid : targetTreble;
           targetBands[i] = v;
+          targetBandsL[i] = v;
+          targetBandsR[i] = v;
         }
       }
     }
@@ -2018,6 +2855,47 @@ void main() {
         const next = cur + (goal - cur) * (goal > cur ? bandAtt : bandRel);
         smoothBands[i] = next < 0.001 ? 0 : next;
         peakBands[i] = Math.max(smoothBands[i], Math.max(0, peakBands[i] - peakDrop));
+
+        const goalL = wantActive ? targetBandsL[i] : 0;
+        const curL = smoothBandsL[i];
+        const nextL = curL + (goalL - curL) * (goalL > curL ? bandAtt : bandRel);
+        smoothBandsL[i] = nextL < 0.001 ? 0 : nextL;
+
+        const goalR = wantActive ? targetBandsR[i] : 0;
+        const curR = smoothBandsR[i];
+        const nextR = curR + (goalR - curR) * (goalR > curR ? bandAtt : bandRel);
+        smoothBandsR[i] = nextR < 0.001 ? 0 : nextR;
+      }
+
+      // Per-bar EMA smoothing for authored scripted-bars widgets
+      for (let wi = 0; wi < authoredWidgets.length; wi++) {
+        const w = authoredWidgets[wi];
+        if (w.kind !== 'scripted-bars') continue;
+        const bars = w.bars;
+        for (let bi = 0; bi < bars.length; bi++) {
+          const b = bars[bi];
+          let target = 0;
+          if (wantActive) {
+            const res = b.freqResolution;
+            const binStart = Math.floor((b.freqIndex * AUDIO_BAND_COUNT) / res);
+            const binEnd = Math.max(binStart + 1, Math.floor(((b.freqIndex + 1) * AUDIO_BAND_COUNT) / res));
+            const clampedEnd = Math.min(binEnd, AUDIO_BAND_COUNT);
+            let sum = 0;
+            for (let k = binStart; k < clampedEnd; k++) {
+              sum += targetBands[k];
+            }
+            target = sum / Math.max(1, clampedEnd - binStart);
+          }
+          const sm = b.smoothing;
+          let k = 1.0;
+          if (sm > 0 && sm < 1.0) {
+            k = 1 - Math.pow(1 - clamp(sm, 0.02, 0.99), dt * 60);
+          } else if (sm >= 1.0) {
+            k = clamp(1 - Math.exp(-dt * sm), 0.02, 1.0);
+          }
+          b.smoothValue = clamp(b.smoothValue + (target - b.smoothValue) * k, 0, 1);
+          if (!wantActive && b.smoothValue < 0.001) b.smoothValue = 0;
+        }
       }
     }
 
@@ -2026,8 +2904,8 @@ void main() {
         const o = i * 4;
         audioTexBuf[o] = Math.round(clamp(smoothBands[i], 0, 1) * 255);
         audioTexBuf[o + 1] = Math.round(clamp(peakBands[i], 0, 1) * 255);
-        audioTexBuf[o + 2] = Math.round(clamp(targetBands[i], 0, 1) * 255);
-        audioTexBuf[o + 3] = 255;
+        audioTexBuf[o + 2] = Math.round(clamp(smoothBandsL[i], 0, 1) * 255);
+        audioTexBuf[o + 3] = Math.round(clamp(smoothBandsR[i], 0, 1) * 255);
       }
       gl.bindTexture(gl.TEXTURE_2D, audioTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, AUDIO_BAND_COUNT, 1, gl.RGBA, gl.UNSIGNED_BYTE, audioTexBuf);
@@ -2066,8 +2944,8 @@ void main() {
         zoom = Math.max(zoom, 1.0 + 0.016 * sAmp);
       }
 
-      // Subtle music bass-thump zoom breathing when audio is active
-      if (optAudioSync && audioState.presence > 0.002) {
+      // Subtle music bass-thump zoom breathing ONLY when bundle.audioReactive?.supported is true
+      if (vizCfg.allowCameraBassThump && audioState.presence > 0.002) {
         const thump = (audioState.bass * 0.008 + audioState.beat * 0.009) * audioState.presence;
         zoom += thump;
       }
@@ -2109,7 +2987,7 @@ void main() {
     }
 
     function resolveLayerAudioEnergy(audioCfg) {
-      if (!optAudioSync || audioState.presence <= 0.002 || !audioCfg || audioCfg.reactive === false) {
+      if (!vizCfg.sceneAudioAllowed || audioState.presence <= 0.002 || !audioCfg || audioCfg.reactive === false) {
         return 0;
       }
       const band = String(audioCfg.band || 'bass').toLowerCase();
@@ -2127,6 +3005,177 @@ void main() {
       return clamp(raw * weight * audioState.presence, 0, 1.5);
     }
 
+    function resolveEffectBandEnergy(band, aBass, aMid, aTreble, aBeat, aRms) {
+      if (band === 'mid') return aMid;
+      if (band === 'treble') return aTreble;
+      if (band === 'beat') return aBeat;
+      if (band === 'rms') return aRms;
+      return aBass;
+    }
+
+    function renderAuthoredWidgets(cam, aBass, aBeat, aRms) {
+      if (authoredWidgets.length === 0 || audioState.presence <= 0.002) return;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, cw, ch);
+      gl.disable(gl.CULL_FACE);
+
+      let audioTexReady = false;
+      for (let wi = 0; wi < authoredWidgets.length; wi++) {
+        const w = authoredWidgets[wi];
+        if (w.kind === 'shader-bars') {
+          if (!shaderBarsProg || !sbLoc || w.opacity <= 0.002) continue;
+          if (!audioTexReady) {
+            uploadAudioTexture();
+            audioTexReady = true;
+          }
+          const blendCode = setBlendMode(w.blending);
+          const camDx = cam.parallaxDx * w.parallaxDepth[0] + cam.shakeDx;
+          const camDy = cam.parallaxDy * w.parallaxDepth[1] + cam.shakeDy;
+
+          gl.useProgram(shaderBarsProg);
+          gl.bindVertexArray(layerVao);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, audioTex);
+
+          if (sbLoc.uOrtho) gl.uniform2f(sbLoc.uOrtho, orthoW, orthoH);
+          if (sbLoc.uOrigin) gl.uniform2f(sbLoc.uOrigin, w.origin[0], w.origin[1]);
+          if (sbLoc.uSize) gl.uniform2f(sbLoc.uSize, w.size[0], w.size[1]);
+          if (sbLoc.uScale) gl.uniform2f(sbLoc.uScale, w.scale[0], w.scale[1]);
+          if (sbLoc.uRotation) gl.uniform1f(sbLoc.uRotation, w.rotation);
+          if (sbLoc.uAnchorOffset) gl.uniform2f(sbLoc.uAnchorOffset, w.anchor[0], w.anchor[1]);
+          if (sbLoc.uCamOffset) gl.uniform2f(sbLoc.uCamOffset, camDx, camDy);
+          if (sbLoc.uCamZoom) gl.uniform1f(sbLoc.uCamZoom, cam.zoom);
+          if (sbLoc.uAudioTex) gl.uniform1i(sbLoc.uAudioTex, 0);
+          if (sbLoc.uTime) gl.uniform1f(sbLoc.uTime, elapsed);
+          if (sbLoc.uShapeMode) gl.uniform1i(sbLoc.uShapeMode, w.shapeMode);
+          if (sbLoc.uSmoothCurve) gl.uniform1f(sbLoc.uSmoothCurve, w.smoothCurve ? 1.0 : 0.0);
+          if (sbLoc.uBarCount) gl.uniform1f(sbLoc.uBarCount, w.barCount);
+          if (sbLoc.uBarSpacing) gl.uniform1f(sbLoc.uBarSpacing, w.barSpacing);
+          if (sbLoc.uBounds) gl.uniform2f(sbLoc.uBounds, w.bounds[0], w.bounds[1]);
+          if (sbLoc.uCircleAngles) gl.uniform2f(sbLoc.uCircleAngles, w.circleAngles[0], w.circleAngles[1]);
+          if (sbLoc.uResolutionBins) gl.uniform1f(sbLoc.uResolutionBins, w.resolution);
+          if (sbLoc.uColorA) gl.uniform3f(sbLoc.uColorA, w.colorA[0], w.colorA[1], w.colorA[2]);
+          if (sbLoc.uColorB) gl.uniform3f(sbLoc.uColorB, w.colorB[0], w.colorB[1], w.colorB[2]);
+          if (sbLoc.uUseGradient) gl.uniform1f(sbLoc.uUseGradient, w.useGradient ? 1.0 : 0.0);
+          if (sbLoc.uRainbow) gl.uniform1f(sbLoc.uRainbow, w.rainbow ? 1.0 : 0.0);
+          if (sbLoc.uOpacity) gl.uniform1f(sbLoc.uOpacity, clamp(w.opacity * audioState.presence, 0, 1));
+          if (sbLoc.uBlendMode) gl.uniform1i(sbLoc.uBlendMode, blendCode);
+          if (sbLoc.uTransMode) gl.uniform1i(sbLoc.uTransMode, w.transCode);
+          if (sbLoc.uClipLow) gl.uniform1f(sbLoc.uClipLow, w.clipLow ? 1.0 : 0.0);
+          if (sbLoc.uClipHigh) gl.uniform1f(sbLoc.uClipHigh, w.clipHigh ? 1.0 : 0.0);
+          if (sbLoc.uAntiAlias) gl.uniform1f(sbLoc.uAntiAlias, w.antiAlias ? 1.0 : 0.0);
+          if (sbLoc.uAASmoothness) gl.uniform2f(sbLoc.uAASmoothness, w.aaSmoothness[0], w.aaSmoothness[1]);
+          if (sbLoc.uLineThickness) gl.uniform1f(sbLoc.uLineThickness, w.lineThickness);
+          if (sbLoc.uAmplitude) gl.uniform1f(sbLoc.uAmplitude, w.amplitude);
+          if (sbLoc.uAudioBass) gl.uniform1f(sbLoc.uAudioBass, aBass);
+          if (sbLoc.uAudioBeat) gl.uniform1f(sbLoc.uAudioBeat, aBeat);
+          if (sbLoc.uAudioRms) gl.uniform1f(sbLoc.uAudioRms, aRms);
+
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        } else if (w.kind === 'scripted-bars') {
+          if (!scriptedBarProg || !scbLoc || w.bars.length === 0) continue;
+          gl.useProgram(scriptedBarProg);
+          gl.bindVertexArray(particleVao);
+          if (scbLoc.uOrtho) gl.uniform2f(scbLoc.uOrtho, orthoW, orthoH);
+          if (scbLoc.uCamZoom) gl.uniform1f(scbLoc.uCamZoom, cam.zoom);
+
+          let outIdx = 0;
+          let quadCount = 0;
+          let batchBlend = null;
+          let batchPx = 0;
+          let batchPy = 0;
+
+          const flushBatch = () => {
+            if (quadCount <= 0) return;
+            const blendCode = setBlendMode(batchBlend || 'normal');
+            if (scbLoc.uBlendMode) gl.uniform1i(scbLoc.uBlendMode, blendCode);
+            if (scbLoc.uCamOffset) {
+              gl.uniform2f(
+                scbLoc.uCamOffset,
+                cam.parallaxDx * batchPx + cam.shakeDx,
+                cam.parallaxDy * batchPy + cam.shakeDy
+              );
+            }
+            gl.bindBuffer(gl.ARRAY_BUFFER, particleVbo);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, particleScratch.subarray(0, quadCount * 6 * 8));
+            gl.drawArrays(gl.TRIANGLES, 0, quadCount * 6);
+            outIdx = 0;
+            quadCount = 0;
+          };
+
+          const bars = w.bars;
+          for (let bi = 0; bi < bars.length; bi++) {
+            const b = bars[bi];
+            const lo = Math.min(b.minScale, b.maxScale);
+            const hi = Math.max(b.minScale, b.maxScale);
+            const dynScale = clamp(b.minScale + b.smoothValue * (b.maxScale - b.minScale), lo, hi);
+            const sx = b.axis === 'x' ? b.scale[0] * dynScale : b.scale[0];
+            const sy = b.axis === 'y' ? b.scale[1] * dynScale : b.scale[1];
+            const effAlpha = clamp(b.alpha * audioState.presence, 0, 1);
+            if (Math.abs(b.size[0] * sx) < 0.25 || Math.abs(b.size[1] * sy) < 0.25 || effAlpha <= 0.002) {
+              continue;
+            }
+
+            if (
+              quadCount > 0 &&
+              (quadCount >= MAX_PARTICLES_PER_SYS ||
+                b.blending !== batchBlend ||
+                b.parallaxDepth[0] !== batchPx ||
+                b.parallaxDepth[1] !== batchPy)
+            ) {
+              flushBatch();
+            }
+            if (quadCount === 0) {
+              batchBlend = b.blending;
+              batchPx = b.parallaxDepth[0];
+              batchPy = b.parallaxDepth[1];
+            }
+
+            const x0 = (-0.5 + b.anchor[0]) * b.size[0] * sx;
+            const x1 = (0.5 + b.anchor[0]) * b.size[0] * sx;
+            const y0 = (-0.5 + b.anchor[1]) * b.size[1] * sy;
+            const y1 = (0.5 + b.anchor[1]) * b.size[1] * sy;
+            const c = Math.cos(b.rotation);
+            const s = Math.sin(b.rotation);
+            const ox = b.origin[0];
+            const oy = b.origin[1];
+
+            const tlx = ox + x0 * c - y0 * s;
+            const tly = oy + x0 * s + y0 * c;
+            const trx = ox + x1 * c - y0 * s;
+            const tryy = oy + x1 * s + y0 * c;
+            const blx = ox + x0 * c - y1 * s;
+            const bly = oy + x0 * s + y1 * c;
+            const brx = ox + x1 * c - y1 * s;
+            const bry = oy + x1 * s + y1 * c;
+
+            const r = b.color[0];
+            const g = b.color[1];
+            const bl = b.color[2];
+            const isHoriz = b.axis === 'x';
+            const uvTLu = isHoriz ? 0 : 0;
+            const uvTLv = isHoriz ? 0 : 1;
+            const uvBLu = isHoriz ? 1 : 0;
+            const uvBLv = isHoriz ? 0 : 0;
+            const uvTRu = isHoriz ? 0 : 1;
+            const uvTRv = isHoriz ? 1 : 1;
+            const uvBRu = isHoriz ? 1 : 1;
+            const uvBRv = isHoriz ? 1 : 0;
+
+            particleScratch[outIdx++] = tlx; particleScratch[outIdx++] = tly; particleScratch[outIdx++] = uvTLu; particleScratch[outIdx++] = uvTLv; particleScratch[outIdx++] = r; particleScratch[outIdx++] = g; particleScratch[outIdx++] = bl; particleScratch[outIdx++] = effAlpha;
+            particleScratch[outIdx++] = blx; particleScratch[outIdx++] = bly; particleScratch[outIdx++] = uvBLu; particleScratch[outIdx++] = uvBLv; particleScratch[outIdx++] = r; particleScratch[outIdx++] = g; particleScratch[outIdx++] = bl; particleScratch[outIdx++] = effAlpha;
+            particleScratch[outIdx++] = trx; particleScratch[outIdx++] = tryy; particleScratch[outIdx++] = uvTRu; particleScratch[outIdx++] = uvTRv; particleScratch[outIdx++] = r; particleScratch[outIdx++] = g; particleScratch[outIdx++] = bl; particleScratch[outIdx++] = effAlpha;
+
+            particleScratch[outIdx++] = trx; particleScratch[outIdx++] = tryy; particleScratch[outIdx++] = uvTRu; particleScratch[outIdx++] = uvTRv; particleScratch[outIdx++] = r; particleScratch[outIdx++] = g; particleScratch[outIdx++] = bl; particleScratch[outIdx++] = effAlpha;
+            particleScratch[outIdx++] = blx; particleScratch[outIdx++] = bly; particleScratch[outIdx++] = uvBLu; particleScratch[outIdx++] = uvBLv; particleScratch[outIdx++] = r; particleScratch[outIdx++] = g; particleScratch[outIdx++] = bl; particleScratch[outIdx++] = effAlpha;
+            particleScratch[outIdx++] = brx; particleScratch[outIdx++] = bry; particleScratch[outIdx++] = uvBRu; particleScratch[outIdx++] = uvBRv; particleScratch[outIdx++] = r; particleScratch[outIdx++] = g; particleScratch[outIdx++] = bl; particleScratch[outIdx++] = effAlpha;
+            quadCount++;
+          }
+          flushBatch();
+        }
+      }
+    }
+
     function renderFrame(dt) {
       if (disposed || gl.isContextLost()) return;
       if (!optSceneMotion) {
@@ -2141,6 +3190,8 @@ void main() {
       mouseSmoothY += (mouseTargetY - mouseSmoothY) * smoothK;
 
       stepAudio(dt);
+
+      const sceneAudioState = vizCfg.sceneAudioAllowed ? audioState : SILENT_AUDIO;
 
       for (const layer of layers) {
         if (layer.spritesheet && layer.spritesheet.frames.length > 1) {
@@ -2158,15 +3209,20 @@ void main() {
       }
 
       for (const ps of particleSystems) {
-        ps.step(dt, elapsed, audioState);
+        ps.step(dt, elapsed, sceneAudioState);
       }
 
       const cam = computeCameraTransform(elapsed);
-      const aBass = optAudioSync ? audioState.bass * audioState.presence : 0;
-      const aMid = optAudioSync ? audioState.mid * audioState.presence : 0;
-      const aTreble = optAudioSync ? audioState.treble * audioState.presence : 0;
-      const aBeat = optAudioSync ? audioState.beat * audioState.presence : 0;
-      const aRms = optAudioSync ? audioState.rms * audioState.presence : 0;
+      const aBass = vizCfg.sceneAudioAllowed ? audioState.bass * audioState.presence : 0;
+      const aMid = vizCfg.sceneAudioAllowed ? audioState.mid * audioState.presence : 0;
+      const aTreble = vizCfg.sceneAudioAllowed ? audioState.treble * audioState.presence : 0;
+      const aBeat = vizCfg.sceneAudioAllowed ? audioState.beat * audioState.presence : 0;
+      const aRms = vizCfg.sceneAudioAllowed ? audioState.rms * audioState.presence : 0;
+      const vizBass = optAudioSync ? audioState.bass * audioState.presence : 0;
+      const vizMid = optAudioSync ? audioState.mid * audioState.presence : 0;
+      const vizTreble = optAudioSync ? audioState.treble * audioState.presence : 0;
+      const vizBeat = optAudioSync ? audioState.beat * audioState.presence : 0;
+      const vizRms = optAudioSync ? audioState.rms * audioState.presence : 0;
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, cw, ch);
@@ -2229,6 +3285,13 @@ void main() {
             }
             if (fxProg.uParams) {
               gl.uniform4f(fxProg.uParams, fx.p0, fx.p1, fx.p2, fx.p3);
+            }
+            if (fxProg.uParams2) {
+              gl.uniform4f(fxProg.uParams2, fx.q0, fx.q1, fx.q2, fx.q3);
+            }
+            if (fxProg.uAudioParams) {
+              const bandEnergy = resolveEffectBandEnergy(fx.audioBand, aBass, aMid, aTreble, aBeat, aRms);
+              gl.uniform4f(fxProg.uAudioParams, bandEnergy, fx.audioBoundsLo, fx.audioBoundsHi, fx.audioExponent);
             }
             if (fxProg.uAudioBass) gl.uniform1f(fxProg.uAudioBass, aBass);
             if (fxProg.uAudioMid) gl.uniform1f(fxProg.uAudioMid, aMid);
@@ -2294,7 +3357,7 @@ void main() {
         for (let pi = 0; pi < particleSystems.length; pi++) {
           const ps = particleSystems[pi];
           if (!ps.texture) continue;
-          const quadCount = ps.fillVertices(particleScratch, audioState);
+          const quadCount = ps.fillVertices(particleScratch, sceneAudioState);
           if (quadCount <= 0) continue;
 
           if (partLoc.uCamOffset) {
@@ -2314,8 +3377,11 @@ void main() {
         }
       }
 
-      // Render translucent WebGL2 Audio Visualizer overlay when audio is active
-      if (audioVizProg && vizLoc && vizCfg.modeCode > 0 && audioState.presence > 0.002) {
+      // Render authored per-wallpaper WebGL2 audioWidgets[] in world ortho space (NEVER stacked with generic overlay!)
+      if (vizCfg.renderAuthored && authoredWidgets.length > 0 && audioState.presence > 0.002) {
+        renderAuthoredWidgets(cam, vizBass, vizBeat, vizRms);
+      } else if (audioVizProg && vizLoc && !vizCfg.renderAuthored && vizCfg.modeCode > 0 && audioState.presence > 0.002) {
+        // Render fullscreen generic WebGL2 Audio Visualizer overlay ONLY for explicit user override or legacy fallback
         uploadAudioTexture();
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, cw, ch);
@@ -2335,11 +3401,11 @@ void main() {
         if (vizLoc.uOpacity) gl.uniform1f(vizLoc.uOpacity, clamp(audioState.presence * vizCfg.intensity, 0, 1));
         if (vizLoc.uColorA) gl.uniform3f(vizLoc.uColorA, vizCfg.colorA[0], vizCfg.colorA[1], vizCfg.colorA[2]);
         if (vizLoc.uColorB) gl.uniform3f(vizLoc.uColorB, vizCfg.colorB[0], vizCfg.colorB[1], vizCfg.colorB[2]);
-        if (vizLoc.uAudioBass) gl.uniform1f(vizLoc.uAudioBass, aBass);
-        if (vizLoc.uAudioMid) gl.uniform1f(vizLoc.uAudioMid, aMid);
-        if (vizLoc.uAudioTreble) gl.uniform1f(vizLoc.uAudioTreble, aTreble);
-        if (vizLoc.uAudioBeat) gl.uniform1f(vizLoc.uAudioBeat, aBeat);
-        if (vizLoc.uAudioRms) gl.uniform1f(vizLoc.uAudioRms, aRms);
+        if (vizLoc.uAudioBass) gl.uniform1f(vizLoc.uAudioBass, vizBass);
+        if (vizLoc.uAudioMid) gl.uniform1f(vizLoc.uAudioMid, vizMid);
+        if (vizLoc.uAudioTreble) gl.uniform1f(vizLoc.uAudioTreble, vizTreble);
+        if (vizLoc.uAudioBeat) gl.uniform1f(vizLoc.uAudioBeat, vizBeat);
+        if (vizLoc.uAudioRms) gl.uniform1f(vizLoc.uAudioRms, vizRms);
         if (vizLoc.uMouse) gl.uniform2f(vizLoc.uMouse, mouseSmoothX, mouseSmoothY);
 
         gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -2440,6 +3506,8 @@ void main() {
         if (!optAudioSync) {
           targetAudioActive = false;
           targetBands.fill(0);
+          targetBandsL.fill(0);
+          targetBandsR.fill(0);
         }
       }
       if (next.audioSensitivity !== undefined) {
@@ -2488,6 +3556,8 @@ void main() {
         effectCount,
         particleSystemCount: particleSystems.length,
         activeParticles,
+        authoredWidgetCount: authoredWidgets.length,
+        activeAudioStyle: vizCfg.activeAudioStyle,
         framesRendered,
         running,
         paused: explicitPaused,
@@ -2513,6 +3583,7 @@ void main() {
       try {
         for (const tex of ownedTextures) gl.deleteTexture(tex);
         ownedTextures.length = 0;
+        authoredWidgets.length = 0;
         assetTextureCache.clear();
         proceduralTextures.clear();
         gl.deleteFramebuffer(pingFbo.fbo);
@@ -2526,6 +3597,8 @@ void main() {
         gl.deleteProgram(compositeProg);
         gl.deleteProgram(particleProg);
         if (audioVizProg) gl.deleteProgram(audioVizProg);
+        if (shaderBarsProg) gl.deleteProgram(shaderBarsProg);
+        if (scriptedBarProg) gl.deleteProgram(scriptedBarProg);
         for (const entry of effectPrograms.values()) gl.deleteProgram(entry.prog);
         effectPrograms.clear();
         gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -2576,9 +3649,57 @@ void main() {
         const maskTex = maskUrls[0] ? assetTextureCache.get(`${maskUrls[0]}|0`) || null : null;
         const flowTex = flowUrls[0] ? assetTextureCache.get(`${flowUrls[0]}|0`) || null : null;
         const audioCfg = fx.audio && typeof fx.audio === 'object' ? fx.audio : null;
+        const audioReactiveFlag = audioCfg ? audioCfg.reactive === true : false;
         const audioWeight = audioCfg
           ? (audioCfg.reactive === false ? 0 : clamp(num(audioCfg.weight, defaultAudioWeightForEffect(normType)), 0, 2.0))
           : defaultAudioWeightForEffect(normType);
+        const audioBand = String(audioCfg?.band || 'bass').trim().toLowerCase();
+        const rawAudioBounds = Array.isArray(audioCfg?.bounds) && audioCfg.bounds.length >= 2 ? audioCfg.bounds : [0.05, 1.0];
+        const audioBoundsLo = clamp(num(rawAudioBounds[0], 0.05), 0, 0.9);
+        const audioBoundsHi = clamp(num(rawAudioBounds[1], 1.0), audioBoundsLo + 0.05, 1.5);
+        const audioExponent = clamp(num(audioCfg?.exponent, 1.0), 0.15, 4.0);
+
+        let p0 = num(pObj.p0, 0);
+        let p1 = num(pObj.p1, 0);
+        let p2 = num(pObj.p2, 0);
+        let p3 = num(pObj.p3, 0);
+        let q0 = 0;
+        let q1 = 0;
+        let q2 = 0;
+        let q3 = 0;
+
+        if (normType === 'pulse') {
+          const th = parseColorToRgb01(pObj.tintHigh !== undefined ? pObj.tintHigh : pObj.tinthigh);
+          const tl = parseColorToRgb01(pObj.tintLow !== undefined ? pObj.tintLow : pObj.tintlow);
+          if (th || tl) {
+            p0 = th ? th[0] : 1.0;
+            p1 = th ? th[1] : 1.0;
+            p2 = th ? th[2] : 1.0;
+            p3 = audioReactiveFlag ? 2.0 : 1.0;
+            q0 = tl ? tl[0] : 1.0;
+            q1 = tl ? tl[1] : 1.0;
+            q2 = tl ? tl[2] : 1.0;
+            q3 = num(pObj.blendMode, 9);
+          } else if (audioReactiveFlag) {
+            p3 = -1.0;
+          }
+        } else if (normType === 'chromatic') {
+          p0 = num(pObj.rOffset !== undefined ? pObj.rOffset : pObj.redOffset, 0.01);
+          p1 = num(pObj.gOffset !== undefined ? pObj.gOffset : pObj.greenOffset, -0.01);
+          p2 = num(pObj.bOffset !== undefined ? pObj.bOffset : pObj.blueOffset, -0.02);
+          p3 = clamp(num(pObj.opacity !== undefined ? pObj.opacity : pObj.alpha, 1.0), 0, 1);
+          q0 = num(pObj.shiftSpeed, 0.005);
+          q1 = num(pObj.pointerSpeed, 0.0);
+          q2 = num(pObj.blendMode, 0);
+          q3 = audioReactiveFlag ? 1.0 : 0.0;
+        } else if (normType === 'tint' && p0 === 0 && p1 === 0 && p2 === 0) {
+          const tc = parseColorToRgb01(pObj.color !== undefined ? pObj.color : pObj.tintHigh);
+          if (tc) {
+            p0 = tc[0];
+            p1 = tc[1];
+            p2 = tc[2];
+          }
+        }
 
         fxList.push({
           type: normType,
@@ -2591,10 +3712,18 @@ void main() {
           flowTex,
           maskRect: computeMaskUvRect(fx, layerForMask, orthoW, orthoH),
           audioWeight,
-          p0: num(pObj.p0, 0),
-          p1: num(pObj.p1, 0),
-          p2: num(pObj.p2, 0),
-          p3: num(pObj.p3, 0),
+          audioBand,
+          audioBoundsLo,
+          audioBoundsHi,
+          audioExponent,
+          p0,
+          p1,
+          p2,
+          p3,
+          q0,
+          q1,
+          q2,
+          q3,
         });
       }
       return fxList;

@@ -80,8 +80,25 @@
       contextMeter: 'Thanh Context',
       modelLogos: 'Logo các Model',
       animatedLogo: 'Logo A đa sắc động',
+      homeStatsCard: 'Bảng thống kê trang chủ',
       wallpaperOn: 'Bật hình nền',
       audioSync: 'Đồng bộ nhạc',
+      audioNativeFmt: 'Gốc: {style}',
+      audioManualFmt: 'Thủ công: {style}',
+      audioNotSupported: 'Hình nền này không hỗ trợ',
+      audioStyles: {
+        bars: 'Cột sóng nhạc',
+        ring: 'Vòng sóng nhạc',
+        wave: 'Sóng âm thanh',
+        'scripted-bars': 'EQ tùy biến',
+        'effects-only': 'Hiệu ứng nhạc',
+        'web-audio': 'Âm thanh Web',
+      },
+      audioViz: {
+        bars: 'Cột sóng',
+        ring: 'Vòng tròn',
+        glow: 'Ánh sáng',
+      },
       sceneMotion: 'Chuyển động cảnh',
       wpOpacity: 'Độ rõ nền',
       wpBlur: 'Làm mờ nền',
@@ -137,8 +154,25 @@
       contextMeter: 'Context Meter',
       modelLogos: 'Model Logos',
       animatedLogo: 'Animated A Logo',
+      homeStatsCard: 'Home Usage Stats',
       wallpaperOn: 'Wallpaper Backdrop',
       audioSync: 'Music Sync',
+      audioNativeFmt: 'Native: {style}',
+      audioManualFmt: 'Manual: {style}',
+      audioNotSupported: 'Not supported by this wallpaper',
+      audioStyles: {
+        bars: 'Audio Bars',
+        ring: 'Audio Ring',
+        wave: 'Audio Wave',
+        'scripted-bars': 'Custom EQ',
+        'effects-only': 'Audio Effects',
+        'web-audio': 'Web Audio',
+      },
+      audioViz: {
+        bars: 'Bars',
+        ring: 'Ring',
+        glow: 'Glow',
+      },
       sceneMotion: 'Live Motion',
       wpOpacity: 'Opacity',
       wpBlur: 'Blur',
@@ -194,8 +228,25 @@
       contextMeter: '上下文计量',
       modelLogos: '模型图标',
       animatedLogo: '彩色动态 A 标志',
+      homeStatsCard: '首页统计看板',
       wallpaperOn: '启用背景壁纸',
       audioSync: '音乐律动',
+      audioNativeFmt: '原生：{style}',
+      audioManualFmt: '手动：{style}',
+      audioNotSupported: '此壁纸不支持',
+      audioStyles: {
+        bars: '频谱柱',
+        ring: '音频光环',
+        wave: '音频波形',
+        'scripted-bars': '定制均衡器',
+        'effects-only': '音频特效',
+        'web-audio': '网页音频',
+      },
+      audioViz: {
+        bars: '频谱柱',
+        ring: '光环',
+        glow: '辉光',
+      },
       sceneMotion: '动态场景',
       wpOpacity: '不透明度',
       wpBlur: '模糊度',
@@ -251,8 +302,25 @@
       contextMeter: 'Medidor de contexto',
       modelLogos: 'Logos de modelos',
       animatedLogo: 'Logo A animado',
+      homeStatsCard: 'Estadísticas de inicio',
       wallpaperOn: 'Fondo de pantalla',
       audioSync: 'Sincronizar música',
+      audioNativeFmt: 'Nativo: {style}',
+      audioManualFmt: 'Manual: {style}',
+      audioNotSupported: 'No compatible con este fondo',
+      audioStyles: {
+        bars: 'Barras de audio',
+        ring: 'Anillo de audio',
+        wave: 'Onda de audio',
+        'scripted-bars': 'EQ personalizado',
+        'effects-only': 'Efectos de audio',
+        'web-audio': 'Audio Web',
+      },
+      audioViz: {
+        bars: 'Barras',
+        ring: 'Anillo',
+        glow: 'Brillo',
+      },
       sceneMotion: 'Escena viva',
       wpOpacity: 'Opacidad',
       wpBlur: 'Desenfoque',
@@ -308,8 +376,25 @@
       contextMeter: 'Jauge de contexte',
       modelLogos: 'Logos modèles',
       animatedLogo: 'Logo A animé',
+      homeStatsCard: 'Statistiques d’accueil',
       wallpaperOn: 'Arrière-plan',
       audioSync: 'Synchro musique',
+      audioNativeFmt: 'Natif : {style}',
+      audioManualFmt: 'Manuel : {style}',
+      audioNotSupported: 'Non pris en charge par ce fond',
+      audioStyles: {
+        bars: 'Barres audio',
+        ring: 'Anneau audio',
+        wave: 'Onde audio',
+        'scripted-bars': 'EQ personnalisé',
+        'effects-only': 'Effets audio',
+        'web-audio': 'Audio Web',
+      },
+      audioViz: {
+        bars: 'Barres',
+        ring: 'Anneau',
+        glow: 'Halo',
+      },
       sceneMotion: 'Scène animée',
       wpOpacity: 'Opacité',
       wpBlur: 'Flou',
@@ -365,8 +450,25 @@
       contextMeter: 'कॉन्टेक्स्ट मीटर',
       modelLogos: 'मॉडल लोगो',
       animatedLogo: 'एनिमेटेड A लोगो',
+      homeStatsCard: 'होम उपयोग आँकड़े',
       wallpaperOn: 'वॉलपेपर बैकड्रॉप',
       audioSync: 'म्यूज़िक सिंक',
+      audioNativeFmt: 'नेटिव: {style}',
+      audioManualFmt: 'मैनुअल: {style}',
+      audioNotSupported: 'इस वॉलपेपर द्वारा समर्थित नहीं',
+      audioStyles: {
+        bars: 'ऑडियो बार्स',
+        ring: 'ऑडियो रिंग',
+        wave: 'ऑडियो वेव',
+        'scripted-bars': 'कस्टम EQ',
+        'effects-only': 'ऑडियो इफ़ेक्ट्स',
+        'web-audio': 'वेब ऑडियो',
+      },
+      audioViz: {
+        bars: 'बार्स',
+        ring: 'रिंग',
+        glow: 'ग्लो',
+      },
       sceneMotion: 'लाइव मोशन',
       wpOpacity: 'अपारदर्शिता',
       wpBlur: 'ब्लर',
@@ -734,7 +836,7 @@
   const DIRTY_FRAMING = 1 << 5;
   const DIRTY_TERMINAL = 1 << 6;
   const DIRTY_FRAME_MASK = DIRTY_HOST | DIRTY_HOLE | DIRTY_FRAMING | DIRTY_MENU | DIRTY_TERMINAL;
-  const OWN_ANCESTOR_SEL = `#${PANEL_HOST_ID},#${TELEMETRY_WRAP_ID},#${BELOW_COMPOSER_BAR_ID},#${CONTEXT_POPOVER_ID},#${MODEL_QUOTA_BAR_ID},.ag-atelier-inline-drawer,#${WALLPAPER_ID}`;
+  const OWN_ANCESTOR_SEL = `#${PANEL_HOST_ID},#ag-atelier-home-stats-host,#${TELEMETRY_WRAP_ID},#${BELOW_COMPOSER_BAR_ID},#${CONTEXT_POPOVER_ID},#${MODEL_QUOTA_BAR_ID},.ag-atelier-inline-drawer,#${WALLPAPER_ID}`;
   const XTERM_ANCESTOR_SEL = '.xterm,[class*="xterm"]';
   const TERMINAL_ANCESTOR_SEL = '.xterm,[class*="xterm"],[data-testid^="terminal-"],[data-testid*="terminal"]';
   const TERMINAL_PRESENT_SEL = '.xterm,[data-testid="terminal-tab-surface"],[data-testid="terminal-active"]';
@@ -774,6 +876,7 @@
   let auxSashDragSplit = null;
   let lastDockedState = null;
   let lastCtxMeterSig = '';
+  let lastHomeStatsSig = '';
   let wpSwapSeq = 0;
   const spriteControllers = new WeakMap();
   const activeSpriteControllers = new Set();
@@ -1568,6 +1671,29 @@
     syncWallpaperHtmlAttr();
     syncHiddenEcoState();
     syncVideoPlayback();
+    syncHomeStatsWidget();
+  }
+
+  function syncHomeStatsWidget(force = false) {
+    const cfg = state.config;
+    if (isDestroyed || !cfg) return;
+    try {
+      const widget = G.__AG_ATELIER_HOME_STATS__;
+      if (!widget || typeof widget.update !== 'function') return;
+      const opts = {
+        enabled: cfg.ui?.homeStatsCard !== false,
+        studioUrl: state.studioUrl || '',
+        language: cfg.ui?.language || 'en',
+        appearance: resolveEffectiveAppearance(),
+        accentColor: resolveActiveAccentHex(),
+      };
+      const sig = `${opts.enabled ? 1 : 0}|${opts.studioUrl}|${opts.language}|${opts.appearance}|${opts.accentColor}`;
+      if (!force && sig === lastHomeStatsSig) return;
+      lastHomeStatsSig = sig;
+      widget.update(opts);
+    } catch {
+      // Non-fatal home stats widget sync error
+    }
   }
 
   function isDesktopBackdropConfig(wpCfg) {
@@ -1746,6 +1872,28 @@
     }
   }
 
+  function resolveWallpaperAudioStyle(wp) {
+    if (!wp || wp.supportsAudioSync !== true) return 'none';
+    const raw = typeof wp.audioMeta?.style === 'string' ? wp.audioMeta.style.trim().toLowerCase() : '';
+    if (
+      raw === 'bars' ||
+      raw === 'ring' ||
+      raw === 'wave' ||
+      raw === 'scripted-bars' ||
+      raw === 'effects-only' ||
+      raw === 'web-audio'
+    ) {
+      return raw;
+    }
+    if (wp.kind === 'web' || wp.type === 'web') return 'web-audio';
+    const vt = typeof wp.audioMeta?.visualizerType === 'string' ? wp.audioMeta.visualizerType.trim().toLowerCase() : '';
+    if (vt === 'ring') return 'ring';
+    if (vt === 'wave') return 'wave';
+    if (vt === 'pulse' || vt === 'glow') return 'effects-only';
+    if (vt === 'bars') return 'bars';
+    return 'bars';
+  }
+
   function resolveOverlayVisualizerMode(cfg, wp) {
     if (!cfg?.wallpaper?.enabled || !wp || cfg.wallpaper.audioSync === false) return 'off';
     if (activeSceneLiveCtrl && typeof activeSceneLiveCtrl.isWebglActive === 'function' && activeSceneLiveCtrl.isWebglActive()) {
@@ -1753,7 +1901,11 @@
     }
     const vis = cfg.wallpaper.audioVisualizer || 'auto';
     if (vis === 'bars' || vis === 'ring' || vis === 'glow') return vis;
-    if (vis === 'auto' && wp.kind !== 'web' && (wp.supportsAudioSync || wp.audioMeta?.supported)) {
+    if (vis === 'auto' && wp.supportsAudioSync === true && wp.kind !== 'web') {
+      const style = resolveWallpaperAudioStyle(wp);
+      if (style === 'none' || style === 'effects-only' || style === 'web-audio') return 'off';
+      if (style === 'ring') return 'ring';
+      if (style === 'bars' || style === 'scripted-bars' || style === 'wave') return 'bars';
       const hint = wp.audioMeta?.visualizerType;
       if (hint === 'none') return 'off';
       if (hint === 'ring') return 'ring';
@@ -1978,20 +2130,20 @@
     audioOverlayCtrl.setConfig(mode, wpColor, 1.0);
   }
 
-  function shouldConnectAudioStream() {
-    if (isDestroyed || !G.EventSource || !state.studioUrl) return false;
-    const cfg = state.config;
-    const wp = getActiveWallpaper();
+  function shouldStreamAudio(cfg, wp) {
     if (!cfg?.wallpaper?.enabled || !wp) return false;
     if (cfg.wallpaper.audioSync === false) return false;
+    const vis = cfg.wallpaper.audioVisualizer || 'auto';
+    if (vis === 'bars' || vis === 'ring' || vis === 'glow') return true;
+    if (wp.supportsAudioSync === true) return true;
+    return false;
+  }
+
+  function shouldConnectAudioStream() {
+    if (isDestroyed || !G.EventSource || !state.studioUrl) return false;
     if (G.document.hidden) return false;
     if (shouldPauseWallpaperPlayback()) return false;
-    const vis = cfg.wallpaper.audioVisualizer || 'auto';
-    const wpSupportsAudio = Boolean(wp.supportsAudioSync || wp.audioMeta?.supported || wp.kind === 'web');
-    if (wpSupportsAudio) return true;
-    if (vis === 'bars' || vis === 'ring' || vis === 'glow') return true;
-    if (wp.kind === 'scene-live' && vis !== 'off') return true;
-    return false;
+    return shouldStreamAudio(state.config, getActiveWallpaper());
   }
 
   function dispatchAudioFrame(frame) {
@@ -2786,6 +2938,7 @@
           // AudioSyncService already scales /api/audio/stream frames by cfg.wallpaper.audioSensitivity
           audioSensitivity: 1.0,
           audioVisualizer: curCfg?.wallpaper?.audioVisualizer || 'auto',
+          supportsAudioSync: wp.supportsAudioSync === true,
           audioMeta: wp.audioMeta || null,
           accentColor: resolveActiveAccentHex(),
           startPaused: shouldPauseWallpaperPlayback() || curCfg?.wallpaper?.sceneMotion === false,
@@ -2838,7 +2991,7 @@
             const motionOn = state.config?.wallpaper?.sceneMotion !== false;
             glSlot.style.opacity = motionOn ? '1' : '0';
             liveController.syncPlayState();
-            if (lastAudioFrame && typeof engineCtrl?.setAudioFrame === 'function') {
+            if (lastAudioFrame && shouldStreamAudio(state.config, wp) && typeof engineCtrl?.setAudioFrame === 'function') {
               engineCtrl.setAudioFrame(lastAudioFrame);
             }
             syncAudioOverlay();
@@ -2879,6 +3032,8 @@
           }
           if (engineCtrl) {
             if (typeof engineCtrl.setOptions === 'function') {
+              const latestWp = getActiveWallpaper();
+              const metaWp = latestWp && latestWp.id === wp.id ? latestWp : wp;
               engineCtrl.setOptions({
                 sceneMotion: motionOn,
                 parallax: curCfg?.wallpaper?.parallax !== false,
@@ -2887,7 +3042,8 @@
                 // AudioSyncService already scales /api/audio/stream frames by cfg.wallpaper.audioSensitivity
                 audioSensitivity: 1.0,
                 audioVisualizer: curCfg?.wallpaper?.audioVisualizer || 'auto',
-                audioMeta: wp.audioMeta || null,
+                supportsAudioSync: metaWp.supportsAudioSync === true,
+                audioMeta: metaWp.audioMeta || null,
                 accentColor: resolveActiveAccentHex(),
               });
             }
@@ -6039,6 +6195,40 @@
           }
           .m3-switch:active .m3-switch-thumb { width: 21px; height: 21px; }
           .m3-switch[aria-checked="true"]:active .m3-switch-thumb { width: 22px; height: 22px; transform: translate3d(14px, -50%, 0); }
+          .m3-switch:disabled {
+            cursor: not-allowed; opacity: 0.52;
+          }
+          .m3-switch:disabled .m3-switch-thumb { box-shadow: none !important; }
+          .row.audio-sync-row { align-items: center; gap: 10px; }
+          .row.audio-sync-row.is-unsupported { opacity: 0.64; }
+          .audio-sync-label-col {
+            display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+            min-width: 0; flex: 1 1 auto;
+          }
+          .audio-style-pill {
+            display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+            padding: 1px 7px; border-radius: 999px;
+            font-size: 10.5px; font-weight: 550; line-height: 1.45;
+            background: var(--m3-surface-2); color: var(--m3-muted);
+            border: 1px solid var(--m3-border-subtle);
+          }
+          .audio-style-pill[data-tone="native"] {
+            color: #7DD3FC;
+            background: rgba(56, 189, 248, 0.13);
+            border-color: rgba(56, 189, 248, 0.34);
+          }
+          :host([data-m3-theme="light"]) .audio-style-pill[data-tone="native"] {
+            color: #0369A1;
+            background: rgba(14, 165, 233, 0.12);
+            border-color: rgba(2, 132, 199, 0.30);
+          }
+          .audio-style-pill[data-tone="manual"] {
+            color: var(--m3-primary);
+            background: var(--m3-primary-tonal);
+            border-color: color-mix(in srgb, var(--m3-primary) 36%, transparent);
+          }
+          .audio-style-pill-icon { width: 10px; height: 10px; flex-shrink: 0; display: block; }
+          .audio-style-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
           .preset-grid {
             display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
             max-height: 174px; overflow-y: auto; padding-right: 2px;
@@ -6637,14 +6827,18 @@
       cfg.wallpaper.blur,
       cfg.wallpaper.dim,
       cfg.wallpaper.audioSync !== false,
+      cfg.wallpaper.audioVisualizer || 'auto',
       cfg.wallpaper.sceneMotion !== false,
       activeWpForPanel?.kind || '',
+      activeWpForPanel?.supportsAudioSync === true,
+      activeWpForPanel?.audioMeta?.style || activeWpForPanel?.audioMeta?.visualizerType || '',
       state.wallpaperStatus,
       Boolean(state.desktopWallpaper?.available),
       (state.vault || []).map((v) => v.id),
       cfg.composer?.showContextMeter !== false,
       cfg.composer?.showModelLogos !== false,
       cfg.theme?.animatedAppLogo !== false,
+      cfg.ui?.homeStatsCard !== false,
     ]);
     const bodyChanged = bodySlot._agSig !== bodySig;
 
@@ -6821,9 +7015,101 @@
             (v) => `${Math.round((Number(v) || 0) * 100)}%`
           )
         );
+        const makeAudioWaveSvg = () =>
+          svgEl(
+            'svg',
+            {
+              className: 'audio-style-pill-icon',
+              viewBox: '0 0 24 24',
+              fill: 'none',
+              stroke: 'currentColor',
+              'stroke-width': '2.3',
+              'stroke-linecap': 'round',
+              'aria-hidden': 'true',
+            },
+            [
+              svgEl('path', { d: 'M4 10v4' }),
+              svgEl('path', { d: 'M8 6v12' }),
+              svgEl('path', { d: 'M12 4v16' }),
+              svgEl('path', { d: 'M16 7v10' }),
+              svgEl('path', { d: 'M20 10v4' }),
+            ]
+          );
+
+        const wpEnabled = Boolean(cfg.wallpaper.enabled);
+        const wpSupportsAudio = Boolean(wpEnabled && activeWpForPanel && activeWpForPanel.supportsAudioSync === true);
+        const audioVisMode = cfg.wallpaper.audioVisualizer || 'auto';
+        const isManualVis = audioVisMode === 'bars' || audioVisMode === 'ring' || audioVisMode === 'glow';
+        const audioRowInteractive = wpSupportsAudio || (wpEnabled && Boolean(activeWpForPanel) && isManualVis);
+        const audioChecked = audioRowInteractive && cfg.wallpaper.audioSync !== false;
+        const audioStyleKey = wpSupportsAudio ? resolveWallpaperAudioStyle(activeWpForPanel) : 'none';
+
+        let audioPillText = t.audioNotSupported;
+        let audioPillTone = 'muted';
+        if (wpSupportsAudio) {
+          const styleLabel =
+            (t.audioStyles && t.audioStyles[audioStyleKey]) ||
+            (t.audioStyles && t.audioStyles.bars) ||
+            'Audio Bars';
+          audioPillText = t.audioNativeFmt.replace('{style}', styleLabel);
+          audioPillTone = 'native';
+        } else if (wpEnabled && activeWpForPanel && isManualVis) {
+          const manualLabel = (t.audioViz && t.audioViz[audioVisMode]) || audioVisMode;
+          audioPillText = t.audioManualFmt.replace('{style}', manualLabel);
+          audioPillTone = 'manual';
+        }
+
+        const audioSwitchBtn = el(
+          'button',
+          {
+            type: 'button',
+            role: 'switch',
+            className: 'm3-switch',
+            'data-control': 'audio-sync',
+            'aria-checked': audioChecked ? 'true' : 'false',
+            'aria-disabled': audioRowInteractive ? 'false' : 'true',
+            disabled: audioRowInteractive ? null : 'true',
+            onClick: () => {
+              if (!audioRowInteractive || audioSwitchBtn.disabled) return;
+              const next = audioSwitchBtn.getAttribute('aria-checked') !== 'true';
+              audioSwitchBtn.setAttribute('aria-checked', next ? 'true' : 'false');
+              pushConfigPatch({ wallpaper: { audioSync: next } });
+            },
+          },
+          [el('span', { className: 'm3-switch-thumb' }, [makeSwitchCheckSvg()])]
+        );
+        if (!audioRowInteractive) {
+          audioSwitchBtn.disabled = true;
+        }
+
+        const audioStylePill = el(
+          'span',
+          {
+            className: 'audio-style-pill',
+            'data-tone': audioPillTone,
+            'data-audio-style': audioStyleKey,
+            title: audioPillText,
+          },
+          [
+            audioPillTone !== 'muted' ? makeAudioWaveSvg() : null,
+            el('span', { className: 'audio-style-pill-text', textContent: audioPillText }),
+          ]
+        );
+
         bodySlot.appendChild(
-          makeSwitch(t.audioSync, cfg.wallpaper.audioSync !== false, (v) =>
-            pushConfigPatch({ wallpaper: { audioSync: v } })
+          el(
+            'div',
+            {
+              className: `row audio-sync-row${audioRowInteractive ? '' : ' is-unsupported'}`,
+              'data-audio-supported': wpSupportsAudio ? 'true' : 'false',
+            },
+            [
+              el('div', { className: 'audio-sync-label-col' }, [
+                el('span', { textContent: t.audioSync }),
+                audioStylePill,
+              ]),
+              audioSwitchBtn,
+            ]
           )
         );
         if (activeWpForPanel && (activeWpForPanel.kind === 'scene-live' || activeWpForPanel.kind === 'scene-bundle')) {
@@ -6837,6 +7123,7 @@
         bodySlot.appendChild(makeSwitch(t.contextMeter, cfg.composer?.showContextMeter !== false, (v) => pushConfigPatch({ composer: { showContextMeter: v } })));
         bodySlot.appendChild(makeSwitch(t.modelLogos, cfg.composer?.showModelLogos !== false, (v) => pushConfigPatch({ composer: { showModelLogos: v } })));
         bodySlot.appendChild(makeSwitch(t.animatedLogo, cfg.theme?.animatedAppLogo !== false, (v) => pushConfigPatch({ theme: { animatedAppLogo: v } })));
+        bodySlot.appendChild(makeSwitch(t.homeStatsCard, cfg.ui?.homeStatsCard !== false, (v) => pushConfigPatch({ ui: { homeStatsCard: v } })));
       }
     }
 
@@ -7588,6 +7875,7 @@
     onAuxSashPointerUp();
     lastDockedState = null;
     lastCtxMeterSig = '';
+    lastHomeStatsSig = '';
     pendingDirtyFlags = 0;
     deferredWhileHidden = 0;
     composerFlushDue = false;
@@ -7641,6 +7929,13 @@
       }
     } catch {
       // Ignore host UI i18n teardown errors
+    }
+    try {
+      if (G.__AG_ATELIER_HOME_STATS__ && typeof G.__AG_ATELIER_HOME_STATS__.destroy === 'function') {
+        G.__AG_ATELIER_HOME_STATS__.destroy();
+      }
+    } catch {
+      // Ignore home stats widget teardown errors
     }
     G.removeEventListener('resize', onWindowResize);
     G.removeEventListener('keydown', onKeyDown);
@@ -7750,6 +8045,7 @@
     appendMediaBlobChunk,
     finishMediaBlob,
     getSceneStats,
+    shouldStreamAudio,
   };
 
   // Synchronous Frame-0 hydration from localStorage boot cache (zero unstyled flash before first applyUpdate)

@@ -1,9 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { analyzeWallpaperAudioAndMotion, discoverSteamRoots } from './discovery.mjs';
+import {
+  analyzeWallpaperAudioAndMotion,
+  discoverSteamRoots,
+  particleJsonHasAudioProcessing,
+  weColorToHex,
+} from './discovery.mjs';
 
-export const SCENE_BUNDLE_VERSION = 7;
+export const SCENE_BUNDLE_VERSION = 8;
 const MAX_PKG_BYTES = 256 * 1024 * 1024; // 256 MiB cap (supports large multi-layer scenes)
 const MAX_PKG_ENTRIES = 5000;
 const MAX_LZ4_OUT_BYTES = 288 * 1024 * 1024; // 288 MiB cap (supports 8192x8192 RGBA8888 gifscene atlases)
@@ -2601,7 +2606,7 @@ function objectIsMediaOrAudioWidget(obj, objEffectsRaw) {
   if (UI_WIDGET_LAYER_RE.test(objName) || UI_WIDGET_LAYER_RE.test(imagePath)) return true;
   for (const ef of objEffectsRaw) {
     const key = normEffectKey(ef.file || ef.name);
-    if (key.includes('audio_bar')) return true;
+    if (key.includes('audio_bar') || key === 'audio_ring' || key === 'audioline' || key === 'audio_wave') return true;
     for (const pass of Array.isArray(ef.passes) ? ef.passes : []) {
       if (Array.isArray(pass?.usertextures)) {
         for (const ut of pass.usertextures) {
@@ -3137,7 +3142,7 @@ function parseVec(val, count, fallback) {
     return fallback.map(() => val);
   }
   if (typeof val === 'string') {
-    const parts = val.trim().split(/\s+/).map(Number);
+    const parts = val.trim().split(/[\s,]+/).map(Number);
     return fallback.map((fb, i) => (Number.isFinite(parts[i]) ? parts[i] : fb));
   }
   return [...fallback];
@@ -3173,18 +3178,342 @@ function mapCanonicalEffectType(rawKey) {
   if (k === 'godrays' || k === 'lightshafts' || k === 'shine') return 'godrays';
   if (k === 'spin' || k === 'twirl' || k === 'rotate2d' || k === 'rotate3d') return 'spin';
   if (k === 'depthparallax') return 'depthparallax';
+  if (k === 'chromaticaberration' || k === 'chromatic_aberration') return 'chromatic';
   if (
     k === 'filmgrain' ||
     k === 'vhs' ||
     k === 'vhstest' ||
     k === 'crt_screen' ||
-    k === 'distortion_glitch' ||
-    k === 'chromaticaberration' ||
-    k === 'chromatic_aberration'
+    k === 'distortion_glitch'
   ) {
     return 'filmgrain';
   }
   return null;
+}
+
+const AUDIO_SCRIPT_CALL_RE = /\b(?:registerAudioBuffers|registerAudioListener)\b/;
+const SHADER_AUDIO_BARS_FILE_RE = /(?:simple_audio_bars|audio_?bars?)\/effect\.json$/i;
+const SHADER_AUDIO_RING_FILE_RE = /(?:audio_?ring)\/effect\.json$/i;
+const SHADER_AUDIO_LINE_FILE_RE = /(?:audioline|audio_?wave)\/effect\.json$/i;
+const SHADER_HUAN_FILE_RE = /(?:^|\/)huan\/effect\.json$/i;
+const SHADER_GENERIC_AUDIO_VIS_FILE_RE = /(?:audio[\s_-]*visualiz|audio[\s_-]*spectrum|sound[\s_-]*bar)\/effect\.json$/i;
+
+// Verified directly against Simple_Audio_Bars.frag (Workshop 2084198056 / 3021673417 / 3200298808 / 3471116885):
+// SHAPE: 0=Bottom, 1=Top, 2=Left, 3=Right, 4=Circle - Inner (outward), 5=Circle - Outer (inward),
+//        6=Center - L/R, 7=Center - U/D, 8=Stereo - L/R, 9=Stereo - U/D
+const SAB_SHAPE_MAP = Object.freeze({
+  0: 'bars',
+  1: 'bars',
+  2: 'bars',
+  3: 'bars',
+  4: 'ring',
+  5: 'radial-bars',
+  6: 'mirrored-bars',
+  7: 'mirrored-bars',
+  8: 'mirrored-bars',
+  9: 'mirrored-bars',
+});
+
+// TRANSPARENCY: 0=Preserve original, 1=Replace original, 2=Add, 3=Subtract, 4=Intersect, 5=Fully opaque
+const SAB_TRANSPARENCY_MAP = Object.freeze({
+  0: 'preserve',
+  1: 'replace',
+  2: 'add',
+  3: 'subtract',
+  4: 'intersect',
+  5: 'opaque',
+});
+
+function effectPassesHaveExplicitAudio(passes, propDefaults) {
+  if (!Array.isArray(passes)) return false;
+  for (const pass of passes) {
+    if (!pass || typeof pass !== 'object') continue;
+    if (pass.combos && Number(pass.combos.AUDIOPROCESSING) > 0) return true;
+    const vals = pass.constantshadervalues;
+    if (!vals || typeof vals !== 'object') continue;
+    for (const [k, rawV] of Object.entries(vals)) {
+      if (k.toLowerCase() === 'audioamount') {
+        const amt = parseNum(resolvePropScalar(rawV, propDefaults, rawV), 0);
+        if (amt > 0) return true;
+      }
+      if (rawV && typeof rawV === 'object' && typeof rawV.script === 'string' && AUDIO_SCRIPT_CALL_RE.test(rawV.script)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function mapWeBlendCodeToString(code, fallback = 'normal') {
+  const n = Number(code);
+  if (n === 31 || n === 9) return 'additive';
+  if (n === 7) return 'screen';
+  if (n === 2) return 'multiply';
+  if (n === 0) return fallback;
+  return fallback;
+}
+
+function normalizeUnitRgb(rawVal, fallback = [1, 1, 1]) {
+  const vec = parseVec(rawVal, 3, fallback);
+  const scale255 = vec.some((v) => v > 1.01);
+  return vec.map((v) => Math.round(clamp(scale255 ? v / 255 : v, 0, 1) * 10000) / 10000);
+}
+
+function extractShaderAudioWidget(obj, ef, world, propDefaults, widgetIdx, matBlending = 'normal') {
+  if (!ef || typeof ef !== 'object') return null;
+  const efFile = String(ef.file || '').replace(/\\/g, '/').toLowerCase();
+  if (!efFile) return null;
+
+  const passes = Array.isArray(ef.passes) ? ef.passes : [];
+  const firstPass = passes[0] || {};
+  const combos = firstPass?.combos && typeof firstPass.combos === 'object' ? firstPass.combos : {};
+
+  let shaderKind = null;
+  if (SHADER_AUDIO_BARS_FILE_RE.test(efFile) || SHADER_GENERIC_AUDIO_VIS_FILE_RE.test(efFile)) {
+    shaderKind = 'simple-audio-bars';
+  } else if (SHADER_AUDIO_RING_FILE_RE.test(efFile)) {
+    shaderKind = 'audio-ring';
+  } else if (SHADER_AUDIO_LINE_FILE_RE.test(efFile)) {
+    shaderKind = 'audioline';
+  } else if (SHADER_HUAN_FILE_RE.test(efFile)) {
+    if (!effectPassesHaveExplicitAudio(passes, propDefaults)) return null;
+    shaderKind = 'audio-ring';
+  } else {
+    return null;
+  }
+
+  const merged = {};
+  for (const pass of passes) {
+    const csv = pass?.constantshadervalues;
+    if (!csv || typeof csv !== 'object') continue;
+    for (const [ck, cv] of Object.entries(csv)) {
+      const resolved = resolvePropScalar(cv, propDefaults, cv);
+      merged[ck.toLowerCase()] = resolved;
+    }
+  }
+
+  const pickVal = (keys, fb) => {
+    for (const k of keys) {
+      if (k in merged && merged[k] !== undefined && merged[k] !== null) return merged[k];
+    }
+    return fb;
+  };
+  const pickNum = (keys, fb) => parseNum(pickVal(keys, fb), fb);
+
+  const sizeVec = parseVec(resolvePropScalar(obj.size, propDefaults, [1920, 1080]), 2, [1920, 1080]);
+  const alignment = String(obj.alignment || 'center').toLowerCase();
+  const parallaxDepth = parseVec(obj.parallaxDepth, 2, [1, 1]).map((v) => Math.round(clamp(v, 0, 3) * 1000) / 1000);
+  const cbm = Number(obj.colorBlendMode) || 0;
+  const layerFallbackBlend = cbm > 0 ? mapWeBlendCodeToString(cbm, matBlending) : matBlending;
+
+  const rawBlendMode = Number.isInteger(Number(combos.BLENDMODE))
+    ? Number(combos.BLENDMODE)
+    : shaderKind === 'audio-ring'
+      ? 31
+      : cbm;
+  const blending = mapWeBlendCodeToString(rawBlendMode, layerFallbackBlend);
+
+  let shape = 'bars';
+  let rawShapeCode = 0;
+  let smoothCurve = false;
+  let barCount = 32;
+  let barSpacing = 0.1;
+  let bounds = [0, 1];
+  let circleAngles = [0, 360];
+  let resolution = 32;
+  let color = [1, 1, 1];
+  let secondaryColor = null;
+  let rainbow = false;
+  let opacity = world.worldAlpha;
+  let rawTransparencyCode = 1;
+  let transparencyMode = 'replace';
+  let clipLow = false;
+  let clipHigh = false;
+  let antiAlias = false;
+  let aaSmoothness = [0.02, 0.02];
+  let lineThickness = 0.004;
+  let amplitude = 0.4;
+
+  if (shaderKind === 'simple-audio-bars') {
+    rawShapeCode = Number.isInteger(Number(combos.SHAPE)) ? clamp(Math.round(Number(combos.SHAPE)), 0, 9) : 0;
+    smoothCurve = Number(combos.A_SMOOTH_CURVE ?? combos.SMOOTH_CURVE ?? 0) === 1;
+    shape = smoothCurve ? 'wave' : SAB_SHAPE_MAP[rawShapeCode] || 'bars';
+
+    const rawRes = Number(combos.RESOLUTION);
+    resolution = rawRes === 16 || rawRes === 32 || rawRes === 64 ? rawRes : 32;
+    rawTransparencyCode = Number.isInteger(Number(combos.TRANSPARENCY))
+      ? clamp(Math.round(Number(combos.TRANSPARENCY)), 0, 5)
+      : 1;
+    transparencyMode = SAB_TRANSPARENCY_MAP[rawTransparencyCode] || 'replace';
+    clipLow = Number(combos.CLIP_LOW) === 1;
+    clipHigh = Number(combos.CLIP_HIGH) === 1;
+    antiAlias = Number(combos.ANTIALIAS) === 1;
+
+    barCount = Math.round(clamp(pickNum(['bar count', 'barcount', 'u_barcount'], 32), 1, 200) * 100) / 100;
+    barSpacing = Math.round(clamp(pickNum(['bar spacing', 'barspacing', 'u_barspacing'], 0.1), 0, 0.98) * 1000) / 1000;
+    bounds = parseVec(pickVal(['lower/upper bar bounds', 'barbounds', 'u_barbounds'], [0, 1]), 2, [0, 1]).map(
+      (v) => Math.round(clamp(v, 0, 1) * 10000) / 10000
+    );
+    circleAngles = parseVec(pickVal(['circle start/end angles', 'u_circleangles'], [0, 360]), 2, [0, 360]).map(
+      (v) => Math.round(v * 100) / 100
+    );
+    aaSmoothness = parseVec(pickVal(['anti-alias blurring', 'u_aasmoothness'], [0.02, 0.02]), 2, [0.02, 0.02]).map(
+      (v) => Math.round(clamp(v, 0.005, 0.5) * 10000) / 10000
+    );
+    color = normalizeUnitRgb(pickVal(['bar color', 'barcolor', 'u_barcolor', '频谱颜色'], [1, 1, 1]), [1, 1, 1]);
+    const barOpacity = clamp(pickNum(['ui_editor_properties_opacity', 'opacity', 'u_baropacity'], 1.0), 0, 1);
+    opacity = Math.round(clamp(barOpacity * world.worldAlpha, 0, 1) * 1000) / 1000;
+  } else if (shaderKind === 'audio-ring') {
+    shape = 'ring';
+    rawShapeCode = 4;
+    resolution = 32;
+    barCount = 64;
+    barSpacing = 0.25;
+    bounds = [0.35, 0.9];
+    rainbow = SHADER_AUDIO_RING_FILE_RE.test(efFile) && Number(combos.SOLIDCOLOR ?? 1) === 0;
+    color = normalizeUnitRgb(pickVal(['color 1', 'u_color1', '圆环颜色', 'u_color'], [1, 1, 1]), [1, 1, 1]);
+    const secRaw = pickVal(['圆环颜色2', 'u_color2'], null);
+    if (secRaw !== null) secondaryColor = normalizeUnitRgb(secRaw, color);
+    const ringOp = clamp(pickNum(['opacity', 'u_topoopacity', '圆环透明度', 'u_opacity'], 1.0), 0, 1);
+    opacity = Math.round(clamp(ringOp * world.worldAlpha, 0, 1) * 1000) / 1000;
+    lineThickness = Math.round(clamp(pickNum(['圆环宽度', 'u_ringwidth'], 0.03), 0.004, 0.25) * 10000) / 10000;
+    antiAlias = true;
+  } else if (shaderKind === 'audioline') {
+    shape = 'wave';
+    rawShapeCode = 7;
+    smoothCurve = true;
+    resolution = 64;
+    barCount = Math.round(clamp(pickNum(['频率范围 (0-63)', 'u_maxfreqband'], 48), 8, 64));
+    barSpacing = 0;
+    bounds = [0, 1];
+    color = normalizeUnitRgb(pickVal(['曲线颜色', 'u_curvecolor', '频谱颜色'], [1, 1, 1]), [1, 1, 1]);
+    const lineOp = clamp(pickNum(['曲线透明度', 'u_curveopacity', 'opacity'], 1.0), 0, 1);
+    opacity = Math.round(clamp(lineOp * world.worldAlpha, 0, 1) * 1000) / 1000;
+    lineThickness = Math.round(clamp(pickNum(['曲线粗细', 'u_curvethickness'], 0.004), 0.001, 0.08) * 10000) / 10000;
+    amplitude = Math.round(clamp(pickNum(['整体振幅', 'u_amplitude'], 0.4), 0.05, 2.0) * 1000) / 1000;
+    antiAlias = true;
+  }
+
+  if (opacity <= 0.002) return null;
+
+  const colorHex = weColorToHex(color) || '#FFFFFF';
+  return {
+    id: `audio-widget-${widgetIdx}`,
+    name: String(obj.name || ef.name || shaderKind),
+    kind: 'shader-bars',
+    shaderKind,
+    shape,
+    rawShapeCode,
+    smoothCurve,
+    origin: [Math.round(world.originDown[0] * 100) / 100, Math.round(world.originDown[1] * 100) / 100],
+    size: [Math.round(sizeVec[0] * 100) / 100, Math.round(sizeVec[1] * 100) / 100],
+    scale: [Math.round(world.scale[0] * 10000) / 10000, Math.round(world.scale[1] * 10000) / 10000],
+    rotation: Math.round(world.rotationDown * 10000) / 10000,
+    alignment,
+    parallaxDepth,
+    barCount,
+    barSpacing,
+    bounds,
+    circleAngles,
+    resolution,
+    color,
+    colorHex,
+    secondaryColor,
+    rainbow,
+    opacity,
+    blending,
+    rawBlendMode,
+    transparencyMode,
+    rawTransparencyCode,
+    clipLow,
+    clipHigh,
+    antiAlias,
+    aaSmoothness,
+    lineThickness,
+    amplitude,
+  };
+}
+
+function parseScriptedAudioBar(obj, world, propDefaults) {
+  if (!obj || typeof obj !== 'object' || !obj.image || obj.particle || obj.sound || obj.text) return null;
+  const scaleObj = obj.scale;
+  if (!scaleObj || typeof scaleObj !== 'object' || typeof scaleObj.script !== 'string') return null;
+  const script = scaleObj.script;
+  if (!AUDIO_SCRIPT_CALL_RE.test(script)) return null;
+
+  const sp = scaleObj.scriptproperties && typeof scaleObj.scriptproperties === 'object' ? scaleObj.scriptproperties : {};
+
+  let freqResolution = 32;
+  const resVarMatch = /\bfrequencyResolution\s*=\s*(\d+)/.exec(script);
+  const resConstMatch = /AUDIO_RESOLUTION_(\d+)/.exec(script);
+  const resCallMatch = /registerAudioBuffers\s*\(\s*(\d+)\s*\)/.exec(script);
+  const rawRes = Number(resVarMatch?.[1] || resConstMatch?.[1] || resCallMatch?.[1] || 32);
+  if (rawRes === 16 || rawRes === 32 || rawRes === 64) freqResolution = rawRes;
+
+  let freqIndex = 0;
+  if (Number.isFinite(Number(sp.frequency))) {
+    freqIndex = Math.round(Number(sp.frequency));
+  } else {
+    const srcMatch = /\bsourceFrequency\s*=\s*(\d+)/.exec(script) || /\.average\s*\[\s*(\d+)\s*\]/.exec(script);
+    if (srcMatch) freqIndex = Math.round(Number(srcMatch[1]));
+  }
+  freqIndex = clamp(freqIndex, 0, freqResolution - 1);
+
+  let smoothing = 8;
+  if (Number.isFinite(Number(sp.smoothing))) {
+    smoothing = Number(sp.smoothing);
+  } else {
+    const smMatch = /\bsmoothingRate\s*=\s*([\d.]+)/.exec(script);
+    if (smMatch) smoothing = Number(smMatch[1]);
+  }
+  smoothing = Math.round(clamp(smoothing, 0.2, 60) * 100) / 100;
+
+  let minScale = 0.0;
+  if (Number.isFinite(Number(sp.minvalue))) {
+    minScale = Number(sp.minvalue);
+  } else {
+    const minMatch = /\bminimumValue\s*=\s*([-\d.]+)/.exec(script);
+    if (minMatch) minScale = Number(minMatch[1]);
+  }
+  minScale = Math.round(clamp(minScale, 0, 4) * 1000) / 1000;
+
+  let maxScale = 1.0;
+  if (Number.isFinite(Number(sp.maxvalue))) {
+    maxScale = Number(sp.maxvalue);
+  } else {
+    const maxMatch = /\bmaximumValue\s*=\s*([-\d.]+)/.exec(script);
+    if (maxMatch) maxScale = Number(maxMatch[1]);
+  }
+  maxScale = Math.round(clamp(maxScale, minScale + 0.05, 8) * 1000) / 1000;
+
+  const writesX = /\bvalue\.x\s*=/.test(script);
+  const writesY = /\bvalue\.y\s*=/.test(script);
+  const axis = writesX && !writesY ? 'x' : 'y';
+
+  const sizeVec = parseVec(resolvePropScalar(obj.size, propDefaults, [15, 200]), 2, [15, 200]);
+  const color = normalizeUnitRgb(resolvePropScalar(obj.color, propDefaults, [1, 1, 1]), [1, 1, 1]);
+  const alignment = String(obj.alignment || 'center').toLowerCase();
+  const parallaxDepth = parseVec(obj.parallaxDepth, 2, [1, 1]).map((v) => Math.round(clamp(v, 0, 3) * 1000) / 1000);
+  const blending = mapWeBlendCodeToString(Number(obj.colorBlendMode) || 0, 'normal');
+
+  return {
+    id: obj.id !== undefined ? obj.id : 0,
+    origin: [Math.round(world.originDown[0] * 100) / 100, Math.round(world.originDown[1] * 100) / 100],
+    size: [Math.round(sizeVec[0] * 100) / 100, Math.round(sizeVec[1] * 100) / 100],
+    scale: [Math.round(world.scale[0] * 10000) / 10000, Math.round(world.scale[1] * 10000) / 10000],
+    rotation: Math.round(world.rotationDown * 10000) / 10000,
+    alignment,
+    parallaxDepth,
+    color,
+    alpha: Math.round(clamp(world.worldAlpha, 0, 1) * 1000) / 1000,
+    blending,
+    axis,
+    freqResolution,
+    freqIndex,
+    smoothing,
+    minScale,
+    maxScale,
+  };
 }
 
 function isComplexStaticEffectKey(rawKey) {
@@ -3309,21 +3638,30 @@ function buildNormalizedEffect(
   passes,
   maskInfo,
   flowInfo,
-  propDefaults,
-  sceneSupportsAudioSync = false
+  propDefaults
 ) {
   const merged = {};
-  let hasExplicitAudio = /audio/i.test(String(efName || ''));
+  let hasExplicitAudio = false;
+  let firstBlendMode = null;
   for (const pass of passes) {
+    if (pass?.combos && typeof pass.combos === 'object') {
+      if (Number(pass.combos.AUDIOPROCESSING) > 0) {
+        hasExplicitAudio = true;
+      }
+      if (firstBlendMode === null && Number.isInteger(Number(pass.combos.BLENDMODE))) {
+        firstBlendMode = Number(pass.combos.BLENDMODE);
+      }
+    }
     const vals = pass?.constantshadervalues;
     if (!vals || typeof vals !== 'object') continue;
     for (const [k, rawV] of Object.entries(vals)) {
       const kLower = k.toLowerCase();
-      if (kLower === 'audioamount' || kLower === 'audiobounds' || kLower === 'audioexponent' || kLower === 'audioreactive') {
-        hasExplicitAudio = true;
+      if (kLower === 'audioamount') {
+        const amt = parseNum(resolvePropScalar(rawV, propDefaults, rawV), 0);
+        if (amt > 0) hasExplicitAudio = true;
       }
       if (rawV && typeof rawV === 'object' && typeof rawV.script === 'string') {
-        if (rawV.script.includes('registerAudioBuffers') || rawV.script.includes('registerAudioListener')) {
+        if (AUDIO_SCRIPT_CALL_RE.test(rawV.script)) {
           hasExplicitAudio = true;
         }
       }
@@ -3392,12 +3730,32 @@ function buildNormalizedEffect(
     speed = clamp(pick(['ui_editor_properties_noise_speed', 'speed', 'noisespeed'], 0.6), 0.02, 6.0);
     strength = clamp(pick(['ui_editor_properties_pulse_amount', 'amount', 'strength', 'audioamount'], 0.6), 0.05, 3.0);
     scale = clamp(pick(['ui_editor_properties_noise_amount', 'scale'], 1.0), 0.1, 8.0);
-    if (merged.tinthigh || merged.ui_editor_properties_tint_high) {
-      params.tintHigh = parseVec(merged.tinthigh ?? merged.ui_editor_properties_tint_high, 3, [1, 1, 1]);
+    if (merged.tinthigh !== undefined || merged.ui_editor_properties_tint_high !== undefined) {
+      params.tintHigh = normalizeUnitRgb(merged.tinthigh ?? merged.ui_editor_properties_tint_high, [1, 1, 1]);
     }
-    if (merged.tintlow || merged.ui_editor_properties_tint_low) {
-      params.tintLow = parseVec(merged.tintlow ?? merged.ui_editor_properties_tint_low, 3, [0.7, 0.7, 0.7]);
+    if (merged.tintlow !== undefined || merged.ui_editor_properties_tint_low !== undefined) {
+      params.tintLow = normalizeUnitRgb(merged.tintlow ?? merged.ui_editor_properties_tint_low, [0.7, 0.7, 0.7]);
     }
+    params.power = Math.round(clamp(pick(['power'], 1.0), 0.1, 4.0) * 1000) / 1000;
+    params.bounds = parseVec(merged.bounds, 2, [0, 1]).map((v) => Math.round(clamp(v, 0, 1) * 1000) / 1000);
+    params.blendMode = firstBlendMode !== null ? firstBlendMode : 9;
+  } else if (type === 'chromatic') {
+    const rOffset = pick(['red channel offset', 'u_roffset', 'roffset'], 0.01);
+    const gOffset = pick(['green channel offset', 'u_goffset', 'goffset'], -0.01);
+    const bOffset = pick(['blue channel offset', 'u_boffset', 'boffset'], -0.02);
+    const opacity = clamp(pick(['alpha', 'ui_editor_properties_opacity', 'u_caopacity', 'opacity'], 1.0), 0, 1);
+    const shiftSpeed = pick(['speed', 'u_shiftspeed'], 0.005);
+    const pointerSpeed = pick(['pointerspeed', 'u_pointerspeed'], 0.0);
+    const maxAbs = Math.max(Math.abs(rOffset), Math.abs(gOffset), Math.abs(bOffset));
+    strength = clamp(pick(['ui_editor_properties_strength', 'strength', 'audioamount'], maxAbs * 10 || 0.35), 0.05, 2.0);
+    speed = clamp(Math.abs(shiftSpeed) * 100 || 0.5, 0.05, 6.0);
+    params.rOffset = Math.round(rOffset * 100000) / 100000;
+    params.gOffset = Math.round(gOffset * 100000) / 100000;
+    params.bOffset = Math.round(bOffset * 100000) / 100000;
+    params.opacity = Math.round(opacity * 1000) / 1000;
+    params.shiftSpeed = Math.round(shiftSpeed * 100000) / 100000;
+    params.pointerSpeed = Math.round(pointerSpeed * 100000) / 100000;
+    if (firstBlendMode !== null) params.blendMode = firstBlendMode;
   } else if (type === 'godrays') {
     speed = clamp(pick(['rayspeed', 'noisespeed', 'speed'], 0.35), 0.02, 4.0);
     strength = clamp(pick(['rayintensity', 'colorwintensity', 'intensity', 'strength'], 0.35), 0.05, 2.0);
@@ -3443,15 +3801,10 @@ function buildNormalizedEffect(
     audioBand = 'mid';
   }
 
-  const audioReactive =
-    hasExplicitAudio ||
-    (sceneSupportsAudioSync && (type === 'pulse' || type === 'godrays' || type === 'shake' || type === 'waterripple'));
-  let audioWeight = 0;
-  if (hasExplicitAudio) {
-    audioWeight = clamp(pick(['audioamount'], 0.85), 0.15, 2.0);
-  } else if (audioReactive) {
-    audioWeight = type === 'pulse' ? 0.5 : type === 'godrays' ? 0.35 : 0.22;
-  }
+  const audioReactive = hasExplicitAudio;
+  const audioWeight = hasExplicitAudio ? clamp(pick(['audioamount'], 0.85), 0.1, 2.0) : 0;
+  const audioBounds = parseVec(merged.audiobounds, 2, [0.5, 1.0]).map((v) => Math.round(clamp(v, 0, 1) * 1000) / 1000);
+  const audioExponent = Math.round(clamp(pick(['audioexponent'], 1.0), 0.05, 4.0) * 1000) / 1000;
 
   return {
     type,
@@ -3467,6 +3820,7 @@ function buildNormalizedEffect(
       reactive: Boolean(audioReactive),
       weight: Math.round(audioWeight * 1000) / 1000,
       band: audioBand,
+      ...(audioReactive ? { bounds: audioBounds, exponent: audioExponent } : {}),
     },
     params,
   };
@@ -3676,9 +4030,14 @@ function parseParticleConfig(
   const blending = mapBlending(pMat?.passes?.[0]?.blending);
   const parallaxDepth = parseVec(pObj?.parallaxDepth, 2, [1, 1]).map((v) => Math.round(clamp(v, 0, 3) * 1000) / 1000);
   const hasOverrideAudioScript = Object.values(override).some(
-    (v) => v && typeof v === 'object' && typeof v.script === 'string' && v.script.includes('registerAudioBuffers')
+    (v) => v && typeof v === 'object' && typeof v.script === 'string' && AUDIO_SCRIPT_CALL_RE.test(v.script)
   );
-  const audioReactive = Boolean(hasAudioOp || hasOverrideAudioScript || sceneSupportsAudioSync);
+  const hasObjAudioScript = ['origin', 'scale', 'alpha', 'angles'].some(
+    (f) => pObj?.[f] && typeof pObj[f] === 'object' && typeof pObj[f].script === 'string' && AUDIO_SCRIPT_CALL_RE.test(pObj[f].script)
+  );
+  const hasParticleAudio = Boolean(
+    hasAudioOp || particleJsonHasAudioProcessing(pJson) || hasOverrideAudioScript || hasObjAudioScript
+  );
   const animationMode = String(pJson?.animationmode || 'sequence').trim().toLowerCase() || 'sequence';
   const sequenceMultiplier = clamp(parseNum(pJson?.sequencemultiplier, 1.0), 0.1, 16.0);
   const startTime = clamp(parseNum(pJson?.starttime, 0), 0, 15);
@@ -3733,8 +4092,8 @@ function parseParticleConfig(
     sequenceMultiplier: Math.round(sequenceMultiplier * 1000) / 1000,
     startTime: Math.round(startTime * 100) / 100,
     audio: {
-      reactive: audioReactive,
-      weight: hasAudioOp || hasOverrideAudioScript ? 0.65 : sceneSupportsAudioSync ? 0.28 : 0,
+      reactive: hasParticleAudio,
+      weight: hasParticleAudio ? 0.65 : 0,
       band: 'beat',
     },
     spritesheet: spritesheet || null,
@@ -3920,12 +4279,29 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
     }
   }
 
+  // Inspect referenced particle JSONs for genuine audio processing (e.g. audioprocessingmode > 0)
+  const audioParticles = new Set();
+  if (sceneJson && Array.isArray(sceneJson.objects)) {
+    const checkedParticles = new Set();
+    for (const obj of sceneJson.objects) {
+      if (!obj?.particle || typeof obj.particle !== 'string') continue;
+      const pKey = obj.particle.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+      if (checkedParticles.has(pKey)) continue;
+      checkedParticles.add(pKey);
+      const pJson = readEntryJson(obj.particle, true);
+      if (pJson && particleJsonHasAudioProcessing(pJson)) {
+        audioParticles.add(pKey);
+      }
+    }
+  }
+
   const audioMotion = analyzeWallpaperAudioAndMotion({
     project: projectJson,
     folderDir: pkgDir,
     type: 'scene',
     sceneJson,
     rawSceneText,
+    audioParticles,
     peekScene: false,
   });
 
@@ -3992,7 +4368,7 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
         audioMeta: audioMotion.audioMeta,
       };
     }
-    // Audio-reactive scene without explicit scene.json objects -> emit minimal v6 scene-live
+    // Audio-reactive scene without explicit scene.json objects -> emit minimal v8 scene-live
     const orthoW = Math.max(64, bg.width || 1920);
     const orthoH = Math.max(64, bg.height || 1080);
     const minimalBundle = {
@@ -4005,7 +4381,11 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
       camera: { parallax: false, parallaxAmount: 0.5, shake: false, shakeAmplitude: 0.5, shakeSpeed: 1.0 },
       audioReactive: {
         supported: true,
+        style: audioMotion.audioMeta.style || 'effects-only',
         visualizerType: audioMotion.audioMeta.visualizerType,
+        hasAuthoredWidgets: false,
+        hasAudioEffects: false,
+        widgetCount: 0,
         colors: audioMotion.audioMeta.colors,
         barColors: audioMotion.audioMeta.colors,
         barCount: audioMotion.audioMeta.barCount,
@@ -4013,6 +4393,7 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
         intensity: 1.0,
         supportsMediaIntegration: audioMotion.supportsMediaIntegration,
       },
+      audioWidgets: [],
       baseEffects: [],
       layers: [
         {
@@ -4045,6 +4426,7 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
         layerCount: 1,
         effectCount: 0,
         particleCount: 0,
+        audioWidgetCount: 0,
         effectTypes: [],
         hasPuppets: false,
         hasTexsOverlay: false,
@@ -4094,7 +4476,10 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
     shakeSpeed: clamp(parseNum(resolvePropScalar(general.camerashakespeed, propDefaults, 1.0), 1.0), 0.05, 5.0),
   };
 
-  // Resolve parent transform chains, inherited visibility, and ancestor UI widget exclusion (matching v5 compositor)
+  // Resolve parent transform chains & inherited visibility:
+  // - resolveObjectWorld (with ancestor UI widget exclusion) for artwork layers & particles
+  // - resolveAudioWidgetWorld (pure visibility chain WITHOUT ancestor UI widget exclusion, so widgets
+  //   parented under e.g. Lonely Cat's "Clock Layer 1" resolve their exact world transform & visibility!)
   const objectsById = new Map();
   for (const obj of objects) {
     if (obj && typeof obj === 'object' && obj.id !== undefined) {
@@ -4103,9 +4488,11 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
   }
 
   const resolvedCache = new Map();
-  const resolveObjectWorld = (obj, idx) => {
+  const resolvedWidgetCache = new Map();
+  const resolveWorldTransform = (obj, idx, excludeUiAncestors) => {
+    const cache = excludeUiAncestors ? resolvedCache : resolvedWidgetCache;
     const cacheKey = obj.id !== undefined ? obj.id : `__idx_${idx}`;
-    if (resolvedCache.has(cacheKey)) return resolvedCache.get(cacheKey);
+    if (cache.has(cacheKey)) return cache.get(cacheKey);
 
     const chain = [];
     const seen = new Set();
@@ -4135,7 +4522,7 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
         visible = false;
         break;
       }
-      if (ci < chain.length - 1) {
+      if (excludeUiAncestors && ci < chain.length - 1) {
         const ancFx = Array.isArray(node.effects) ? node.effects.filter((ef) => ef && evalVisible(ef.visible, propDefaults)) : [];
         if (objectIsMediaOrAudioWidget(node, ancFx)) {
           visible = false;
@@ -4143,7 +4530,10 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
         }
       }
       const nodeAlpha = clamp(parseNum(resolvePropScalar(node.alpha, propDefaults, 1.0), 1.0), 0, 1);
-      worldAlpha *= nodeAlpha;
+      // Wallpaper Engine does not inherit parent alpha onto child audio widgets (e.g. alpha: 0 transform containers)
+      if (excludeUiAncestors || ci === chain.length - 1) {
+        worldAlpha *= nodeAlpha;
+      }
       const locOrigin = parseVec(resolvePropScalar(node.origin, propDefaults, [0, 0, 0]), 3, [0, 0, 0]);
       const locScale = parseVec(resolvePropScalar(node.scale, propDefaults, [1, 1, 1]), 3, [1, 1, 1]);
       const locAngles = parseVec(resolvePropScalar(node.angles, propDefaults, [0, 0, 0]), 3, [0, 0, 0]);
@@ -4165,11 +4555,16 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
       scale: [sx, sy],
       rotationDown: -rotZ,
     };
-    resolvedCache.set(cacheKey, res);
+    cache.set(cacheKey, res);
     return res;
   };
 
-  // 4. Collect visible artwork layers, standalone effects, and particle systems
+  const resolveObjectWorld = (obj, idx) => resolveWorldTransform(obj, idx, true);
+  const resolveAudioWidgetWorld = (obj, idx) => resolveWorldTransform(obj, idx, false);
+
+  // 4. Collect authored audio visualizers (shader-bars & scripted-bars), visible artwork layers, standalone effects, and particles
+  const audioWidgets = [];
+  const scriptedAudioBars = [];
   const candidateLayers = [];
   const standaloneEffects = [];
   const candidateParticles = [];
@@ -4181,10 +4576,39 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
   for (let i = 0; i < objects.length; i++) {
     const obj = objects[i];
     if (!obj || typeof obj !== 'object') continue;
+    if (obj.text || obj.sound) continue;
+
+    // 4a. Extract visible authored audio visualizer widgets (evaluated with pure parent visibility chain)
+    const widgetWorld = resolveAudioWidgetWorld(obj, i);
+    if (widgetWorld.visible && widgetWorld.worldAlpha > 0.01 && !obj.particle) {
+      const visibleEffectsForWidget = Array.isArray(obj.effects)
+        ? obj.effects.filter((ef) => ef && evalVisible(ef.visible, propDefaults))
+        : [];
+      let matBlendForWidget = 'normal';
+      if (obj.image && typeof obj.image === 'string' && !UTIL_NON_ARTWORK_MODEL_RE.test(obj.image.replace(/\\/g, '/'))) {
+        const wm = readEntryJson(obj.image, true);
+        const wMat = wm?.material ? readEntryJson(wm.material, true) : null;
+        matBlendForWidget = mapBlending(wMat?.passes?.[0]?.blending);
+      }
+      let matchedShaderViz = false;
+      for (const ef of visibleEffectsForWidget) {
+        const widget = extractShaderAudioWidget(obj, ef, widgetWorld, propDefaults, audioWidgets.length, matBlendForWidget);
+        if (widget) {
+          audioWidgets.push(widget);
+          matchedShaderViz = true;
+        }
+      }
+      if (!matchedShaderViz) {
+        const scriptedBar = parseScriptedAudioBar(obj, widgetWorld, propDefaults);
+        if (scriptedBar) {
+          scriptedAudioBars.push(scriptedBar);
+        }
+      }
+    }
+
+    // 4b. Collect visible artwork layers, standalone effects, and particle systems
     const world = resolveObjectWorld(obj, i);
     if (!world.visible || world.worldAlpha <= 0.01) continue;
-
-    if (obj.text || obj.sound) continue;
 
     const objName = String(obj.name || '');
     const visScript = typeof obj.visible === 'object' && typeof obj.visible?.script === 'string' ? obj.visible.script : '';
@@ -4193,7 +4617,7 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
     const objEffectsRaw = Array.isArray(obj.effects)
       ? obj.effects.filter((ef) => ef && evalVisible(ef.visible, propDefaults))
       : [];
-    if (isClockScript || objectIsMediaOrAudioWidget(obj, objEffectsRaw)) continue;
+    if ((isClockScript && !obj.particle) || objectIsMediaOrAudioWidget(obj, objEffectsRaw)) continue;
 
     if (obj.particle) {
       if (/mouse\s*trail|cursor\s*trail/i.test(objName)) continue;
@@ -4204,12 +4628,19 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
     if (obj.image) {
       const imagePath = String(obj.image);
       if (UTIL_NON_ARTWORK_MODEL_RE.test(imagePath.replace(/\\/g, '/'))) {
-        // Still harvest fullscreen standalone effects (e.g. lightshafts/godrays/filmgrain) on util layers
+        // Still harvest fullscreen standalone effects (e.g. lightshafts/godrays/filmgrain/chromatic) on util layers
         for (const ef of objEffectsRaw) {
           const rawKey = normEffectKey(ef.file || ef.name);
           const type = mapCanonicalEffectType(rawKey);
-          if (type === 'godrays' || type === 'filmgrain') {
-            standaloneEffects.push({ type, rawKey, efName: ef.name || '', passes: Array.isArray(ef.passes) ? ef.passes : [] });
+          if (type === 'godrays' || type === 'filmgrain' || type === 'chromatic') {
+            const passes = Array.isArray(ef.passes) ? ef.passes : [];
+            standaloneEffects.push({
+              type,
+              rawKey,
+              efName: ef.name || '',
+              passes,
+              isAudio: effectPassesHaveExplicitAudio(passes, propDefaults),
+            });
           }
         }
         continue;
@@ -4242,11 +4673,13 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
         }
         const type = mapCanonicalEffectType(rawKey);
         if (!type) continue;
+        const passes = Array.isArray(ef.passes) ? ef.passes : [];
         parsedEffects.push({
           type,
           rawKey,
           efName: String(ef.name || ''),
-          passes: Array.isArray(ef.passes) ? ef.passes : [],
+          passes,
+          isAudio: effectPassesHaveExplicitAudio(passes, propDefaults),
         });
       }
 
@@ -4298,16 +4731,35 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
       for (const ef of objEffectsRaw) {
         const rawKey = normEffectKey(ef.file || ef.name);
         const type = mapCanonicalEffectType(rawKey);
-        if (type === 'godrays' || type === 'filmgrain') {
+        if (type === 'godrays' || type === 'filmgrain' || type === 'chromatic') {
+          const passes = Array.isArray(ef.passes) ? ef.passes : [];
           standaloneEffects.push({
             type,
             rawKey,
             efName: String(ef.name || ''),
-            passes: Array.isArray(ef.passes) ? ef.passes : [],
+            passes,
+            isAudio: effectPassesHaveExplicitAudio(passes, propDefaults),
           });
         }
       }
     }
+  }
+
+  // Group extracted scripted audio bars (e.g. Cyberpunk Edgerunners solidlayer bars) into a single clean widget
+  if (scriptedAudioBars.length > 0) {
+    scriptedAudioBars.sort((a, b) => a.origin[0] - b.origin[0] || a.origin[1] - b.origin[1]);
+    const primaryBar = scriptedAudioBars[0];
+    audioWidgets.push({
+      id: `audio-widget-${audioWidgets.length}`,
+      name: 'Scripted Audio Bars',
+      kind: 'scripted-bars',
+      shape: 'bars',
+      blending: primaryBar.blending || 'normal',
+      parallaxDepth: primaryBar.parallaxDepth || [1, 1],
+      color: primaryBar.color,
+      colorHex: weColorToHex(primaryBar.color) || '#FFFFFF',
+      bars: scriptedAudioBars,
+    });
   }
 
   // Write the v5 exact composited base image (used for Frame-0, thumbnails, static fallback, and base-plus-fx!)
@@ -4325,6 +4777,7 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
     !candidateLayers[0].puppetPath &&
     totalCandidateEffects === 0 &&
     candidateParticles.length === 0 &&
+    audioWidgets.length === 0 &&
     !camera.parallax &&
     !camera.shake &&
     !audioMotion.supportsAudioSync &&
@@ -4445,8 +4898,7 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
       ef.passes,
       maskInfo,
       flowInfo,
-      propDefaults,
-      audioMotion.supportsAudioSync
+      propDefaults
     );
   };
 
@@ -4502,12 +4954,14 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
         layerSpritesheet = texEntry.spritesheet;
       }
 
+      // Prioritize explicit audio-reactive effects so they are never dropped by MAX_BASE_EFFECTS
+      const orderedLayerFx = [...c.parsedEffects].sort((a, b) => (b.isAudio ? 1 : 0) - (a.isAudio ? 1 : 0));
       const layerEffects = [];
       const seenFxSig = new Set();
-      for (const ef of c.parsedEffects) {
+      for (const ef of orderedLayerFx) {
         if (layerEffects.length >= MAX_BASE_EFFECTS) break;
         const normalized = extractEffectObject(ef);
-        const sig = `${normalized.type}|${normalized.mask || ''}|${normalized.flowMask || ''}`;
+        const sig = `${normalized.type}|${normalized.mask || ''}|${normalized.flowMask || ''}|${normalized.audio.reactive ? 'a' : 'n'}`;
         if (seenFxSig.has(sig)) continue;
         seenFxSig.add(sig);
         layerEffects.push(normalized);
@@ -4574,6 +5028,9 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
       rawBaseCandidates.push({ ef: stEf, fromPrimary: true });
     }
 
+    // Prioritize explicit audio-reactive effects (e.g. Frieren-Pagoda pulse_, Hero X chromatic, Navia audio pulse)
+    rawBaseCandidates.sort((a, b) => (b.ef.isAudio ? 1 : 0) - (a.ef.isAudio ? 1 : 0));
+
     for (const item of rawBaseCandidates) {
       if (baseEffects.length >= MAX_BASE_EFFECTS) break;
       const normalized = extractEffectObject(item.ef);
@@ -4581,7 +5038,7 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
       if (multiLayerScene && (normalized.type === 'scroll' || normalized.type === 'spin') && !normalized.mask) {
         continue;
       }
-      const sig = `${normalized.type}|${normalized.mask || ''}|${normalized.flowMask || ''}`;
+      const sig = `${normalized.type}|${normalized.mask || ''}|${normalized.flowMask || ''}|${normalized.audio.reactive ? 'a' : 'n'}`;
       if (seenBaseFxSig.has(sig)) continue;
       seenBaseFxSig.add(sig);
       baseEffects.push(normalized);
@@ -4652,12 +5109,13 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
       // Skip TEXS candidate if parseTexAndExtractImage did not yield multi-frame spritesheet and it has no FX
       if (c.hasTexs && !texEntry.spritesheet && c.parsedEffects.length === 0) continue;
 
+      const orderedOvFx = [...c.parsedEffects].sort((a, b) => (b.isAudio ? 1 : 0) - (a.isAudio ? 1 : 0));
       const ovEffects = [];
       const seenOvSig = new Set();
-      for (const ef of c.parsedEffects) {
+      for (const ef of orderedOvFx) {
         if (ovEffects.length >= 3) break;
         const normalized = extractEffectObject(ef);
-        const sig = `${normalized.type}|${normalized.mask || ''}|${normalized.flowMask || ''}`;
+        const sig = `${normalized.type}|${normalized.mask || ''}|${normalized.flowMask || ''}|${normalized.audio.reactive ? 'a' : 'n'}`;
         if (seenOvSig.has(sig)) continue;
         seenOvSig.add(sig);
         ovEffects.push(normalized);
@@ -4691,8 +5149,8 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
         parallaxDepth: c.parallaxDepth,
         spritesheet: texEntry.spritesheet || null,
         audio: {
-          reactive: hasAudioFx || audioMotion.supportsAudioSync,
-          weight: hasAudioFx ? 0.6 : audioMotion.supportsAudioSync && !isSpriteOverlay ? 0.35 : 0,
+          reactive: hasAudioFx,
+          weight: hasAudioFx ? 0.6 : 0,
           band: 'bass',
         },
         effects: ovEffects,
@@ -4755,21 +5213,99 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
         pSpritesheet,
         texRef,
         bundleParticles.length,
-        audioMotion.supportsAudioSync
+        false
       )
     );
   }
+
+  // Reconcile final audio metadata against actual extracted audioWidgets, audio-reactive effects, and audio particles
+  const hasAuthoredWidgets = audioWidgets.length > 0;
+  const hasAudioEffects =
+    baseEffects.some((e) => e.audio?.reactive) ||
+    bundleLayers.some((l) => Array.isArray(l.effects) && l.effects.some((e) => e.audio?.reactive)) ||
+    bundleParticles.some((p) => p.audio?.reactive);
+  const finalSupportsAudioSync = Boolean(hasAuthoredWidgets || hasAudioEffects || audioMotion.supportsAudioSync);
+
+  let finalStyle = 'none';
+  let finalVisualizerType = 'none';
+  let finalBarCount = 0;
+  let finalPosition = audioMotion.audioMeta.position || 'bottom';
+  const finalColors = [];
+
+  if (finalSupportsAudioSync) {
+    if (hasAuthoredWidgets) {
+      const hasLinearBars = audioWidgets.some(
+        (w) => w.kind === 'shader-bars' && (w.shape === 'bars' || w.shape === 'mirrored-bars' || w.shape === 'dots')
+      );
+      const hasWave = audioWidgets.some((w) => w.kind === 'shader-bars' && w.shape === 'wave');
+      const hasRing = audioWidgets.some(
+        (w) => w.kind === 'shader-bars' && (w.shape === 'ring' || w.shape === 'radial-bars' || w.shape === 'ring-mirror')
+      );
+      const scriptedWidget = audioWidgets.find((w) => w.kind === 'scripted-bars');
+
+      if (hasLinearBars) {
+        finalStyle = 'bars';
+        finalVisualizerType = 'bars';
+      } else if (hasWave) {
+        finalStyle = 'wave';
+        finalVisualizerType = 'bars';
+      } else if (hasRing) {
+        finalStyle = 'ring';
+        finalVisualizerType = 'ring';
+        finalPosition = 'center';
+      } else if (scriptedWidget) {
+        finalStyle = 'scripted-bars';
+        finalVisualizerType = 'bars';
+      }
+
+      for (const w of audioWidgets) {
+        if (w.colorHex && /^#[0-9A-F]{6}$/i.test(w.colorHex)) {
+          const r = parseInt(w.colorHex.slice(1, 3), 16);
+          const g = parseInt(w.colorHex.slice(3, 5), 16);
+          const b = parseInt(w.colorHex.slice(5, 7), 16);
+          if (r + g + b >= 28 && !finalColors.includes(w.colorHex)) {
+            finalColors.push(w.colorHex);
+          }
+        }
+        if (w.kind === 'scripted-bars' && Array.isArray(w.bars)) {
+          finalBarCount = Math.max(finalBarCount, w.bars.length);
+        } else if (Number.isFinite(Number(w.barCount)) && Number(w.barCount) > 0) {
+          finalBarCount = Math.max(finalBarCount, Math.round(Number(w.barCount)));
+        }
+      }
+    } else {
+      finalStyle = 'effects-only';
+      finalVisualizerType = 'pulse';
+      finalBarCount = 0;
+      finalPosition = 'edges';
+    }
+
+    for (const c of audioMotion.audioMeta.colors || []) {
+      if (c && !finalColors.includes(c)) finalColors.push(c);
+    }
+  }
+
+  const finalAudioMeta = {
+    supported: finalSupportsAudioSync,
+    style: finalStyle,
+    visualizerType: finalVisualizerType,
+    widgetCount: audioWidgets.length,
+    colors: finalColors,
+    barCount: finalBarCount,
+    position: finalPosition,
+  };
 
   const hasOverlaySpritesheet = bundleLayers.some((l) => Boolean(l.spritesheet));
   const hasOverlayFx = bundleLayers.some((l) => l.role === 'fx-overlay');
   const hasAnimation =
     totalEffects > 0 ||
     bundleParticles.length > 0 ||
+    audioWidgets.length > 0 ||
     hasOverlaySpritesheet ||
     hasOverlayFx ||
     camera.parallax ||
     camera.shake ||
-    audioMotion.supportsAudioSync;
+    finalSupportsAudioSync;
 
   if (!hasAnimation) {
     fs.rmSync(assetDir, { recursive: true, force: true });
@@ -4784,7 +5320,7 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
       hasMotion: false,
       supportsAudioSync: false,
       supportsMediaIntegration: audioMotion.supportsMediaIntegration,
-      audioMeta: audioMotion.audioMeta,
+      audioMeta: finalAudioMeta,
     };
   }
 
@@ -4796,6 +5332,7 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
     layerCount: bundleLayers.length,
     effectCount: totalEffects,
     particleCount: bundleParticles.length,
+    audioWidgetCount: audioWidgets.length,
     effectTypes: [...effectTypeSet].sort(),
     hasPuppets,
     hasTexsOverlay: hasOverlaySpritesheet,
@@ -4810,15 +5347,20 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
     clearColor: [clearRgb[0], clearRgb[1], clearRgb[2], 1],
     camera,
     audioReactive: {
-      supported: audioMotion.supportsAudioSync,
-      visualizerType: audioMotion.audioMeta.visualizerType,
-      colors: audioMotion.audioMeta.colors,
-      barColors: audioMotion.audioMeta.colors,
-      barCount: audioMotion.audioMeta.barCount,
-      position: audioMotion.audioMeta.position,
-      intensity: audioMotion.supportsAudioSync ? 1.0 : 0.0,
+      supported: finalSupportsAudioSync,
+      style: finalStyle,
+      visualizerType: finalVisualizerType,
+      hasAuthoredWidgets,
+      hasAudioEffects,
+      widgetCount: audioWidgets.length,
+      colors: finalColors,
+      barColors: finalColors,
+      barCount: finalBarCount,
+      position: finalPosition,
+      intensity: finalSupportsAudioSync ? 1.0 : 0.0,
       supportsMediaIntegration: audioMotion.supportsMediaIntegration,
     },
+    audioWidgets,
     baseEffects,
     layers: bundleLayers,
     particles: bundleParticles,
@@ -4845,9 +5387,9 @@ export function extractSceneBundle(pkgDir, destDir, options = {}) {
     width: bg.width,
     height: bg.height,
     hasMotion: true,
-    supportsAudioSync: audioMotion.supportsAudioSync,
+    supportsAudioSync: finalSupportsAudioSync,
     supportsMediaIntegration: audioMotion.supportsMediaIntegration,
-    audioMeta: audioMotion.audioMeta,
+    audioMeta: finalAudioMeta,
     sceneStats,
     bundle,
   };

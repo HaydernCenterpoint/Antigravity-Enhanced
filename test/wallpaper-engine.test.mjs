@@ -1284,17 +1284,19 @@ test('v5 multi-layer compositor handles BG + foreground alpha, additive blend, c
   }
 });
 
-test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren / Cyberpunk / Ado / Hero X -> scene-live, Bonfire -> spritesheet, grass -> video)', () => {
+test('real Workshop v8 live scene fixture check (authored audioWidgets, truthful audio gating, Hero X / Navia / Lonely Cat / Edgerunners / Frieren-Pagoda / Summer / Ado / Arknights)', () => {
   const scan = scanWallpaperEngineLibrary();
   const byId = (id) => scan.items.find((i) => i.workshopId === id);
   const lonely = byId('3299228616');
   const bonfire = byId('2325500626');
   const heroX = byId('3465847096');
+  const navia = byId('3120893874');
   const grass = byId('3232161614');
   const summer = byId('3000562427');
   const frieren = byId('3426865175');
   const cyberpunk = byId('2885492021');
   const ado = byId('3531765756');
+  const arknights = byId('3774938573');
   const elden = byId('2523184763');
   const alpine = byId('3269762902');
   if (!lonely || !bonfire) return;
@@ -1303,13 +1305,15 @@ test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren /
   assert.equal(lonely.supportsAudioSync, true);
   assert.equal(lonely.hasMotion, true);
   assert.equal(lonely.audioMeta.supported, true);
+  assert.equal(lonely.audioMeta.style, 'bars');
   assert.equal(lonely.audioMeta.visualizerType, 'bars');
-  assert.ok(lonely.audioMeta.barCount >= 32 && lonely.audioMeta.barCount <= 64);
+  assert.equal(lonely.audioMeta.widgetCount, 1);
+  assert.equal(lonely.audioMeta.barCount, 35);
   assert.ok(lonely.audioMeta.colors.includes('#FFFFFF'));
 
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-real-v6-'));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-real-v8-'));
   try {
-    // Lonely Cat -> v6 scene-live (2560x1440 exact baseImage + base-plus-fx + waterripple/shake/pulse masks + particles + audio bars)
+    // Lonely Cat -> v8 scene-live with Bar 1 parented under Clock Layer 1 (negative scale, rot PI, SHAPE 9, TRANSPARENCY 4)
     const lonelyRes = extractSceneBundle(lonely.folderDir, path.join(tempDir, 'lonely'));
     assert.equal(lonelyRes.kind, 'scene-live');
     assert.equal(lonelyRes.manifestRel, 'scene-bundle.json');
@@ -1322,7 +1326,24 @@ test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren /
     assert.equal(lonelyRes.bundle.baseImage, lonelyRes.mediaRel);
     assert.ok(lonelyRes.bundle.baseEffects.length >= 2, 'Lonely Cat should preserve real shader effects');
     assert.ok(lonelyRes.bundle.particles.length >= 1, 'Lonely Cat should extract particle emitters');
+    assert.equal(lonelyRes.bundle.audioReactive.style, 'bars');
     assert.equal(lonelyRes.bundle.audioReactive.visualizerType, 'bars');
+    assert.equal(lonelyRes.bundle.audioReactive.hasAuthoredWidgets, true);
+    assert.equal(lonelyRes.bundle.audioWidgets.length, 1);
+    const catBar = lonelyRes.bundle.audioWidgets[0];
+    assert.equal(catBar.kind, 'shader-bars');
+    assert.equal(catBar.name, 'Bar 1');
+    assert.equal(catBar.rawShapeCode, 9);
+    assert.equal(catBar.shape, 'mirrored-bars');
+    assert.equal(catBar.resolution, 16);
+    assert.equal(catBar.barCount, 35);
+    assert.equal(catBar.rawTransparencyCode, 4);
+    assert.equal(catBar.transparencyMode, 'intersect');
+    assert.equal(catBar.blending, 'additive');
+    assert.equal(catBar.colorHex, '#FFFFFF');
+    assert.ok(catBar.scale[0] < 0, 'Lonely Cat Bar 1 must preserve negative X scale flip');
+    assert.ok(Math.abs(catBar.origin[0] - 1917.23) < 2 && Math.abs(catBar.origin[1] - 439.42) < 2);
+    assert.ok(Math.abs(catBar.rotation - Math.PI) < 0.02);
 
     // Dark Souls Bonfire -> stays untouched pure scene-spritesheet
     const bonfireRes = extractSceneBundle(bonfire.folderDir, path.join(tempDir, 'bonfire'));
@@ -1331,17 +1352,52 @@ test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren /
     assert.equal(bonfireRes.height, 370);
     assert.equal(bonfireRes.spritesheet.frames.length, 16);
 
-    // Hero X -> v6 scene-live (base-plus-fx) while keeping v5 pixel-exact opaque chest/tie on scene-bg.png
+    // Hero X -> v8 scene-live with authored SHAPE 7 mirrored-bars (cyan #62FFFF, 121.23 bars) + audio-reactive chromatic aberration
     if (heroX) {
       assert.equal(heroX.supportsAudioSync, true);
+      assert.equal(heroX.audioMeta.style, 'bars');
       const heroRes = extractSceneBundle(heroX.folderDir, path.join(tempDir, 'herox'));
       assert.equal(heroRes.kind, 'scene-live');
       assert.equal(heroRes.width, 1366);
       assert.equal(heroRes.height, 768);
       assert.equal(heroRes.bundle.compositeMode, 'base-plus-fx');
+      assert.equal(heroRes.bundle.audioWidgets.length, 1);
+      const heroBar = heroRes.bundle.audioWidgets[0];
+      assert.equal(heroBar.kind, 'shader-bars');
+      assert.equal(heroBar.rawShapeCode, 7);
+      assert.equal(heroBar.shape, 'mirrored-bars');
+      assert.equal(heroBar.colorHex, '#62FFFF');
+      assert.equal(heroBar.barCount, 121.23);
+      assert.equal(heroBar.blending, 'additive');
+      assert.equal(heroBar.transparencyMode, 'preserve');
+      assert.equal(heroBar.clipLow, true);
+      const chromFx = heroRes.bundle.baseEffects.find((e) => e.type === 'chromatic');
+      assert.ok(chromFx, 'Hero X chromatic_aberration must map to canonical chromatic effect');
+      assert.equal(chromFx.audio.reactive, true);
+      assert.ok(Math.abs(chromFx.params.rOffset + 0.094) < 0.005);
+      assert.ok(Math.abs(chromFx.params.gOffset - 0.094) < 0.005);
       const dec = decodePngToRgba(fs.readFileSync(heroRes.filePath));
       const o = (220 * dec.width + 660) * 4;
       assert.equal(dec.rgba[o + 3], 255);
+    }
+
+    // Navia -> rotated vertical SHAPE 7 audio bars resolving user prop audiobarcolor (#66A0EF) + masked audio pulse
+    if (navia) {
+      assert.equal(navia.supportsAudioSync, true);
+      assert.equal(navia.audioMeta.style, 'bars');
+      const naviaRes = extractSceneBundle(navia.folderDir, path.join(tempDir, 'navia'));
+      assert.equal(naviaRes.kind, 'scene-live');
+      assert.equal(naviaRes.bundle.audioWidgets.length, 1);
+      const navBar = naviaRes.bundle.audioWidgets[0];
+      assert.equal(navBar.kind, 'shader-bars');
+      assert.equal(navBar.rawShapeCode, 7);
+      assert.equal(navBar.shape, 'mirrored-bars');
+      assert.equal(navBar.barCount, 64);
+      assert.equal(navBar.colorHex, '#66A0EF');
+      assert.equal(navBar.clipHigh, true);
+      assert.ok(Math.abs(navBar.rotation + 1.5654) < 0.02, 'Navia bar must preserve -90deg rotation');
+      assert.ok(naviaRes.bundle.baseEffects.some((e) => e.type === 'pulse' && e.audio.reactive === true));
+      assert.ok(naviaRes.bundle.baseEffects.some((e) => e.type === 'shake' && e.audio.reactive === false));
     }
 
     // grass -> stays untouched embedded MP4 video
@@ -1351,22 +1407,28 @@ test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren /
       assert.equal(grassRes.mediaRel, 'media.mp4');
     }
 
-    // Summer in the City -> supportsAudioSync + supportsMediaIntegration + scene-live with TEXS overlays
+    // Summer in the City -> Media Integration + audio-reactive firefly particles (effects-only, NO fake bars!)
     if (summer) {
       assert.equal(summer.supportsAudioSync, true);
       assert.equal(summer.supportsMediaIntegration, true);
+      assert.equal(summer.audioMeta.style, 'effects-only');
       const summerRes = extractSceneBundle(summer.folderDir, path.join(tempDir, 'summer'));
       assert.equal(summerRes.kind, 'scene-live');
       assert.equal(summerRes.bundle.version, SCENE_BUNDLE_VERSION);
       assert.equal(summerRes.bundle.compositeMode, 'base-plus-fx');
       assert.equal(summerRes.supportsAudioSync, true);
       assert.equal(summerRes.supportsMediaIntegration, true);
-      assert.equal(summerRes.audioMeta.visualizerType, 'bars');
+      assert.equal(summerRes.audioMeta.style, 'effects-only');
+      assert.equal(summerRes.audioMeta.visualizerType, 'pulse');
+      assert.equal(summerRes.bundle.audioWidgets.length, 0);
+      assert.equal(summerRes.bundle.audioReactive.hasAudioEffects, true);
+      assert.ok(summerRes.bundle.particles.some((p) => p.audio?.reactive === true));
     }
 
-    // Frieren-Pagoda -> puppet scene uses base-plus-fx + parallax + particles + audio pulse
+    // Frieren-Pagoda -> puppet scene uses base-plus-fx + parallax + particles + Workshop pulse_ mapped to audio-reactive pulse
     if (frieren) {
       assert.equal(frieren.supportsAudioSync, true);
+      assert.equal(frieren.audioMeta.style, 'effects-only');
       const frierenRes = extractSceneBundle(frieren.folderDir, path.join(tempDir, 'frieren'));
       assert.equal(frierenRes.kind, 'scene-live');
       assert.equal(frierenRes.bundle.version, SCENE_BUNDLE_VERSION);
@@ -1374,27 +1436,50 @@ test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren /
       assert.equal(frierenRes.bundle.stats.hasPuppets, true);
       assert.equal(frierenRes.bundle.camera.parallax, true);
       assert.ok(frierenRes.bundle.particles.length >= 1);
+      assert.equal(frierenRes.audioMeta.style, 'effects-only');
       assert.equal(frierenRes.audioMeta.visualizerType, 'pulse');
+      assert.equal(frierenRes.bundle.audioWidgets.length, 0);
+      const pulseFx = frierenRes.bundle.baseEffects.find((e) => e.type === 'pulse' && e.audio?.reactive === true);
+      assert.ok(pulseFx, 'Frieren-Pagoda workshop pulse_ must map to audio-reactive pulse in baseEffects');
+      assert.ok(Array.isArray(pulseFx.params.tintHigh) && pulseFx.params.tintHigh[0] > 0.7);
+      assert.ok(Array.isArray(pulseFx.params.tintLow));
+      assert.ok(pulseFx.maskSrc && pulseFx.maskSrc.startsWith('assets/mask-'));
     }
 
-    // Cyberpunk Edgerunners -> puppet scene uses base-plus-fx + audio sync + particles/effects
+    // Cyberpunk Edgerunners -> grouped scripted-bars widget with 9 individual solidlayer bars
     if (cyberpunk) {
       assert.equal(cyberpunk.supportsAudioSync, true);
+      assert.equal(cyberpunk.audioMeta.style, 'scripted-bars');
       const cpRes = extractSceneBundle(cyberpunk.folderDir, path.join(tempDir, 'cyberpunk'));
       assert.equal(cpRes.kind, 'scene-live');
       assert.equal(cpRes.bundle.version, SCENE_BUNDLE_VERSION);
       assert.equal(cpRes.bundle.compositeMode, 'base-plus-fx');
       assert.equal(cpRes.supportsAudioSync, true);
+      assert.equal(cpRes.audioMeta.style, 'scripted-bars');
+      assert.equal(cpRes.bundle.audioWidgets.length, 1);
+      const scripted = cpRes.bundle.audioWidgets[0];
+      assert.equal(scripted.kind, 'scripted-bars');
+      assert.equal(scripted.bars.length, 9);
+      assert.equal(scripted.bars[0].axis, 'y');
+      assert.equal(scripted.bars[0].alignment, 'bottomleft');
+      assert.equal(scripted.bars[0].smoothing, 3);
+      assert.equal(scripted.bars[0].origin[1], 348);
     }
 
-    // Ado Music Wallpaper -> Music tag/title sets supportsAudioSync=true, godrays/foliagesway masks + 3D rose petals
+    // Ado Music Wallpaper -> STRICTLY supportsAudioSync=false (tags:['Music'] + .mp3 sound is NOT audio-reactive!)
     if (ado) {
-      assert.equal(ado.supportsAudioSync, true);
-      assert.equal(ado.audioMeta.visualizerType, 'bars');
+      assert.equal(ado.supportsAudioSync, false);
+      assert.equal(ado.audioMeta.style, 'none');
+      assert.equal(ado.audioMeta.visualizerType, 'none');
+      assert.equal(ado.audioMeta.widgetCount, 0);
       const adoRes = extractSceneBundle(ado.folderDir, path.join(tempDir, 'ado'));
       assert.equal(adoRes.kind, 'scene-live');
       assert.equal(adoRes.bundle.version, SCENE_BUNDLE_VERSION);
-      assert.equal(adoRes.supportsAudioSync, true);
+      assert.equal(adoRes.supportsAudioSync, false);
+      assert.equal(adoRes.audioMeta.style, 'none');
+      assert.equal(adoRes.bundle.audioWidgets.length, 0);
+      assert.ok(adoRes.bundle.baseEffects.every((e) => e.audio.reactive === false));
+      assert.ok(adoRes.bundle.particles.every((p) => p.audio.reactive === false));
       assert.ok(adoRes.bundle.baseEffects.length >= 2);
       assert.equal(adoRes.bundle.particles.length, 2);
       assert.equal(adoRes.bundle.particles[0].spritesheet.frames.length, 4);
@@ -1403,21 +1488,38 @@ test('real Workshop v6 live scene fixture check (Lonely Cat / Summer / Frieren /
       assert.deepEqual(adoRes.bundle.particles[0].angularVelocityMax, [5, 5, 5]);
     }
 
-    // Elden Ring -> godrays/waterwaves/waterflow + capped diversified particles
+    // Arknights Endfield Sue -> STRICTLY supportsAudioSync=false (unused audiobar props + .mp3 sound is NOT audio-reactive!)
+    if (arknights) {
+      assert.equal(arknights.supportsAudioSync, false);
+      assert.equal(arknights.audioMeta.style, 'none');
+      assert.equal(arknights.audioMeta.visualizerType, 'none');
+      const arkRes = extractSceneBundle(arknights.folderDir, path.join(tempDir, 'arknights'));
+      assert.equal(arkRes.kind, 'scene-live');
+      assert.equal(arkRes.supportsAudioSync, false);
+      assert.equal(arkRes.bundle.audioWidgets.length, 0);
+      assert.ok(arkRes.bundle.baseEffects.every((e) => e.audio.reactive === false));
+      assert.ok(arkRes.bundle.particles.every((p) => p.audio.reactive === false));
+    }
+
+    // Elden Ring -> godrays/waterwaves/waterflow + capped diversified particles, no audio sync
     if (elden) {
+      assert.equal(elden.supportsAudioSync, false);
       const eldenRes = extractSceneBundle(elden.folderDir, path.join(tempDir, 'elden'));
       assert.equal(eldenRes.kind, 'scene-live');
       assert.equal(eldenRes.bundle.version, SCENE_BUNDLE_VERSION);
+      assert.equal(eldenRes.supportsAudioSync, false);
       assert.ok(eldenRes.bundle.baseEffects.length >= 2);
       assert.ok(eldenRes.bundle.particles.length >= 4 && eldenRes.bundle.particles.length <= 12);
     }
 
-    // Alpine Village -> puppet scene uses base-plus-fx with parallax & particles
+    // Alpine Village w lofi -> puppet scene, title 'lofi' + .mp3 sound MUST NOT trigger audio sync
     if (alpine) {
+      assert.equal(alpine.supportsAudioSync, false);
       const alpineRes = extractSceneBundle(alpine.folderDir, path.join(tempDir, 'alpine'));
       assert.equal(alpineRes.kind, 'scene-live');
       assert.equal(alpineRes.bundle.compositeMode, 'base-plus-fx');
       assert.equal(alpineRes.bundle.camera.parallax, true);
+      assert.equal(alpineRes.supportsAudioSync, false);
     }
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
@@ -1970,7 +2072,7 @@ test('weColorToHex and analyzeWallpaperAudioAndMotion parse WE RGB colors, audio
   assert.equal(visMeta.audioMeta.position, 'bottom');
   assert.equal(visMeta.audioMeta.colors[0], '#33CCFF');
 
-  // 2. Music wallpaper without supportsaudioprocessing flag (title + Music tag)
+  // 2. Music tag / title / embedded .mp3 sound object MUST NOT set supportsAudioSync=true (Ado / Arknights truth!)
   const musicMeta = analyzeWallpaperAudioAndMotion({
     type: 'scene',
     peekScene: false,
@@ -1980,15 +2082,41 @@ test('weColorToHex and analyzeWallpaperAudioAndMotion parse WE RGB colors, audio
       general: {
         properties: {
           schemecolor: { type: 'color', value: '0.14902 0.14902 0.35294' },
+          audiobar: { type: 'bool', value: true },
+          audiobarcolor: { type: 'color', value: '1 1 1' },
         },
       },
     },
+    sceneJson: {
+      general: { orthogonalprojection: { width: 3840, height: 2160 } },
+      objects: [{ id: 1, name: 'BGM', sound: ['sounds/song.mp3'] }],
+    },
   });
-  assert.equal(musicMeta.supportsAudioSync, true);
-  assert.equal(musicMeta.audioMeta.visualizerType, 'bars');
-  assert.ok(musicMeta.audioMeta.colors.includes('#26265A'));
+  assert.equal(musicMeta.supportsAudioSync, false);
+  assert.equal(musicMeta.audioMeta.supported, false);
+  assert.equal(musicMeta.audioMeta.style, 'none');
+  assert.equal(musicMeta.audioMeta.visualizerType, 'none');
+  assert.equal(musicMeta.audioMeta.widgetCount, 0);
+  assert.deepEqual(musicMeta.audioMeta.colors, []);
 
-  // 3. Atmospheric audio-reactive scene (supportsaudioprocessing + black schemecolor -> pulse + safe default accent)
+  // 2b. Even if supportsaudioprocessing is true in project.json, a scene.json with ZERO audio evidence resolves to false!
+  const falseFlagScene = analyzeWallpaperAudioAndMotion({
+    type: 'scene',
+    peekScene: false,
+    project: {
+      title: 'Empty Audio Flag Scene',
+      general: { supportsaudioprocessing: true },
+    },
+    sceneJson: {
+      general: { orthogonalprojection: { width: 1920, height: 1080 } },
+      objects: [{ id: 1, name: 'BG', image: 'models/bg.json', effects: [{ file: 'effects/godrays/effect.json', passes: [] }] }],
+    },
+  });
+  assert.equal(falseFlagScene.supportsAudioSync, false);
+  assert.equal(falseFlagScene.audioMeta.style, 'none');
+  assert.equal(falseFlagScene.audioMeta.visualizerType, 'none');
+
+  // 3. Atmospheric audio-reactive scene (peekScene: false without sceneJson -> trusts project.general.supportsaudioprocessing === true)
   const pulseMeta = analyzeWallpaperAudioAndMotion({
     type: 'scene',
     peekScene: false,
@@ -2006,6 +2134,8 @@ test('weColorToHex and analyzeWallpaperAudioAndMotion parse WE RGB colors, audio
   });
   assert.equal(pulseMeta.supportsAudioSync, true);
   assert.equal(pulseMeta.supportsMediaIntegration, true);
+  assert.equal(pulseMeta.audioMeta.style, 'effects-only');
+  assert.equal(pulseMeta.audioMeta.visualizerType, 'pulse');
   assert.ok(pulseMeta.audioMeta.colors.length >= 1);
   assert.notEqual(pulseMeta.audioMeta.colors[0], '#000000');
 
@@ -2021,7 +2151,9 @@ test('weColorToHex and analyzeWallpaperAudioAndMotion parse WE RGB colors, audio
       objects: [{ name: 'Ring', effects: [{ file: 'effects/workshop/2504730727/audio_ring/effect.json', passes: [] }] }],
     },
   });
+  assert.equal(ringMeta.audioMeta.style, 'ring');
   assert.equal(ringMeta.audioMeta.visualizerType, 'ring');
+  assert.equal(ringMeta.audioMeta.widgetCount, 1);
   assert.equal(ringMeta.audioMeta.position, 'center');
   assert.equal(ringMeta.audioMeta.barCount, 64);
 
@@ -2033,8 +2165,39 @@ test('weColorToHex and analyzeWallpaperAudioAndMotion parse WE RGB colors, audio
   });
   assert.equal(staticMeta.supportsAudioSync, false);
   assert.equal(staticMeta.hasMotion, false);
+  assert.equal(staticMeta.audioMeta.style, 'none');
   assert.equal(staticMeta.audioMeta.visualizerType, 'none');
   assert.equal(staticMeta.audioMeta.barCount, 0);
+
+  // 6. Web wallpaper: true ONLY if supportsaudioprocessing===true or HTML/JS references wallpaperRegisterAudioListener
+  const webTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-web-audio-'));
+  try {
+    const plainWeb = path.join(webTmp, 'plain');
+    const listenerWeb = path.join(webTmp, 'listener');
+    fs.mkdirSync(plainWeb, { recursive: true });
+    fs.mkdirSync(listenerWeb, { recursive: true });
+    fs.writeFileSync(path.join(plainWeb, 'index.html'), '<html><body>Clock</body></html>');
+    fs.writeFileSync(path.join(listenerWeb, 'index.html'), '<html><script src="app.js"></script></html>');
+    fs.writeFileSync(path.join(listenerWeb, 'app.js'), 'window.wallpaperRegisterAudioListener(function(arr){});');
+
+    const plainRes = analyzeWallpaperAudioAndMotion({
+      folderDir: plainWeb,
+      type: 'web',
+      project: { title: 'Plain Web Music Clock', tags: ['Music'], file: 'index.html', general: {} },
+    });
+    assert.equal(plainRes.supportsAudioSync, false);
+    assert.equal(plainRes.audioMeta.style, 'none');
+
+    const listenerRes = analyzeWallpaperAudioAndMotion({
+      folderDir: listenerWeb,
+      type: 'web',
+      project: { title: 'Canvas EQ', file: 'index.html', general: {} },
+    });
+    assert.equal(listenerRes.supportsAudioSync, true);
+    assert.equal(listenerRes.audioMeta.style, 'web-audio');
+  } finally {
+    fs.rmSync(webTmp, { recursive: true, force: true });
+  }
 });
 
 test('v6 scene-live extraction handles dual R8+RG88 masks, audio-reactive effects, base-plus-fx vs full-layers, and non-destructive v5->v6 upgrade + backfill', () => {
@@ -2122,6 +2285,30 @@ test('v6 scene-live extraction handles dual R8+RG88 masks, audio-reactive effect
           visible: true,
           particle: 'particles/spark.json',
           origin: '32 32 0',
+        },
+        {
+          id: 3,
+          name: 'Audio Bar Layer',
+          visible: true,
+          image: 'models/util/composelayer.json',
+          origin: '32 8 0',
+          size: '64 16',
+          effects: [
+            {
+              file: 'effects/workshop/2084198056/Simple_Audio_Bars/effect.json',
+              visible: true,
+              passes: [
+                {
+                  combos: { SHAPE: 0, RESOLUTION: 32, ANTIALIAS: 1, TRANSPARENCY: 1 },
+                  constantshadervalues: {
+                    'Bar Color': { user: 'barcolor', value: '1 1 1' },
+                    'Bar Count': 40,
+                    'Bar Spacing': 0.3,
+                  },
+                },
+              ],
+            },
+          ],
         },
       ],
     };
@@ -2371,6 +2558,371 @@ test('extractSceneBundle preserves 3D particle tumbling, emitter origin, randomf
     // Gamma-aware colorn: R ~ 0.12941^(1/2.2) ~ 0.394 (rich violet-purple on pink petals, not flat dark blue)
     assert.ok(p.colorMin[0] > 0.35 && p.colorMin[0] < 0.44);
     assert.ok(p.colorMin[2] > 0.84 && p.colorMin[2] < 0.94);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('v8 authored audioWidgets extraction handles SHAPE 0..9, parent-child negative scale & conditions, scripted-bars, pulse_/chromatic mapping, and v7->v8 vault upgrade', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-v8-audio-'));
+  try {
+    const makeTex = (w, h, r, g, b, a = 255) => {
+      const buf = Buffer.alloc(w * h * 4);
+      for (let i = 0; i < buf.length; i += 4) {
+        buf[i] = r;
+        buf[i + 1] = g;
+        buf[i + 2] = b;
+        buf[i + 3] = a;
+      }
+      return Buffer.concat([
+        buildTexHeader({ format: 0, flags: 2, texW: w, texH: h, imgW: w, imgH: h, texbVer: 'TEXB0003' }),
+        buildTexbRawPayload({ texbVer: 'TEXB0003', mips: [{ width: w, height: h, data: buf }] }),
+      ]);
+    };
+
+    // 1. Synthetic shader-bars scene with parent-child Clock Layer 1, conditional barstyle/clocklocation,
+    //    negative scale, SHAPE 4 (ring) & SHAPE 9 (mirrored-bars) & A_SMOOTH_CURVE (wave), chromatic_aberration, pulse_, and non-audio godrays
+    const sabDir = path.join(tempDir, 'sab-scene');
+    fs.mkdirSync(sabDir, { recursive: true });
+    fs.writeFileSync(path.join(sabDir, 'preview.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    fs.writeFileSync(
+      path.join(sabDir, 'project.json'),
+      JSON.stringify({
+        title: 'Synthetic Audio Suite',
+        type: 'scene',
+        file: 'scene.json',
+        general: {
+          supportsaudioprocessing: true,
+          properties: {
+            barstyle: { type: 'combo', value: '1' },
+            clocklocation: { type: 'combo', value: '1' },
+            barcolor: { type: 'color', value: '0.2 0.9 1' },
+          },
+        },
+      })
+    );
+
+    const sabScene = {
+      general: { orthogonalprojection: { width: 1920, height: 1080 } },
+      objects: [
+        {
+          id: 10,
+          name: 'Backdrop',
+          visible: true,
+          image: 'models/bg.json',
+          origin: '960 540 0',
+          size: '1920 1080',
+          effects: [
+            {
+              file: 'effects/godrays/effect.json',
+              visible: true,
+              passes: [{ constantshadervalues: { rayintensity: 0.4 } }],
+            },
+            {
+              file: 'effects/workshop/2423877731/chromatic_aberration/effect.json',
+              visible: true,
+              passes: [
+                {
+                  combos: { AUDIOPROCESSING: 3, BLENDMODE: 11 },
+                  constantshadervalues: {
+                    'Red Channel Offset': -0.05,
+                    'Green Channel Offset': 0.04,
+                    'Blue Channel Offset': 0.01,
+                    Alpha: 0.9,
+                    audioamount: 0.35,
+                    audiobounds: '0.1 1',
+                    audioexponent: 0.5,
+                    frequencymax: 12,
+                  },
+                },
+              ],
+            },
+            {
+              file: 'effects/workshop/2718465779/pulse_/effect.json',
+              visible: true,
+              passes: [
+                {
+                  combos: { BLENDMODE: 9 },
+                  constantshadervalues: {
+                    audioamount: 0.95,
+                    tinthigh: '0.8 0.25 0.15',
+                    tintlow: '1 1 1',
+                    frequencymax: 1,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: 210,
+          name: 'Clock Layer 1',
+          parent: 10,
+          visible: { user: { name: 'clocklocation', condition: '1' }, value: true },
+          origin: '10 20 0',
+          angles: '0 0 0',
+          alpha: 0, // Invisible pivot container: WE does not inherit parent alpha onto child audio widgets!
+        },
+        {
+          id: 151,
+          name: 'Bar 1',
+          parent: 210,
+          visible: { user: { name: 'clocklocation', condition: '1' }, value: true },
+          image: 'models/util/composelayer.json',
+          origin: '-10 200 0',
+          size: '800 300',
+          scale: '-0.5 0.4 1',
+          angles: '0 0 -3.14159',
+          effects: [
+            {
+              file: 'effects/workshop/2084198056/Simple_Audio_Bars/effect.json',
+              visible: { user: { name: 'barstyle', condition: '1' }, value: true },
+              passes: [
+                {
+                  combos: { SHAPE: 9, RESOLUTION: 16, TRANSPARENCY: 4, BLENDMODE: 31, ANTIALIAS: 1, CLIP_LOW: 1 },
+                  constantshadervalues: {
+                    'Bar Color': { user: 'barcolor', value: '1 1 1' },
+                    'Bar Count': 35,
+                    'Bar Spacing': 0.5,
+                    'Lower/Upper Bar Bounds': '0.0, 0.6',
+                    ui_editor_properties_opacity: 0.85,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: 152,
+          name: 'Bar 2 Hidden',
+          parent: 210,
+          visible: { user: { name: 'clocklocation', condition: '1' }, value: true },
+          image: 'models/util/composelayer.json',
+          origin: '0 0 0',
+          size: '800 300',
+          effects: [
+            {
+              file: 'effects/workshop/2084198056/Simple_Audio_Bars/effect.json',
+              visible: { user: { name: 'barstyle', condition: '2' }, value: false },
+              passes: [{ combos: { SHAPE: 1 }, constantshadervalues: { 'Bar Count': 12 } }],
+            },
+          ],
+        },
+        {
+          id: 153,
+          name: 'Ring Viz',
+          visible: true,
+          image: 'models/util/composelayer.json',
+          origin: '960 540 0',
+          size: '400 400',
+          effects: [
+            {
+              file: 'effects/workshop/2084198056/Simple_Audio_Bars/effect.json',
+              visible: true,
+              passes: [
+                {
+                  combos: { SHAPE: 4, RESOLUTION: 64, CLIP_HIGH: 1 },
+                  constantshadervalues: {
+                    'Bar Color': '1 0.5 0',
+                    'Bar Count': 48,
+                    'Circle Start/End Angles': '0.0, 360.0',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: 154,
+          name: 'Wave Viz',
+          visible: true,
+          image: 'models/util/composelayer.json',
+          origin: '960 120 0',
+          size: '1200 200',
+          effects: [
+            {
+              file: 'effects/workshop/2084198056/Simple_Audio_Bars/effect.json',
+              visible: true,
+              passes: [
+                {
+                  combos: { SHAPE: 0, A_SMOOTH_CURVE: 1, RESOLUTION: 64 },
+                  constantshadervalues: { 'Bar Color': '0.5 1 0.5' },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    fs.writeFileSync(
+      path.join(sabDir, 'scene.pkg'),
+      buildSyntheticPkg([
+        { name: 'scene.json', data: Buffer.from(JSON.stringify(sabScene)) },
+        { name: 'models/bg.json', data: Buffer.from(JSON.stringify({ material: 'materials/bg.json' })) },
+        { name: 'materials/bg.json', data: Buffer.from(JSON.stringify({ passes: [{ textures: ['bg'] }] })) },
+        { name: 'materials/bg.tex', data: makeTex(64, 36, 20, 30, 50) },
+      ])
+    );
+
+    const sabOut = extractSceneBundle(sabDir, path.join(tempDir, 'sab-out'));
+    assert.equal(sabOut.kind, 'scene-live');
+    assert.equal(sabOut.bundle.version, SCENE_BUNDLE_VERSION);
+    assert.equal(sabOut.supportsAudioSync, true);
+    assert.equal(sabOut.audioMeta.style, 'bars');
+    assert.equal(sabOut.audioMeta.widgetCount, 3);
+    assert.equal(sabOut.bundle.audioWidgets.length, 3);
+
+    const [wBar, wRing, wWave] = sabOut.bundle.audioWidgets;
+    assert.equal(wBar.name, 'Bar 1');
+    assert.equal(wBar.kind, 'shader-bars');
+    assert.equal(wBar.rawShapeCode, 9);
+    assert.equal(wBar.shape, 'mirrored-bars');
+    assert.deepEqual(wBar.origin, [960, 320]); // Y-UP: 540+20+200=760 -> Y-DOWN: 1080-760=320
+    assert.deepEqual(wBar.scale, [-0.5, 0.4]);
+    assert.ok(Math.abs(wBar.rotation - Math.PI) < 0.001);
+    assert.equal(wBar.colorHex, '#33E6FF');
+    assert.deepEqual(wBar.bounds, [0, 0.6]);
+    assert.equal(wBar.resolution, 16);
+    assert.equal(wBar.transparencyMode, 'intersect');
+    assert.equal(wBar.rawTransparencyCode, 4);
+    assert.equal(wBar.blending, 'additive');
+    assert.equal(wBar.clipLow, true);
+    assert.equal(wBar.antiAlias, true);
+    assert.equal(wBar.opacity, 0.85);
+
+    assert.equal(wRing.rawShapeCode, 4);
+    assert.equal(wRing.shape, 'ring');
+    assert.equal(wRing.clipHigh, true);
+    assert.equal(wRing.colorHex, '#FF8000');
+
+    assert.equal(wWave.smoothCurve, true);
+    assert.equal(wWave.shape, 'wave');
+
+    // Effects: chromatic + pulse are audio.reactive=true; godrays is strictly audio.reactive=false!
+    const fxChrom = sabOut.bundle.baseEffects.find((e) => e.type === 'chromatic');
+    const fxPulse = sabOut.bundle.baseEffects.find((e) => e.type === 'pulse');
+    const fxRays = sabOut.bundle.baseEffects.find((e) => e.type === 'godrays');
+    assert.ok(fxChrom && fxChrom.audio.reactive === true && fxChrom.params.rOffset === -0.05 && fxChrom.audio.band === 'mid');
+    assert.ok(fxPulse && fxPulse.audio.reactive === true && Math.abs(fxPulse.params.tintHigh[0] - 0.8) < 0.01);
+    assert.ok(fxRays && fxRays.audio.reactive === false && fxRays.audio.weight === 0);
+
+    // 2. Synthetic scripted-bars scene (grouped solidlayer bars with registerAudioBuffers)
+    const sbDir = path.join(tempDir, 'scripted-scene');
+    fs.mkdirSync(sbDir, { recursive: true });
+    fs.writeFileSync(path.join(sbDir, 'preview.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    fs.writeFileSync(
+      path.join(sbDir, 'project.json'),
+      JSON.stringify({
+        title: 'Synthetic Edgerunners EQ',
+        type: 'scene',
+        file: 'scene.json',
+        general: {
+          supportsaudioprocessing: true,
+          properties: { eqcol: { type: 'color', value: '1 0.9 0.1' } },
+        },
+      })
+    );
+    const makeBarScript = (res, idx, axis = 'y') =>
+      `let frequencyResolution = ${res};\nlet sourceFrequency = ${idx};\nlet smoothingRate = 4;\nlet minimumValue = 0.05;\nlet maximumValue = 1.2;\nlet audioBuffer = engine.registerAudioBuffers(frequencyResolution);\nexport function update(value) { value.${axis} = audioBuffer.average[sourceFrequency]; return value; }`;
+    const sbScene = {
+      general: { orthogonalprojection: { width: 1920, height: 1080 } },
+      objects: [
+        { id: 1, name: 'BG', visible: true, image: 'models/bg.json', origin: '960 540 0', size: '1920 1080' },
+        {
+          id: 2,
+          name: 'Bar B',
+          visible: true,
+          image: 'models/util/solidlayer.json',
+          origin: '1000 200 0',
+          size: '20 260',
+          alignment: 'bottomleft',
+          color: { user: 'eqcol', value: '1 1 1' },
+          scale: { script: makeBarScript(64, 42, 'y'), value: '1 1 1' },
+        },
+        {
+          id: 3,
+          name: 'Bar A',
+          visible: true,
+          image: 'models/util/solidlayer.json',
+          origin: '940 200 0',
+          size: '20 260',
+          alignment: 'bottomleft',
+          color: { user: 'eqcol', value: '1 1 1' },
+          scale: { script: makeBarScript(32, 8, 'x'), value: '1 1 1' },
+        },
+      ],
+    };
+    fs.writeFileSync(
+      path.join(sbDir, 'scene.pkg'),
+      buildSyntheticPkg([
+        { name: 'scene.json', data: Buffer.from(JSON.stringify(sbScene)) },
+        { name: 'models/bg.json', data: Buffer.from(JSON.stringify({ material: 'materials/bg.json' })) },
+        { name: 'materials/bg.json', data: Buffer.from(JSON.stringify({ passes: [{ textures: ['bg'] }] })) },
+        { name: 'materials/bg.tex', data: makeTex(64, 36, 15, 20, 35) },
+      ])
+    );
+
+    const sbOut = extractSceneBundle(sbDir, path.join(tempDir, 'sb-out'));
+    assert.equal(sbOut.kind, 'scene-live');
+    assert.equal(sbOut.supportsAudioSync, true);
+    assert.equal(sbOut.audioMeta.style, 'scripted-bars');
+    assert.equal(sbOut.audioMeta.widgetCount, 1);
+    assert.equal(sbOut.audioMeta.barCount, 2);
+    assert.equal(sbOut.bundle.audioWidgets.length, 1);
+    const grouped = sbOut.bundle.audioWidgets[0];
+    assert.equal(grouped.kind, 'scripted-bars');
+    assert.equal(grouped.colorHex, '#FFE61A');
+    assert.equal(grouped.bars.length, 2);
+    assert.equal(grouped.bars[0].origin[0], 940);
+    assert.equal(grouped.bars[0].origin[1], 880);
+    assert.equal(grouped.bars[0].axis, 'x');
+    assert.equal(grouped.bars[0].freqResolution, 32);
+    assert.equal(grouped.bars[0].freqIndex, 8);
+    assert.equal(grouped.bars[1].origin[0], 1000);
+    assert.equal(grouped.bars[1].axis, 'y');
+    assert.equal(grouped.bars[1].freqResolution, 64);
+    assert.equal(grouped.bars[1].freqIndex, 42);
+    assert.equal(grouped.bars[1].smoothing, 4);
+    assert.equal(grouped.bars[1].minScale, 0.05);
+    assert.equal(grouped.bars[1].maxScale, 1.2);
+
+    // 3. Vault v7 -> v8 automatic upgrade persists audioMeta.style & widgetCount and bumps extractorVersion to 8
+    const vaultDir = path.join(tempDir, 'vault-v8');
+    const vault = new WallpaperVault(vaultDir);
+    vault.load();
+    const v7Dir = path.join(vaultDir, 'we-ws-777888');
+    fs.mkdirSync(v7Dir, { recursive: true });
+    fs.writeFileSync(path.join(v7Dir, 'scene-bg.png'), Buffer.from('OLD_V7'));
+    fs.writeFileSync(path.join(v7Dir, 'scene-bundle.json'), JSON.stringify({ version: 7 }));
+    vault.items = [
+      {
+        id: 'we-ws-777888',
+        sourceKey: 'we-ws-777888',
+        workshopId: '777888',
+        title: 'Synthetic Edgerunners EQ',
+        kind: 'scene-live',
+        originalType: 'scene',
+        mediaRel: 'scene-bg.png',
+        manifestRel: 'scene-bundle.json',
+        previewRel: 'preview.jpg',
+        sourceDir: sbDir,
+        sizeBytes: 6,
+        extractorVersion: 7,
+      },
+    ];
+    vault.save();
+
+    assert.equal(vault.upgradeScenePreviews([]), 1);
+    const upg = vault.get('we-ws-777888');
+    assert.equal(upg.extractorVersion, SCENE_EXTRACTOR_VERSION);
+    assert.equal(upg.audioMeta.style, 'scripted-bars');
+    assert.equal(upg.audioMeta.widgetCount, 1);
+    assert.equal(upg.audioMeta.barCount, 2);
+    const diskBundle = JSON.parse(fs.readFileSync(path.join(v7Dir, 'scene-bundle.json'), 'utf8'));
+    assert.equal(diskBundle.version, SCENE_BUNDLE_VERSION);
+    assert.equal(diskBundle.audioWidgets.length, 1);
+    assert.equal(vault.upgradeScenePreviews([]), 0);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

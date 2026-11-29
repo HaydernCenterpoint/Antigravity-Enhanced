@@ -16,6 +16,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SCENE_RENDERER_SCRIPT_PATH = path.resolve(__dirname, '..', 'runtime', 'scene-webgl-renderer.js');
 const HOST_I18N_SCRIPT_PATH = path.resolve(__dirname, '..', 'runtime', 'host-i18n.js');
+const HOME_STATS_SCRIPT_PATH = path.resolve(__dirname, '..', 'runtime', 'home-stats-widget.js');
 const RUNTIME_SCRIPT_PATH = path.resolve(__dirname, '..', 'runtime', 'in-app-runtime.js');
 
 const MAX_CDP_BLOB_BYTES = 8 * 1024 * 1024; // 8 MiB eager CDP blob bridge limit
@@ -30,24 +31,29 @@ function buildFileSig(filePath) {
 
 /**
  * Loads and caches the assembled in-app runtime source + SHA-256 version digest.
- * By default (`includeExperimentalWebgl: false, includeSceneRenderer: false, includeHostI18n: false`),
- * omits optional modules (`scene-webgl-renderer.js`, `host-i18n.js`) so every injected Antigravity tab
- * stays lean and fast to parse unless live scene rendering or non-English host translation is active.
+ * By default (`includeExperimentalWebgl: false, includeSceneRenderer: false, includeHostI18n: false, includeHomeStats: false`),
+ * omits optional modules (`scene-webgl-renderer.js`, `host-i18n.js`, `home-stats-widget.js`) so every injected
+ * Antigravity tab stays lean and fast to parse unless live scene rendering, host translation, or the home stats card is active.
  */
 export function getRuntimeBundle({
   includeExperimentalWebgl = false,
   includeSceneRenderer = false,
   includeHostI18n = false,
+  includeHomeStats = false,
 } = {}) {
   const useWebgl = Boolean(includeExperimentalWebgl || includeSceneRenderer);
   const useHostI18n = Boolean(includeHostI18n);
-  const cacheKey = `${useWebgl ? 'webgl' : 'lean'}|${useHostI18n ? 'i18n' : 'noi18n'}`;
+  const useHomeStats = Boolean(includeHomeStats);
+  const cacheKey = `${useWebgl ? 'webgl' : 'lean'}|${useHostI18n ? 'i18n' : 'noi18n'}|${useHomeStats ? 'homestats' : 'nohomestats'}`;
   const files = [];
   if (useWebgl && fs.existsSync(SCENE_RENDERER_SCRIPT_PATH)) {
     files.push(SCENE_RENDERER_SCRIPT_PATH);
   }
   if (useHostI18n && fs.existsSync(HOST_I18N_SCRIPT_PATH)) {
     files.push(HOST_I18N_SCRIPT_PATH);
+  }
+  if (useHomeStats && fs.existsSync(HOME_STATS_SCRIPT_PATH)) {
+    files.push(HOME_STATS_SCRIPT_PATH);
   }
   files.push(RUNTIME_SCRIPT_PATH);
 
@@ -67,6 +73,7 @@ export function getRuntimeBundle({
     includeExperimentalWebgl: useWebgl,
     includeSceneRenderer: useWebgl,
     includeHostI18n: useHostI18n,
+    includeHomeStats: useHomeStats,
   };
   runtimeBundleCache.set(cacheKey, entry);
   return entry;
@@ -76,6 +83,7 @@ export class AtelierInjector {
   constructor(options = {}) {
     this.includeExperimentalWebgl = Boolean(options.includeExperimentalWebgl || options.includeSceneRenderer);
     this.includeHostI18n = Boolean(options.includeHostI18n);
+    this.includeHomeStats = Boolean(options.includeHomeStats);
     this._hasCustomRuntimeSource = Boolean(options.runtimeSource);
     if (options.runtimeSource) {
       this.runtimeSource = String(options.runtimeSource);
@@ -86,6 +94,7 @@ export class AtelierInjector {
         includeExperimentalWebgl: this.includeExperimentalWebgl,
         includeSceneRenderer: this.includeExperimentalWebgl,
         includeHostI18n: this.includeHostI18n,
+        includeHomeStats: this.includeHomeStats,
       });
       this.runtimeSource = bundle.source;
       this.runtimeVersion = bundle.version;
@@ -196,6 +205,12 @@ export class AtelierInjector {
     return true;
   }
 
+  needsHomeStats(payload) {
+    if (this.includeHomeStats) return true;
+    if (!payload || typeof payload !== 'object') return false;
+    return payload?.config?.ui?.homeStatsCard !== false;
+  }
+
   resolveRuntimeForPayload(payload) {
     if (this._hasCustomRuntimeSource) {
       return {
@@ -205,14 +220,17 @@ export class AtelierInjector {
         includeExperimentalWebgl: this.includeExperimentalWebgl,
         includeSceneRenderer: this.includeExperimentalWebgl,
         includeHostI18n: this.includeHostI18n,
+        includeHomeStats: this.includeHomeStats,
       };
     }
     const useScene = this.needsSceneRenderer(payload);
     const useI18n = this.needsHostI18n(payload);
+    const useHomeStats = this.needsHomeStats(payload);
     return getRuntimeBundle({
       includeExperimentalWebgl: useScene,
       includeSceneRenderer: useScene,
       includeHostI18n: useI18n,
+      includeHomeStats: useHomeStats,
     });
   }
 
@@ -269,11 +287,15 @@ export class AtelierInjector {
       version: this.runtimeVersion,
       includeSceneRenderer: this.includeExperimentalWebgl,
       includeHostI18n: this.includeHostI18n,
+      includeHomeStats: this.includeHomeStats,
     };
     const parts = [];
     if (!this._hasCustomRuntimeSource) {
       parts.push(
         'try { if (window.__AG_ATELIER_HOST_I18N__) { window.__AG_ATELIER_HOST_I18N__.destroy?.(); delete window.__AG_ATELIER_HOST_I18N__; } } catch (_) {}'
+      );
+      parts.push(
+        'try { if (window.__AG_ATELIER_HOME_STATS__) { window.__AG_ATELIER_HOME_STATS__.destroy?.(); delete window.__AG_ATELIER_HOME_STATS__; } } catch (_) {}'
       );
     }
     parts.push(rt.source);
@@ -995,7 +1017,7 @@ export class AtelierInjector {
         session = await this.openSession(target.webSocketDebuggerUrl);
         await session
           .send('Runtime.evaluate', {
-            expression: `window.__AG_ATELIER__?.destroy(); try { if (window.__AG_ATELIER_HOST_I18N__) { window.__AG_ATELIER_HOST_I18N__.destroy?.(); delete window.__AG_ATELIER_HOST_I18N__; } } catch (_) {}`,
+            expression: `window.__AG_ATELIER__?.destroy(); try { if (window.__AG_ATELIER_HOST_I18N__) { window.__AG_ATELIER_HOST_I18N__.destroy?.(); delete window.__AG_ATELIER_HOST_I18N__; } } catch (_) {} try { if (window.__AG_ATELIER_HOME_STATS__) { window.__AG_ATELIER_HOME_STATS__.destroy?.(); delete window.__AG_ATELIER_HOME_STATS__; } } catch (_) {}`,
             returnByValue: true,
           })
           .catch(() => {});

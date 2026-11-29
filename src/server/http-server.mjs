@@ -9,6 +9,7 @@ import {
   enableAutostart,
   getAutostartStatus,
 } from '../autostart/windows-autostart.mjs';
+import { UsageStatsCollector } from '../analytics/usage-stats.mjs';
 import {
   getDesktopPaths,
   getDesktopStatus,
@@ -718,6 +719,12 @@ export class AtelierServer {
     this.cdpSyncInFlight = false;
     this._cdpSyncPromise = null;
     this.usageCache = { ts: 0, data: null };
+    this.usageStatsCollector =
+      options.usageStatsCollector ||
+      new UsageStatsCollector({
+        brainDir: this.brainDir,
+        dataDir: this.store.paths.dataDir,
+      });
     this.activeCaptureJob = null;
     this.activeEcoJob = null;
     this._thumbInFlight = new Map();
@@ -1423,6 +1430,13 @@ export class AtelierServer {
     };
   }
 
+  getUsageStatsSnapshot({ refresh = false } = {}) {
+    if (!this.usageStatsCollector || typeof this.usageStatsCollector.getStats !== 'function') {
+      return null;
+    }
+    return this.usageStatsCollector.getStats({ refresh: Boolean(refresh) });
+  }
+
   buildRuntimePayload() {
     const config = this.store.get();
     const customCss = this.store.getCustomCss();
@@ -1808,9 +1822,28 @@ export class AtelierServer {
         return sendJson(res, 200, this.usageCache.data, origin);
       }
 
+      // Full local Antigravity Activity + Active Days + Total Token Usage analytics
+      if (req.method === 'GET' && pathname === '/api/usage/stats') {
+        if (origin && !isAllowedOrigin(origin)) {
+          return sendJson(res, 403, { error: 'Forbidden origin' });
+        }
+        const refreshParam = url.searchParams.get('refresh');
+        const forceRefresh = refreshParam === '1' || refreshParam === 'true';
+        const stats = this.getUsageStatsSnapshot({ refresh: forceRefresh });
+        return sendJson(res, 200, stats || { version: 1, available: false }, origin, {
+          Vary: 'Origin',
+        });
+      }
+
       // Config endpoints
       if (req.method === 'GET' && pathname === '/api/config') {
-        return sendJson(res, 200, this.buildRuntimePayload(), origin);
+        const payload = this.buildRuntimePayload();
+        const includeUsageStats =
+          url.searchParams.get('includeUsageStats') === '1' || url.searchParams.get('usageStats') === '1';
+        if (includeUsageStats) {
+          return sendJson(res, 200, { ...payload, usageStats: this.getUsageStatsSnapshot() }, origin);
+        }
+        return sendJson(res, 200, payload, origin);
       }
       if ((req.method === 'PUT' || req.method === 'PATCH') && pathname === '/api/config') {
         const patch = await readJsonBody(req);
@@ -2662,6 +2695,11 @@ export class AtelierServer {
       this._mediaWarmImmediate = null;
     }
     this.evictActiveMediaCache();
+    try {
+      this.usageStatsCollector?.stop?.();
+    } catch {
+      // Non-fatal usage stats timer cleanup
+    }
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;

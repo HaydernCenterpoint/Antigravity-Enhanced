@@ -1654,3 +1654,63 @@ test('Quick Panel renders scrollable 16-preset grid and wallpaper root/cutout of
   win.__AG_ATELIER__.destroy();
   assert.equal(html.style.getPropertyValue('--atelier-wp-top'), '');
 });
+
+test('Split View removes opaque pane slabs and corner wedges, closes standalone env pill border, frosts Conversation History & Search, and stays < 64KB across all 16 presets + auto', () => {
+  const presets = listPresets();
+  for (const preset of presets) {
+    for (const mode of [preset.appearance, 'auto']) {
+      for (const blur of [0, 12]) {
+        const compiled = compileThemeCss({
+          theme: { enabled: true, preset: preset.id, mode, glassEnabled: true, glassBlur: 22 },
+          wallpaper: { blur },
+        });
+        const bytes = Buffer.byteLength(compiled, 'utf8');
+        assert.equal(bytes < 64000, true, `${preset.id} (${mode}, blur=${blur}) CSS >= 64000 bytes (${bytes})`);
+      }
+    }
+  }
+
+  const css = compileThemeCss({
+    theme: { enabled: true, preset: 'sakura', mode: 'auto', glassEnabled: true, glassBlur: 22 },
+  });
+
+  // 1. Both normal & browser-hole-clipped wallpaper rules clear [data-tiling-pane], [data-pane-id], drop-scope .bg-background, and [data-splitter-band]
+  const normalWpIdx = css.indexOf('html[data-ag-atelier-wallpaper="on"]:not([data-ag-atelier-browser-hole="1"]){');
+  assert.ok(normalWpIdx > 0);
+  const normalWpBlock = css.slice(normalWpIdx, normalWpIdx + 900);
+  assert.equal(normalWpBlock.includes('[data-tiling-pane]'), true);
+  assert.equal(normalWpBlock.includes('[data-pane-id]'), true);
+  assert.equal(normalWpBlock.includes('[data-tiling-pane] [data-media-drop-scope].bg-background'), true);
+  assert.equal(normalWpBlock.includes('[data-testid="tiling-splitter"] > [data-splitter-band]'), true);
+
+  // 2. Pane ::after corner-wedge cleanup + narrow-pane toolbar transparency + splitter hairlines & close-pane button
+  assert.equal(css.includes('[data-split-panes] [data-tiling-pane]::after{border-radius: 0 !important;box-shadow: inset 0 0.5px 0 var(--glass-border'), true);
+  assert.equal(css.includes('[data-tiling-pane] [data-testid="pane-titlebar-toolbar"]'), true);
+  assert.equal(css.includes('[data-testid="tiling-splitter"]'), true);
+  assert.equal(css.includes('&[data-axis="horizontal"]::before'), true);
+  assert.equal(css.includes('&[data-axis="vertical"]::before'), true);
+  assert.equal(css.includes('[data-testid="close-pane-button"]'), true);
+
+  // 3. Standalone env selector pill gets closed 4-sided 14px capsule; docked Home tab keeps 16px top-only border-bottom: 0
+  const envIdx = css.indexOf('& [data-ag-atelier-env-bar="1"]{');
+  assert.ok(envIdx > 0);
+  const envBaseBlock = css.slice(envIdx, css.indexOf('}', envIdx) + 1);
+  assert.equal(envBaseBlock.includes('border-radius: 14px !important;'), true);
+  assert.equal(envBaseBlock.includes('border-bottom: 0'), false, 'standalone env pill must keep bottom border');
+  const envDockedIdx = css.indexOf('& [data-ag-atelier-env-dock-parent="1"] [data-ag-atelier-env-bar="1"]{');
+  assert.ok(envDockedIdx > 0);
+  const envDockedBlock = css.slice(envDockedIdx, css.indexOf('}', envDockedIdx) + 1);
+  assert.equal(envDockedBlock.includes('border-radius: 16px 16px 0 0 !important;'), true);
+  assert.equal(envDockedBlock.includes('border-bottom: 0 !important;'), true);
+
+  // 4. Frosted Conversation History & Search panel (Dark + Light tokens, hidden scrollbar, hover polish, aux-anim backdrop-filter suspension)
+  assert.equal(css.includes('[data-tiling-pane] [data-media-drop-scope] > .max-w-2xl > .flex-1.min-h-0'), true);
+  assert.equal(css.includes('--sp-fg: #0F172A;'), true);
+  assert.equal(css.includes('& .agy-field{background: var(--sp-fld) !important;'), true);
+  assert.equal(css.includes('[data-tiling-pane] [data-media-drop-scope] .overflow-y-auto'), true);
+  assert.equal(css.includes('[data-tiling-pane] [class*="@container/titlebar"]'), true);
+
+  // 5. Zero new :has() selectors introduced
+  const hasCount = (css.match(/:has\(/g) || []).length;
+  assert.equal(hasCount <= 1, true, `Expected <= 1 scoped :has() rule, got ${hasCount}`);
+});

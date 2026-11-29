@@ -310,6 +310,9 @@ const state = {
   advisorProfile: 'auto',
   perf: null,
   perfLoading: false,
+  usageStats: null,
+  usageStatsLoading: false,
+  usageStatsError: '',
   autostart: null,
   autostartLoading: false,
   autostartBusy: false,
@@ -667,6 +670,7 @@ function switchTab(id) {
     if (!state.advisor && !state.advisorLoading) refreshAdvisor();
   } else if (id === 'status') {
     if (!state.autostart && !state.autostartLoading) refreshAutostartStatus();
+    if (!state.usageStats && !state.usageStatsLoading) refreshUsageStats();
     refreshPerf();
   }
 }
@@ -1060,6 +1064,7 @@ function renderPaneHeader() {
         onClick: () => {
           refreshPerf();
           refreshAutostartStatus();
+          refreshUsageStats(true);
         },
       })
     );
@@ -1610,6 +1615,201 @@ async function refreshPerf() {
   }
 }
 
+async function refreshUsageStats(force = false) {
+  if (state.usageStatsLoading && !force) return;
+  state.usageStatsLoading = true;
+  state.usageStatsError = '';
+  if (state.payload && state.activeTab === 'status') renderAll();
+  try {
+    state.usageStats = await apiJson(force ? '/api/usage/stats?refresh=1' : '/api/usage/stats');
+  } catch (err) {
+    state.usageStatsError = err?.message || 'Unavailable';
+  } finally {
+    state.usageStatsLoading = false;
+    if (state.payload && state.activeTab === 'status') renderAll();
+  }
+}
+
+function formatCompactCount(val) {
+  const n = Math.max(0, Number(val) || 0);
+  if (n >= 1e9) return `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1).replace(/\.0$/, '')}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, '')}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '')}K`;
+  return String(Math.round(n));
+}
+
+function buildUsageStatsCard(tr) {
+  const cfg = state.payload.config;
+  const stats = state.usageStats;
+  const loading = Boolean(state.usageStatsLoading);
+  const hasStats = Boolean(stats && stats.available !== false);
+
+  let sourceTagClass = 'meta-tag';
+  let sourceTagText = tr.status.usageLoading;
+  if (!loading || stats) {
+    if (!hasStats) {
+      sourceTagClass = 'meta-tag warn';
+      sourceTagText = tr.status.usageEmpty;
+    } else if (stats.tokenSource === 'exact') {
+      sourceTagClass = 'meta-tag ok';
+      sourceTagText = tr.status.usageSourceExact;
+    } else if (stats.tokenSource === 'hybrid') {
+      sourceTagClass = 'meta-tag accent';
+      sourceTagText = tr.status.usageSourceHybrid;
+    } else {
+      sourceTagClass = 'meta-tag';
+      sourceTagText = tr.status.usageSourceEstimated;
+    }
+  }
+
+  const refreshBtn = el('button', {
+    type: 'button',
+    className: 'btn sm',
+    id: 'btn-refresh-usage-stats',
+    textContent: loading ? tr.status.usageRefreshing : tr.actions.refresh,
+    onClick: () => refreshUsageStats(true),
+  });
+  refreshBtn.disabled = loading;
+
+  const activeDaysVal = hasStats
+    ? formatTemplate(tr.status.usageDaysVal, { n: Number(stats.activeDays || 0) })
+    : '—';
+  const activeDaysSub =
+    hasStats && stats.firstActiveDate
+      ? formatTemplate(tr.status.usageSince, { date: stats.firstActiveDate })
+      : '—';
+
+  const streakVal = hasStats
+    ? formatTemplate(tr.status.usageDaysVal, { n: Number(stats.currentStreak || 0) })
+    : '—';
+  const streakSub = hasStats
+    ? formatTemplate(tr.status.usageBestStreak, { n: Number(stats.longestStreak || 0) })
+    : '—';
+
+  const totalFmt =
+    stats?.tokens?.formatted?.total || formatCompactCount(stats?.tokens?.total || 0);
+  const todayFmt =
+    stats?.tokens?.formatted?.today || formatCompactCount(stats?.tokens?.today || 0);
+  const last7dFmt =
+    stats?.tokens?.formatted?.last7d || formatCompactCount(stats?.tokens?.last7d || 0);
+  const last30dFmt =
+    stats?.tokens?.formatted?.last30d || formatCompactCount(stats?.tokens?.last30d || 0);
+
+  const tokensVal = hasStats
+    ? `${stats.tokenSource === 'estimated' ? '~' : ''}${totalFmt}`
+    : '—';
+  const tokensSub = hasStats
+    ? formatTemplate(tr.status.usageTodaySub, { n: todayFmt })
+    : '—';
+
+  const convVal = hasStats ? formatCompactCount(stats.totalConversations || 0) : '—';
+  const turnsSub = hasStats
+    ? formatTemplate(tr.status.usageTurnsSub, { n: formatCompactCount(stats.totalTurns || 0) })
+    : '—';
+
+  const heatmapRaw = Array.isArray(stats?.heatmap) && stats.heatmap.length > 0
+    ? stats.heatmap.slice(-84)
+    : Array.from({ length: 84 }, () => ({ date: '', tokens: 0, turns: 0, conversations: 0, level: 0 }));
+
+  const heatmapCells = heatmapRaw.map((day) => {
+    const lvl = Math.max(0, Math.min(4, Math.round(Number(day?.level) || 0)));
+    const tip = day?.date
+      ? formatTemplate(tr.status.usageHeatmapTip, {
+          date: day.date,
+          tokens: formatCompactCount(day.tokens || 0),
+          turns: formatCompactCount(day.turns || 0),
+        })
+      : '';
+    return el('span', {
+      className: 'usage-heatmap-cell',
+      'data-level': String(lvl),
+      'data-date': day?.date || '',
+      title: tip || null,
+    });
+  });
+
+  const legendCells = [0, 1, 2, 3, 4].map((lvl) =>
+    el('span', { className: 'usage-heatmap-cell legend', 'data-level': String(lvl), 'aria-hidden': 'true' })
+  );
+
+  const topModels = Array.isArray(stats?.topModels) ? stats.topModels.slice(0, 3) : [];
+  const footerLeft =
+    topModels.length > 0
+      ? el('div', { className: 'inline-group usage-models-list' }, [
+          el('span', { className: 'field-hint', textContent: `${tr.status.usageTopModels}:` }),
+          ...topModels.map((m) =>
+            el('span', {
+              className: 'meta-tag mono',
+              textContent: `${m.model}${Number.isFinite(Number(m.sharePct)) ? ` · ${Math.round(Number(m.sharePct))}%` : ''}`,
+            })
+          ),
+        ])
+      : el('span', { className: 'field-hint', textContent: state.usageStatsError || tr.status.usageEmpty });
+
+  const footerRight = hasStats
+    ? el('span', {
+        className: 'field-hint mono',
+        textContent: `7d: ${last7dFmt} · 30d: ${last30dFmt}`,
+      })
+    : null;
+
+  return el('section', { className: 'panel', id: 'usage-stats-card' }, [
+    el('div', { className: 'panel-head' }, [
+      el('div', null, [
+        el('h2', { className: 'panel-title', textContent: tr.status.usageTitle }),
+        el('p', { className: 'panel-desc', textContent: tr.status.usageDesc }),
+      ]),
+      el('div', { className: 'inline-group' }, [
+        el('span', { className: sourceTagClass, textContent: sourceTagText }),
+        refreshBtn,
+      ]),
+    ]),
+    makeToggleRow(
+      tr.status.usageHomeToggle,
+      tr.status.usageHomeToggleDesc,
+      cfg.ui?.homeStatsCard !== false,
+      (v) => patchConfig({ ui: { homeStatsCard: v } }, tr.toast.saved)
+    ),
+    el('hr', { className: 'panel-divider' }),
+    el('div', { className: 'telemetry-grid' }, [
+      el('div', { className: 'stat-tile' }, [
+        el('span', { className: 'stat-label', textContent: tr.status.usageActiveDays }),
+        el('span', { className: 'stat-value', textContent: activeDaysVal }),
+        el('span', { className: 'stat-sub', textContent: activeDaysSub }),
+      ]),
+      el('div', { className: 'stat-tile' }, [
+        el('span', { className: 'stat-label', textContent: tr.status.usageStreak }),
+        el('span', { className: 'stat-value', textContent: streakVal }),
+        el('span', { className: 'stat-sub', textContent: streakSub }),
+      ]),
+      el('div', { className: 'stat-tile' }, [
+        el('span', { className: 'stat-label', textContent: tr.status.usageTotalTokens }),
+        el('span', { className: 'stat-value', textContent: tokensVal }),
+        el('span', { className: 'stat-sub', textContent: tokensSub }),
+      ]),
+      el('div', { className: 'stat-tile' }, [
+        el('span', { className: 'stat-label', textContent: tr.status.usageConversations }),
+        el('span', { className: 'stat-value', textContent: convVal }),
+        el('span', { className: 'stat-sub', textContent: turnsSub }),
+      ]),
+    ]),
+    el('div', { className: 'usage-heatmap-box' }, [
+      el('div', { className: 'usage-heatmap-head' }, [
+        el('span', { className: 'stat-label', textContent: tr.status.usageHeatmapTitle }),
+        el('div', { className: 'usage-heatmap-legend' }, [
+          el('span', { className: 'usage-legend-label', textContent: tr.status.usageHeatmapLess }),
+          ...legendCells,
+          el('span', { className: 'usage-legend-label', textContent: tr.status.usageHeatmapMore }),
+        ]),
+      ]),
+      el('div', { className: 'usage-heatmap-scroll' }, [
+        el('div', { className: 'usage-heatmap-grid', id: 'usage-heatmap-grid' }, heatmapCells),
+      ]),
+    ]),
+    el('div', { className: 'usage-footer-row' }, [footerLeft, footerRight]),
+  ]);
+}
+
 export async function refreshAdvisor(force = false) {
   state.advisorLoading = true;
   state.advisorError = '';
@@ -2032,6 +2232,7 @@ function renderStatusTab() {
     }
   });
 
+  tabBody.appendChild(buildUsageStatsCard(tr));
   tabBody.appendChild(buildTelemetryPanel(tr));
 
   const cdpCard = el('section', { className: 'panel' }, [
@@ -2226,6 +2427,7 @@ async function init() {
   refreshWeScan();
   refreshAdvisor();
   refreshPerf();
+  refreshUsageStats();
   refreshAutostartStatus();
   refreshDesktopStatus();
 }

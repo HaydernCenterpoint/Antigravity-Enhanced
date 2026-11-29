@@ -14,9 +14,19 @@ import {
 } from './video-optimizer.mjs';
 import { captureWallpaperScene } from './we-capture.mjs';
 
-export const SCENE_EXTRACTOR_VERSION = 7;
+export const SCENE_EXTRACTOR_VERSION = 8;
 const MAX_SCENE_STATIC_WIDTH = 2560;
 const MAX_SCENE_STATIC_HEIGHT = 1440;
+
+const VALID_AUDIO_STYLES = new Set([
+  'none',
+  'bars',
+  'ring',
+  'wave',
+  'scripted-bars',
+  'effects-only',
+  'web-audio',
+]);
 
 export function isMotionWallpaperKind(kind) {
   return (
@@ -28,7 +38,7 @@ export function isMotionWallpaperKind(kind) {
   );
 }
 
-function normalizeAudioMeta(raw, fallbackSupported = false) {
+function normalizeAudioMeta(raw, fallbackSupported = false, kind = '') {
   const supported = Boolean(raw?.supported ?? fallbackSupported);
   const rawType = String(raw?.visualizerType || '').toLowerCase();
   const visualizerType =
@@ -37,19 +47,49 @@ function normalizeAudioMeta(raw, fallbackSupported = false) {
       : rawType === 'bars' || rawType === 'ring' || rawType === 'pulse' || rawType === 'none'
         ? rawType
         : 'pulse';
-  const colors = Array.isArray(raw?.colors)
-    ? raw.colors.filter((c) => typeof c === 'string' && /^#[0-9A-F]{6}$/i.test(c)).map((c) => c.toUpperCase())
-    : [];
+
+  const rawStyle = String(raw?.style || '').toLowerCase();
+  let style = 'none';
+  if (supported) {
+    if (VALID_AUDIO_STYLES.has(rawStyle) && rawStyle !== 'none') {
+      style = rawStyle;
+    } else if (kind === 'web') {
+      style = 'web-audio';
+    } else if (visualizerType === 'ring') {
+      style = 'ring';
+    } else if (visualizerType === 'bars') {
+      style = 'bars';
+    } else {
+      style = 'effects-only';
+    }
+  }
+
+  const rawWidgetCount = Number(raw?.widgetCount);
+  const widgetCount = !supported
+    ? 0
+    : Number.isFinite(rawWidgetCount) && rawWidgetCount >= 0
+      ? Math.round(rawWidgetCount)
+      : 0;
+
+  const colors = !supported
+    ? []
+    : Array.isArray(raw?.colors)
+      ? raw.colors.filter((c) => typeof c === 'string' && /^#[0-9A-F]{6}$/i.test(c)).map((c) => c.toUpperCase())
+      : [];
+
   const rawCount = Number(raw?.barCount);
   const barCount = !supported
     ? 0
     : Number.isFinite(rawCount) && rawCount > 0
-      ? Math.min(96, Math.max(8, Math.round(rawCount)))
-      : visualizerType === 'ring'
-        ? 64
-        : visualizerType === 'bars'
-          ? 48
-          : 32;
+      ? Math.min(200, Math.max(1, Math.round(rawCount)))
+      : style === 'effects-only' || style === 'web-audio'
+        ? 0
+        : visualizerType === 'ring'
+          ? 64
+          : visualizerType === 'bars'
+            ? 48
+            : 0;
+
   const rawPos = String(raw?.position || '').toLowerCase();
   const position =
     rawPos === 'bottom' || rawPos === 'center' || rawPos === 'edges'
@@ -59,7 +99,8 @@ function normalizeAudioMeta(raw, fallbackSupported = false) {
         : visualizerType === 'pulse'
           ? 'edges'
           : 'bottom';
-  return { supported, visualizerType, colors, barCount, position };
+
+  return { supported, style, visualizerType, widgetCount, colors, barCount, position };
 }
 
 function resolveAudioMotionMetadata(weItem, kind) {
@@ -69,7 +110,7 @@ function resolveAudioMotionMetadata(weItem, kind) {
       supportsAudioSync: Boolean(weItem.supportsAudioSync),
       supportsMediaIntegration: Boolean(weItem.supportsMediaIntegration),
       hasMotion,
-      audioMeta: normalizeAudioMeta(weItem.audioMeta, weItem.supportsAudioSync),
+      audioMeta: normalizeAudioMeta(weItem.audioMeta, weItem.supportsAudioSync, kind),
     };
   }
   const folderDir = weItem?.folderDir || weItem?.sourceDir || '';
@@ -84,14 +125,14 @@ function resolveAudioMotionMetadata(weItem, kind) {
       supportsAudioSync: analyzed.supportsAudioSync,
       supportsMediaIntegration: analyzed.supportsMediaIntegration,
       hasMotion,
-      audioMeta: normalizeAudioMeta(analyzed.audioMeta, analyzed.supportsAudioSync),
+      audioMeta: normalizeAudioMeta(analyzed.audioMeta, analyzed.supportsAudioSync, kind),
     };
   }
   return {
     supportsAudioSync: false,
     supportsMediaIntegration: false,
     hasMotion,
-    audioMeta: normalizeAudioMeta(null, false),
+    audioMeta: normalizeAudioMeta(null, false, kind),
   };
 }
 
@@ -297,7 +338,7 @@ export class WallpaperVault {
     copy.hasMotion = typeof copy.hasMotion === 'boolean' ? copy.hasMotion : isMotionWallpaperKind(copy.kind);
     copy.supportsAudioSync = Boolean(copy.supportsAudioSync || copy.audioMeta?.supported);
     copy.supportsMediaIntegration = Boolean(copy.supportsMediaIntegration);
-    copy.audioMeta = normalizeAudioMeta(copy.audioMeta, copy.supportsAudioSync);
+    copy.audioMeta = normalizeAudioMeta(copy.audioMeta, copy.supportsAudioSync, copy.kind);
     if (copy.kind === 'scene-live' && !copy.manifestRel) {
       copy.manifestRel = 'scene-bundle.json';
     }
@@ -414,7 +455,7 @@ export class WallpaperVault {
             supportsAudioSync: Boolean(extracted.supportsAudioSync),
             supportsMediaIntegration: Boolean(extracted.supportsMediaIntegration),
             hasMotion: isMotionWallpaperKind(kind),
-            audioMeta: normalizeAudioMeta(extracted.audioMeta, extracted.supportsAudioSync),
+            audioMeta: normalizeAudioMeta(extracted.audioMeta, extracted.supportsAudioSync, kind),
           };
         } else if (previewRel) {
           mediaRel = previewRel;
@@ -1093,7 +1134,9 @@ export class WallpaperVault {
           typeof item.supportsMediaIntegration !== 'boolean' ||
           typeof item.hasMotion !== 'boolean' ||
           !item.audioMeta ||
-          typeof item.audioMeta.visualizerType !== 'string';
+          typeof item.audioMeta.visualizerType !== 'string' ||
+          typeof item.audioMeta.style !== 'string' ||
+          typeof item.audioMeta.widgetCount !== 'number';
         if (!needsBackfill) return;
 
         const sourceDir = match?.folderDir || item.sourceDir || '';
@@ -1208,7 +1251,7 @@ export class WallpaperVault {
         item.supportsAudioSync = Boolean(extracted.supportsAudioSync);
         item.supportsMediaIntegration = Boolean(extracted.supportsMediaIntegration);
         item.hasMotion = isMotionWallpaperKind(extracted.kind);
-        item.audioMeta = normalizeAudioMeta(extracted.audioMeta, extracted.supportsAudioSync);
+        item.audioMeta = normalizeAudioMeta(extracted.audioMeta, extracted.supportsAudioSync, extracted.kind);
         if (extracted.width > 0 && extracted.height > 0) {
           item.width = extracted.width;
           item.height = extracted.height;

@@ -1456,24 +1456,14 @@ function findFallbackPreview(folderDir) {
 
 const DEFAULT_AUDIO_ACCENT_COLORS = Object.freeze(['#7C9BFF', '#A855F7']);
 
-const AUDIO_TITLE_VIS_RE =
-  /(?:audio[\s_-]*visualiz|media[\s_-]*visualiz|music[\s_-]*visualiz|sound[\s_-]*bar|audio[\s_-]*bar|spectrum|equalizer|audio[\s_-]*react|频谱|音频)/i;
-const AUDIO_TITLE_MUSIC_RE =
-  /(?:music[\s_-]*(?:wallpaper|sync|player)|media[\s_-]*integration)/i;
 const MEDIA_INTEGRATION_TITLE_RE = /media[\s_-]*integration/i;
-const AUDIO_PROP_BAR_KEY_RE =
-  /(?:barcolor|audiocolor|visualizercolor|spectrumcolor|soundbarcolor|eqcolor|ringcolor|barstyle|musicbar|audiobar|soundbar|visualizer|spectrum|equalizer|audiovis|audioresponsive)/i;
-const AUDIO_PROP_BAR_TEXT_RE =
-  /(?:bar\s*color|bar\s*style|màu\s*thanh|kiểu\s*thanh|条形颜色|频谱颜色|audio\s*bar|sound\s*bar|visualizer|频谱|音频条|color\s*de\s*la\s*barra|couleur\s*de\s*la\s*barre)/i;
-const AUDIO_PROP_COLOR_KEY_RE =
-  /(?:barcolor|audiocolor|visualizercolor|spectrumcolor|soundbarcolor|eqcolor|ringcolor)/i;
-const AUDIO_PROP_COLOR_TEXT_RE =
-  /(?:bar\s*color|màu\s*thanh|条形颜色|频谱颜色|audio\s*color|visualizer\s*color|color\s*de\s*la\s*barra|couleur\s*de\s*la\s*barre)/i;
-const AUDIO_PROP_GENERIC_KEY_RE =
-  /^(?:audio|audiosync|audioprocessing|audioreactive|audio_?effect|audio_?visualizer|music|musicplayer)$/i;
 const MEDIA_PROP_KEY_RE = /(?:albumcover|mediaintegration|songtitle|spotify|mediathumbnail|musicinfo)/i;
-const SCENE_AUDIO_BAR_FX_RE = /(?:audio_?bar|simple_audio_bars|audioline|visualizer|spectrum)/i;
-const SCENE_AUDIO_RING_FX_RE = /(?:audio_?ring|effects\/huan\/effect\.json)/i;
+const SHADER_AUDIO_BARS_FILE_RE = /(?:simple_audio_bars|audio_?bars?)\/effect\.json$/i;
+const SHADER_AUDIO_RING_FILE_RE = /(?:audio_?ring)\/effect\.json$/i;
+const SHADER_AUDIO_LINE_FILE_RE = /(?:audioline|audio_?wave)\/effect\.json$/i;
+const SHADER_HUAN_FILE_RE = /(?:^|\/)huan\/effect\.json$/i;
+const SHADER_GENERIC_AUDIO_VIS_FILE_RE = /(?:audio[\s_-]*visualiz|audio[\s_-]*spectrum|sound[\s_-]*bar)\/effect\.json$/i;
+const AUDIO_SCRIPT_CALL_RE = /\b(?:registerAudioBuffers|registerAudioListener)\b/;
 const SCENE_MOTION_FX_RE =
   /(?:shake|swing|waterwaves|waterripple|waterflow|reflection|cursorripple|foliagesway|scroll|pulse|glitter|shimmer|fire|godrays|lightshafts|shine|spin|twirl|depthparallax|filmgrain|vhs|cloudmotion|clouds|iris|blur|tint|perspective|chromatic|bloom|wavegfx|rotate|caustics|glitch|crt_screen)/i;
 
@@ -1531,9 +1521,278 @@ function pushUniqueHex(list, hex) {
   if (!list.includes(upper)) list.push(upper);
 }
 
+function evalDiscoveryAtomicCondition(atom, propMap) {
+  const trimmed = atom.trim();
+  if (!trimmed) return true;
+  const eqMatch = /^([a-zA-Z0-9_]+)\.value\s*(==|!=)\s*['"]?([^'"\s&|]+)['"]?$/.exec(trimmed);
+  if (eqMatch) {
+    const [, propName, op, rhs] = eqMatch;
+    const def = propMap.get(propName);
+    if (!def) return true;
+    const lhs = String(def.value);
+    return op === '==' ? lhs === rhs : lhs !== rhs;
+  }
+  const boolMatch = /^(!?)([a-zA-Z0-9_]+)\.value$/.exec(trimmed);
+  if (boolMatch) {
+    const [, neg, propName] = boolMatch;
+    const def = propMap.get(propName);
+    if (!def) return true;
+    const val = Boolean(def.value && def.value !== 'false' && def.value !== '0');
+    return neg ? !val : val;
+  }
+  return true;
+}
+
+function evalDiscoveryPropCondition(condExpr, propMap) {
+  if (!condExpr || typeof condExpr !== 'string') return true;
+  const trimmed = condExpr.trim();
+  if (!trimmed) return true;
+  for (const branch of trimmed.split('||')) {
+    let ok = true;
+    for (const atom of branch.split('&&')) {
+      if (!evalDiscoveryAtomicCondition(atom, propMap)) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+
+function evalDiscoveryVisible(rawVis, propMap) {
+  if (rawVis === undefined || rawVis === null || rawVis === true) return true;
+  if (rawVis === false) return false;
+  if (typeof rawVis === 'object') {
+    if (typeof rawVis.user === 'string') {
+      const def = propMap.get(rawVis.user);
+      if (def) {
+        if (!evalDiscoveryPropCondition(def.condition, propMap)) return false;
+        if (typeof def.value === 'boolean') return def.value;
+        return Boolean(def.value && def.value !== '0' && def.value !== 'false');
+      }
+      return rawVis.value !== false;
+    }
+    if (rawVis.user && typeof rawVis.user === 'object' && typeof rawVis.user.name === 'string') {
+      const def = propMap.get(rawVis.user.name);
+      if (def) {
+        if (!evalDiscoveryPropCondition(def.condition, propMap)) return false;
+        if (rawVis.user.condition !== undefined && rawVis.user.condition !== '') {
+          return String(def.value) === String(rawVis.user.condition);
+        }
+        return Boolean(def.value && def.value !== '0' && def.value !== 'false');
+      }
+      return rawVis.value !== false;
+    }
+    if ('value' in rawVis) return rawVis.value !== false;
+  }
+  return true;
+}
+
+function resolveDiscoveryPropValue(raw, propMap, fallback) {
+  if (raw === undefined || raw === null) return fallback;
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    const uk =
+      typeof raw.user === 'string'
+        ? raw.user
+        : raw.user && typeof raw.user === 'object' && typeof raw.user.name === 'string'
+          ? raw.user.name
+          : '';
+    if (uk && propMap.has(uk)) {
+      const v = propMap.get(uk).value;
+      if (v !== undefined && v !== null) return v;
+    }
+    if ('value' in raw) return raw.value;
+  }
+  return raw;
+}
+
+function isSceneObjectVisible(obj, objectsById, propMap) {
+  const seen = new Set();
+  let cur = obj;
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    if (!evalDiscoveryVisible(cur.visible, propMap)) return false;
+    if (cur.parent !== undefined && cur.parent !== null && objectsById.has(cur.parent)) {
+      cur = objectsById.get(cur.parent);
+    } else {
+      break;
+    }
+  }
+  return true;
+}
+
+function resolveSceneObjectWorldY(obj, objectsById, propMap) {
+  const seen = new Set();
+  let y = 0;
+  let cur = obj;
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    const rawOrigin = resolveDiscoveryPropValue(cur.origin, propMap, '');
+    if (typeof rawOrigin === 'string') {
+      const oy = Number(rawOrigin.trim().split(/\s+/)[1]);
+      if (Number.isFinite(oy)) y += oy;
+    } else if (Array.isArray(rawOrigin) && Number.isFinite(Number(rawOrigin[1]))) {
+      y += Number(rawOrigin[1]);
+    }
+    if (cur.parent !== undefined && cur.parent !== null && objectsById.has(cur.parent)) {
+      cur = objectsById.get(cur.parent);
+    } else {
+      break;
+    }
+  }
+  return y;
+}
+
+function parseNumericScalar(raw, fallback = 0) {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string') {
+    const n = Number(raw.trim().split(/[\s,]+/)[0]);
+    if (Number.isFinite(n)) return n;
+  }
+  if (raw && typeof raw === 'object' && 'value' in raw) {
+    return parseNumericScalar(raw.value, fallback);
+  }
+  return fallback;
+}
+
+export function particleJsonHasAudioProcessing(pJson) {
+  if (!pJson || typeof pJson !== 'object') return false;
+  for (const listKey of ['emitter', 'initializer', 'operator']) {
+    const arr = Array.isArray(pJson[listKey]) ? pJson[listKey] : [];
+    for (const item of arr) {
+      if (!item || typeof item !== 'object') continue;
+      if (Number(item.audioprocessingmode) > 0) return true;
+      if (typeof item.name === 'string' && item.name.toLowerCase().includes('audio')) return true;
+    }
+  }
+  return false;
+}
+
+function passHasExplicitAudioProcessing(pass, propMap) {
+  if (!pass || typeof pass !== 'object') return false;
+  const combos = pass.combos && typeof pass.combos === 'object' ? pass.combos : null;
+  if (combos && Number(combos.AUDIOPROCESSING) > 0) return true;
+  const csv = pass.constantshadervalues && typeof pass.constantshadervalues === 'object' ? pass.constantshadervalues : null;
+  if (!csv) return false;
+  for (const [ck, cv] of Object.entries(csv)) {
+    const ckLower = ck.toLowerCase();
+    if (ckLower === 'audioamount') {
+      const amt = parseNumericScalar(resolveDiscoveryPropValue(cv, propMap, cv), 0);
+      if (amt > 0) return true;
+    }
+    if (cv && typeof cv === 'object' && typeof cv.script === 'string' && AUDIO_SCRIPT_CALL_RE.test(cv.script)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function classifyAudioVisualizerEffect(ef, propMap) {
+  if (!ef || typeof ef !== 'object') return null;
+  const efFile = String(ef.file || '').replace(/\\/g, '/').toLowerCase();
+  if (!efFile) return null;
+  const passes = Array.isArray(ef.passes) ? ef.passes : [];
+  const firstPass = passes[0] || {};
+  const combos = firstPass?.combos && typeof firstPass.combos === 'object' ? firstPass.combos : {};
+
+  if (SHADER_AUDIO_BARS_FILE_RE.test(efFile)) {
+    const rawShape = Number.isInteger(Number(combos.SHAPE)) ? Number(combos.SHAPE) : 0;
+    const smoothCurve = Number(combos.A_SMOOTH_CURVE ?? combos.SMOOTH_CURVE ?? 0) === 1;
+    const style = smoothCurve ? 'wave' : rawShape === 4 || rawShape === 5 ? 'ring' : 'bars';
+    return { kind: 'simple-audio-bars', style, rawShape, smoothCurve };
+  }
+  if (SHADER_AUDIO_RING_FILE_RE.test(efFile)) {
+    return { kind: 'audio-ring', style: 'ring', rawShape: 4, smoothCurve: false };
+  }
+  if (SHADER_AUDIO_LINE_FILE_RE.test(efFile)) {
+    return { kind: 'audioline', style: 'wave', rawShape: 7, smoothCurve: true };
+  }
+  if (SHADER_HUAN_FILE_RE.test(efFile)) {
+    if (passes.some((p) => passHasExplicitAudioProcessing(p, propMap))) {
+      return { kind: 'audio-ring', style: 'ring', rawShape: 4, smoothCurve: false };
+    }
+    return null;
+  }
+  if (SHADER_GENERIC_AUDIO_VIS_FILE_RE.test(efFile)) {
+    return { kind: 'simple-audio-bars', style: 'bars', rawShape: 0, smoothCurve: false };
+  }
+  return null;
+}
+
+function isScriptedAudioBarObject(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  if (!obj.image || obj.particle || obj.sound || obj.text) return false;
+  const scaleScript = typeof obj.scale === 'object' && typeof obj.scale?.script === 'string' ? obj.scale.script : '';
+  return Boolean(scaleScript && AUDIO_SCRIPT_CALL_RE.test(scaleScript));
+}
+
+function objectHasAudioScript(obj) {
+  if (!obj || typeof obj !== 'object' || obj.sound) return false;
+  for (const field of ['scale', 'origin', 'angles', 'alpha', 'color', 'visible']) {
+    const v = obj[field];
+    if (v && typeof v === 'object' && typeof v.script === 'string' && AUDIO_SCRIPT_CALL_RE.test(v.script)) {
+      return true;
+    }
+  }
+  if (obj.instanceoverride && typeof obj.instanceoverride === 'object') {
+    for (const v of Object.values(obj.instanceoverride)) {
+      if (v && typeof v === 'object' && typeof v.script === 'string' && AUDIO_SCRIPT_CALL_RE.test(v.script)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function detectWebWallpaperAudioSupport(folderDir, project) {
+  if (project?.general?.supportsaudioprocessing === true) return true;
+  if (!folderDir || typeof folderDir !== 'string') return false;
+  const entryCandidates = [];
+  if (typeof project?.file === 'string' && project.file.trim()) {
+    const resolved = resolveSafeChild(folderDir, project.file);
+    if (resolved) entryCandidates.push(resolved);
+  }
+  const indexHtml = resolveSafeChild(folderDir, 'index.html');
+  if (indexHtml && !entryCandidates.includes(indexHtml)) entryCandidates.push(indexHtml);
+
+  const visited = new Set();
+  const queue = [...entryCandidates];
+  let inspected = 0;
+  while (queue.length > 0 && inspected < 16) {
+    const filePath = queue.shift();
+    if (!filePath || visited.has(filePath) || !isPathInside(folderDir, filePath)) continue;
+    visited.add(filePath);
+    inspected++;
+    try {
+      const st = fs.statSync(filePath);
+      if (!st.isFile() || st.size <= 0 || st.size > 512 * 1024) continue;
+      const content = fs.readFileSync(filePath, 'utf8');
+      if (content.includes('wallpaperRegisterAudioListener')) return true;
+
+      if (/\.html?$/i.test(filePath)) {
+        const scriptRe = /<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
+        let match;
+        while ((match = scriptRe.exec(content)) !== null) {
+          const src = match[1].trim().split(/[?#]/)[0];
+          if (!src || /^(?:https?:|data:|\/\/)/i.test(src)) continue;
+          const absJs = path.resolve(path.dirname(filePath), src);
+          if (isPathInside(folderDir, absJs) && !visited.has(absJs)) {
+            queue.push(absJs);
+          }
+        }
+      }
+    } catch {
+      // Ignore unreadable web files
+    }
+  }
+  return false;
+}
+
 /**
- * Lightweight, zero-copy-style reader that peeks ONLY `scene.json` from a scene folder or
- * `scene.pkg` header table without reading large `.tex` binary payloads (<1ms per item).
+ * Lightweight, zero-copy-style reader that peeks ONLY `scene.json` (and small referenced
+ * particle JSONs for `audioprocessingmode` checks) from a scene folder or `scene.pkg` header table
+ * without reading large `.tex` binary payloads (<1ms per item).
  */
 export function peekSceneJsonFromFolder(folderDir) {
   if (!folderDir || typeof folderDir !== 'string') return null;
@@ -1544,7 +1803,28 @@ export function peekSceneJsonFromFolder(folderDir) {
       const st = fs.statSync(loosePath);
       if (st.isFile() && st.size > 0 && st.size <= 8 * 1024 * 1024) {
         const rawText = fs.readFileSync(loosePath, 'utf8');
-        return { sceneJson: JSON.parse(rawText), rawText, isGifScene: false };
+        const sceneJson = JSON.parse(rawText);
+        const audioParticles = new Set();
+        const checked = new Set();
+        for (const obj of Array.isArray(sceneJson?.objects) ? sceneJson.objects : []) {
+          if (!obj?.particle || typeof obj.particle !== 'string') continue;
+          const norm = obj.particle.replace(/\\/g, '/').replace(/^\/+/, '');
+          const key = norm.toLowerCase();
+          if (checked.has(key) || checked.size >= 24) continue;
+          checked.add(key);
+          const pAbs = resolveSafeChild(folderDir, norm);
+          if (!pAbs) continue;
+          try {
+            const pst = fs.statSync(pAbs);
+            if (pst.isFile() && pst.size > 0 && pst.size <= 256 * 1024) {
+              const pJson = JSON.parse(fs.readFileSync(pAbs, 'utf8'));
+              if (particleJsonHasAudioProcessing(pJson)) audioParticles.add(key);
+            }
+          } catch {
+            // Ignore malformed particle JSON
+          }
+        }
+        return { sceneJson, rawText, isGifScene: false, audioParticles };
       }
     }
   } catch {
@@ -1555,7 +1835,7 @@ export function peekSceneJsonFromFolder(folderDir) {
   if (!fs.existsSync(pkgPath)) {
     const gifPath = path.join(folderDir, 'gifscene.pkg');
     if (fs.existsSync(gifPath)) {
-      return { sceneJson: null, rawText: '', isGifScene: true };
+      return { sceneJson: null, rawText: '', isGifScene: true, audioParticles: new Set() };
     }
     return null;
   }
@@ -1592,6 +1872,7 @@ export function peekSceneJsonFromFolder(folderDir) {
     };
 
     let sceneEntry = null;
+    const particleEntries = new Map();
     for (let i = 0; i < count; i++) {
       if (!ensureBytes(off + 4)) return null;
       const nLen = hdrBuf.readInt32LE(off);
@@ -1602,21 +1883,49 @@ export function peekSceneJsonFromFolder(folderDir) {
       const eOff = hdrBuf.readInt32LE(off);
       const eLen = hdrBuf.readInt32LE(off + 4);
       off += 8;
-      if (name.replace(/\\/g, '/').toLowerCase() === 'scene.json') {
+      const normKey = name.replace(/\\/g, '/').toLowerCase();
+      if (normKey === 'scene.json') {
         sceneEntry = { eOff, eLen };
+      } else if (normKey.startsWith('particles/') && normKey.endsWith('.json') && eOff >= 0 && eLen > 0 && eLen <= 256 * 1024) {
+        particleEntries.set(normKey, { eOff, eLen });
       }
     }
 
     const dataStart = off;
     if (!sceneEntry || sceneEntry.eOff < 0 || sceneEntry.eLen <= 0 || sceneEntry.eLen > 8 * 1024 * 1024) {
-      return { sceneJson: null, rawText: '', isGifScene: false };
+      return { sceneJson: null, rawText: '', isGifScene: false, audioParticles: new Set() };
     }
     if (dataStart + sceneEntry.eOff + sceneEntry.eLen > st.size) return null;
 
     const sceneBuf = Buffer.allocUnsafe(sceneEntry.eLen);
     fs.readSync(fd, sceneBuf, 0, sceneEntry.eLen, dataStart + sceneEntry.eOff);
     const rawText = sceneBuf.toString('utf8');
-    return { sceneJson: JSON.parse(rawText), rawText, isGifScene: false };
+    const sceneJson = JSON.parse(rawText);
+
+    const audioParticles = new Set();
+    if (particleEntries.size > 0 && Array.isArray(sceneJson?.objects)) {
+      const checked = new Set();
+      for (const obj of sceneJson.objects) {
+        if (!obj?.particle || typeof obj.particle !== 'string') continue;
+        const pKey = obj.particle.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+        if (checked.has(pKey) || checked.size >= 24) continue;
+        checked.add(pKey);
+        const pe = particleEntries.get(pKey);
+        if (!pe || dataStart + pe.eOff + pe.eLen > st.size) continue;
+        try {
+          const pBuf = Buffer.allocUnsafe(pe.eLen);
+          fs.readSync(fd, pBuf, 0, pe.eLen, dataStart + pe.eOff);
+          const pText = pBuf.toString('utf8');
+          if (/audio/i.test(pText) && particleJsonHasAudioProcessing(JSON.parse(pText))) {
+            audioParticles.add(pKey);
+          }
+        } catch {
+          // Ignore malformed particle JSON
+        }
+      }
+    }
+
+    return { sceneJson, rawText, isGifScene: false, audioParticles };
   } catch {
     return null;
   } finally {
@@ -1631,8 +1940,8 @@ export function peekSceneJsonFromFolder(folderDir) {
 }
 
 /**
- * Analyzes `project.json` (and optional `scene.json`) to produce accurate audio-sync,
- * media-integration, motion, and visualizer color/layout metadata for both discovery and vault records.
+ * Analyzes `project.json` (and optional `scene.json`) to produce strictly truthful audio-sync,
+ * media-integration, motion, and visualizer style/color/layout metadata for discovery and vault records.
  */
 export function analyzeWallpaperAudioAndMotion(input = {}) {
   const {
@@ -1654,66 +1963,70 @@ export function analyzeWallpaperAudioAndMotion(input = {}) {
     }
   }
 
+  const normalizedType = String(type || 'scene').toLowerCase();
+  const isSceneType =
+    !normalizedType ||
+    normalizedType === 'scene' ||
+    normalizedType === 'scene-live' ||
+    normalizedType === 'scene-image' ||
+    normalizedType === 'scene-spritesheet' ||
+    normalizedType === 'scene-preview' ||
+    normalizedType === 'scene-bundle';
+
   let sceneJson = input.sceneJson || null;
   let rawSceneText = typeof input.rawSceneText === 'string' ? input.rawSceneText : '';
   let isGifScene = false;
-  if (!sceneJson && peekScene && folderDir && (type === 'scene' || !type)) {
+  let audioParticles = input.audioParticles instanceof Set ? input.audioParticles : null;
+
+  if (!sceneJson && peekScene && folderDir && isSceneType) {
     const peeked = peekSceneJsonFromFolder(folderDir);
     if (peeked) {
       sceneJson = peeked.sceneJson;
       rawSceneText = peeked.rawText || '';
       isGifScene = Boolean(peeked.isGifScene);
+      if (!audioParticles && peeked.audioParticles instanceof Set) {
+        audioParticles = peeked.audioParticles;
+      }
     }
   }
 
   const general = project?.general && typeof project.general === 'object' ? project.general : {};
   const props = general.properties && typeof general.properties === 'object' ? general.properties : {};
   const title = typeof project?.title === 'string' ? project.title.trim() : '';
-  const tags = Array.isArray(project?.tags) ? project.tags.filter((t) => typeof t === 'string') : [];
 
-  const barColors = [];
-  const audioColors = [];
+  const propMap = new Map();
   const schemeColors = [];
-  let hasBarProp = false;
-  let hasAudioProp = false;
   let hasMediaProp = false;
 
   for (const [key, def] of Object.entries(props)) {
     if (!def || typeof def !== 'object') continue;
+    propMap.set(key, { value: def.value, type: def.type, condition: def.condition || '' });
     const keyLower = key.toLowerCase();
-    const textLower = String(def.text || '').toLowerCase();
-
     if (keyLower === 'schemecolor') {
       const hex = weColorToHex(def.value);
       if (hex) pushUniqueHex(schemeColors, hex);
-    }
-    if (AUDIO_PROP_COLOR_KEY_RE.test(keyLower) || AUDIO_PROP_COLOR_TEXT_RE.test(textLower)) {
-      hasBarProp = true;
-      hasAudioProp = true;
-      const hex = weColorToHex(def.value);
-      if (hex) pushUniqueHex(barColors, hex);
-    }
-    if (AUDIO_PROP_BAR_KEY_RE.test(keyLower) || AUDIO_PROP_BAR_TEXT_RE.test(textLower)) {
-      hasBarProp = true;
-      hasAudioProp = true;
-    } else if (AUDIO_PROP_GENERIC_KEY_RE.test(keyLower) || keyLower.includes('audio')) {
-      hasAudioProp = true;
     }
     if (MEDIA_PROP_KEY_RE.test(keyLower)) {
       hasMediaProp = true;
     }
   }
 
-  let sceneHasAudioBars = false;
-  let sceneHasAudioRing = false;
-  let sceneHasAudioPulse = false;
-  let sceneHasAudioScript = false;
+  const barColors = [];
+  const audioColors = [];
+  let sceneHasBarsWidget = false;
+  let sceneHasRingWidget = false;
+  let sceneHasWaveWidget = false;
+  let shaderWidgetCount = 0;
+  let scriptedBarCount = 0;
+  let sceneHasAudioEffects = false;
+  let sceneHasAudioParticles = false;
+  let sceneHasAudioScripts = false;
   let sceneHasMediaRef = false;
   let sceneHasMotion = isGifScene;
   let detectedBarCount = 0;
   let detectedPosition = '';
 
-  if (sceneJson && typeof sceneJson === 'object') {
+  if (isSceneType && sceneJson && typeof sceneJson === 'object') {
     const sGen = sceneJson.general || {};
     const orthoH = Math.max(64, Number(sGen?.orthogonalprojection?.height) || 1080);
 
@@ -1732,53 +2045,40 @@ export function analyzeWallpaperAudioAndMotion(input = {}) {
     }
 
     const rawText = rawSceneText || '';
-    if (rawText) {
-      if (rawText.includes('registerAudioBuffers') || rawText.includes('registerAudioListener')) {
-        sceneHasAudioScript = true;
-      }
-      if (
-        rawText.includes('$mediaThumbnail') ||
+    if (
+      rawText &&
+      (rawText.includes('$mediaThumbnail') ||
         rawText.includes('mediaStatusChanged') ||
         rawText.includes('mediaPropertiesChanged') ||
-        rawText.includes('mediaTimelineChanged')
-      ) {
-        sceneHasMediaRef = true;
-      }
+        rawText.includes('mediaTimelineChanged'))
+    ) {
+      sceneHasMediaRef = true;
     }
 
     const objects = Array.isArray(sceneJson.objects) ? sceneJson.objects : [];
+    const objectsById = new Map();
+    for (const obj of objects) {
+      if (obj && typeof obj === 'object' && obj.id !== undefined) {
+        objectsById.set(obj.id, obj);
+      }
+    }
+
     for (const obj of objects) {
       if (!obj || typeof obj !== 'object') continue;
       if (obj.particle) sceneHasMotion = true;
       if (Array.isArray(obj.animationlayers) && obj.animationlayers.length > 0) sceneHasMotion = true;
 
+      // Embedded .mp3/.wav/.ogg sound objects are background audio playback, NOT audio reactivity
+      if (obj.sound) continue;
+
+      const objVisible = isSceneObjectVisible(obj, objectsById, propMap);
       const effects = Array.isArray(obj.effects) ? obj.effects : [];
+
       for (const ef of effects) {
         if (!ef || typeof ef !== 'object') continue;
         const efFile = String(ef.file || '').toLowerCase();
         const efName = String(ef.name || '').toLowerCase();
-        const combined = `${efFile} ${efName}`;
-
         if (SCENE_MOTION_FX_RE.test(efFile) || SCENE_MOTION_FX_RE.test(efName)) {
-          sceneHasMotion = true;
-        }
-
-        const isBarFx = SCENE_AUDIO_BAR_FX_RE.test(combined);
-        const isRingFx = SCENE_AUDIO_RING_FX_RE.test(combined);
-        if (isBarFx) {
-          sceneHasAudioBars = true;
-          sceneHasMotion = true;
-          if (typeof obj.origin === 'string') {
-            const oy = Number(obj.origin.trim().split(/\s+/)[1]);
-            if (Number.isFinite(oy)) {
-              const normY = oy / orthoH;
-              if (normY >= 0.35 && normY <= 0.65 && !detectedPosition) detectedPosition = 'center';
-              else if (normY < 0.35) detectedPosition = 'bottom';
-            }
-          }
-        }
-        if (isRingFx) {
-          sceneHasAudioRing = true;
           sceneHasMotion = true;
         }
 
@@ -1792,49 +2092,88 @@ export function analyzeWallpaperAudioAndMotion(input = {}) {
               }
             }
           }
-          const csv = pass?.constantshadervalues;
-          if (!csv || typeof csv !== 'object') continue;
-          for (const [ck, cv] of Object.entries(csv)) {
-            const ckLower = ck.toLowerCase();
-            if (ckLower === 'audioamount' || ckLower === 'audiobounds' || ckLower === 'audioexponent') {
-              sceneHasAudioPulse = true;
-              sceneHasMotion = true;
-            }
-            if (isBarFx && (ckLower === 'bar count' || ckLower === 'barcount')) {
-              const countVal = Number(typeof cv === 'object' && cv !== null ? cv.value : cv);
-              if (Number.isFinite(countVal) && countVal >= 8) {
-                detectedBarCount = Math.max(detectedBarCount, Math.min(96, Math.round(countVal)));
+        }
+
+        if (!objVisible || !evalDiscoveryVisible(ef.visible, propMap)) continue;
+
+        const vizClass = classifyAudioVisualizerEffect(ef, propMap);
+        if (vizClass) {
+          shaderWidgetCount++;
+          sceneHasMotion = true;
+          if (vizClass.style === 'wave') sceneHasWaveWidget = true;
+          else if (vizClass.style === 'ring') sceneHasRingWidget = true;
+          else sceneHasBarsWidget = true;
+
+          if (vizClass.style === 'ring') {
+            if (!detectedPosition) detectedPosition = 'center';
+          } else {
+            const worldY = resolveSceneObjectWorldY(obj, objectsById, propMap);
+            const normY = worldY / orthoH;
+            if (normY >= 0.35 && normY <= 0.65 && !detectedPosition) detectedPosition = 'center';
+            else if (normY < 0.35) detectedPosition = 'bottom';
+          }
+
+          for (const pass of passes) {
+            const csv = pass?.constantshadervalues;
+            if (!csv || typeof csv !== 'object') continue;
+            for (const [ck, cv] of Object.entries(csv)) {
+              const ckLower = ck.toLowerCase();
+              if (ckLower === 'bar count' || ckLower === 'barcount') {
+                const countVal = parseNumericScalar(resolveDiscoveryPropValue(cv, propMap, cv), 0);
+                if (Number.isFinite(countVal) && countVal >= 1) {
+                  detectedBarCount = Math.max(detectedBarCount, Math.min(200, Math.round(countVal)));
+                }
+              }
+              if (/(?:bar\s*color|color\s*1|频谱颜色|曲线颜色|圆环颜色)/i.test(ck)) {
+                const resolvedColor = resolveDiscoveryPropValue(cv, propMap, cv);
+                const hex = weColorToHex(resolvedColor);
+                if (hex) pushUniqueHex(barColors, hex);
               }
             }
-            if (
-              (isBarFx || isRingFx || sceneHasAudioPulse) &&
-              /(?:bar\s*color|频谱颜色|曲线颜色|圆环颜色|tinthigh)/i.test(ck)
-            ) {
-              let colorVal = cv;
-              if (cv && typeof cv === 'object') {
-                const uk = typeof cv.user === 'string' ? cv.user : cv.user?.name;
-                colorVal = uk && props[uk] ? props[uk].value : cv.value;
-              }
-              const hex = weColorToHex(colorVal);
-              if (hex) {
-                if (isBarFx || isRingFx) pushUniqueHex(barColors, hex);
-                else pushUniqueHex(audioColors, hex);
-              }
-            }
-            if (!sceneHasAudioScript && cv && typeof cv === 'object' && typeof cv.script === 'string') {
-              if (cv.script.includes('registerAudioBuffers') || cv.script.includes('registerAudioListener')) {
-                sceneHasAudioScript = true;
+          }
+          continue;
+        }
+
+        // Check for genuine audio-reactive shader effects (AUDIOPROCESSING > 0, audioamount > 0, or audio script)
+        let efHasAudio = false;
+        for (const pass of passes) {
+          if (passHasExplicitAudioProcessing(pass, propMap)) {
+            efHasAudio = true;
+            const csv = pass?.constantshadervalues || {};
+            for (const [ck, cv] of Object.entries(csv)) {
+              if (/tinthigh/i.test(ck)) {
+                const hex = weColorToHex(resolveDiscoveryPropValue(cv, propMap, cv));
+                if (hex) pushUniqueHex(audioColors, hex);
               }
             }
           }
         }
+        if (efHasAudio) {
+          sceneHasAudioEffects = true;
+          sceneHasMotion = true;
+        }
+      }
+
+      if (!objVisible) continue;
+
+      if (isScriptedAudioBarObject(obj)) {
+        scriptedBarCount++;
+        sceneHasMotion = true;
+        const hex = weColorToHex(resolveDiscoveryPropValue(obj.color, propMap, obj.color));
+        if (hex) pushUniqueHex(barColors, hex);
+      } else if (objectHasAudioScript(obj)) {
+        sceneHasAudioScripts = true;
+        sceneHasMotion = true;
+      }
+
+      if (obj.particle && typeof obj.particle === 'string') {
+        const pKey = obj.particle.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+        if (audioParticles?.has(pKey)) {
+          sceneHasAudioParticles = true;
+        }
       }
     }
   }
-
-  const titleHasVisualizer = AUDIO_TITLE_VIS_RE.test(title);
-  const titleHasMusicCue = AUDIO_TITLE_MUSIC_RE.test(title);
-  const tagsHasMusic = tags.some((t) => /^(?:music|audio|visualizer|sound)$/i.test(t.trim()));
 
   const supportsMediaIntegration = Boolean(
     general.supportsmediaintegration === true ||
@@ -1843,73 +2182,96 @@ export function analyzeWallpaperAudioAndMotion(input = {}) {
     sceneHasMediaRef
   );
 
-  const supportsAudioSync = Boolean(
-    general.supportsaudioprocessing === true ||
-    hasBarProp ||
-    hasAudioProp ||
-    sceneHasAudioBars ||
-    sceneHasAudioRing ||
-    sceneHasAudioPulse ||
-    sceneHasAudioScript ||
-    titleHasVisualizer ||
-    titleHasMusicCue ||
-    tagsHasMusic
-  );
-
+  let supportsAudioSync = false;
+  let style = 'none';
   let visualizerType = 'none';
-  if (supportsAudioSync) {
-    if (sceneHasAudioRing && !sceneHasAudioBars && !hasBarProp) {
-      visualizerType = 'ring';
-    } else if (
-      sceneHasAudioBars ||
-      hasBarProp ||
-      titleHasVisualizer ||
-      titleHasMusicCue ||
-      tagsHasMusic ||
-      supportsMediaIntegration
-    ) {
-      visualizerType = 'bars';
-    } else {
+  let widgetCount = 0;
+
+  if (normalizedType === 'web') {
+    supportsAudioSync = detectWebWallpaperAudioSupport(folderDir, project);
+    if (supportsAudioSync) {
+      style = 'web-audio';
       visualizerType = 'pulse';
+    }
+  } else if (isSceneType) {
+    if (sceneJson && typeof sceneJson === 'object') {
+      widgetCount = shaderWidgetCount + (scriptedBarCount > 0 ? 1 : 0);
+      supportsAudioSync = Boolean(
+        widgetCount > 0 || sceneHasAudioEffects || sceneHasAudioParticles || sceneHasAudioScripts
+      );
+      if (supportsAudioSync) {
+        if (widgetCount > 0) {
+          if (sceneHasBarsWidget) {
+            style = 'bars';
+            visualizerType = 'bars';
+          } else if (sceneHasWaveWidget) {
+            style = 'wave';
+            visualizerType = 'bars';
+          } else if (sceneHasRingWidget) {
+            style = 'ring';
+            visualizerType = 'ring';
+          } else if (scriptedBarCount > 0) {
+            style = 'scripted-bars';
+            visualizerType = 'bars';
+          }
+        } else {
+          style = 'effects-only';
+          visualizerType = 'pulse';
+        }
+      }
+    } else {
+      // Scene JSON not peeked/available yet: trust ONLY project.general.supportsaudioprocessing === true
+      supportsAudioSync = general.supportsaudioprocessing === true;
+      if (supportsAudioSync) {
+        style = 'effects-only';
+        visualizerType = 'pulse';
+      }
     }
   }
 
   const colors = [];
-  for (const hex of barColors) {
-    if (!isNearBlackHex(hex)) pushUniqueHex(colors, hex);
-  }
-  for (const hex of audioColors) {
-    if (!isNearBlackHex(hex)) pushUniqueHex(colors, hex);
-  }
-  for (const hex of schemeColors) {
-    if (!isNearBlackHex(hex)) pushUniqueHex(colors, hex);
-  }
-  if (colors.length === 0 && supportsAudioSync) {
-    for (const fallbackHex of DEFAULT_AUDIO_ACCENT_COLORS) {
-      pushUniqueHex(colors, fallbackHex);
+  if (supportsAudioSync) {
+    for (const hex of barColors) {
+      if (!isNearBlackHex(hex)) pushUniqueHex(colors, hex);
+    }
+    for (const hex of audioColors) {
+      if (!isNearBlackHex(hex)) pushUniqueHex(colors, hex);
+    }
+    for (const hex of schemeColors) {
+      if (!isNearBlackHex(hex)) pushUniqueHex(colors, hex);
+    }
+    if (colors.length === 0) {
+      for (const fallbackHex of DEFAULT_AUDIO_ACCENT_COLORS) {
+        pushUniqueHex(colors, fallbackHex);
+      }
     }
   }
 
   let barCount = 0;
   let position = 'bottom';
-  if (visualizerType === 'ring') {
-    barCount = detectedBarCount > 0 ? Math.min(96, Math.max(16, detectedBarCount)) : 64;
-    position = 'center';
-  } else if (visualizerType === 'bars') {
-    barCount = detectedBarCount > 0 ? Math.min(96, Math.max(16, detectedBarCount)) : 48;
-    position = detectedPosition || 'bottom';
-  } else if (visualizerType === 'pulse') {
-    barCount = 32;
-    position = 'edges';
+  if (supportsAudioSync) {
+    if (style === 'scripted-bars') {
+      barCount = scriptedBarCount;
+      position = detectedPosition || 'bottom';
+    } else if (style === 'ring') {
+      barCount = detectedBarCount > 0 ? Math.min(200, Math.max(8, detectedBarCount)) : 64;
+      position = 'center';
+    } else if (style === 'bars' || style === 'wave') {
+      barCount = detectedBarCount > 0 ? Math.min(200, Math.max(1, detectedBarCount)) : 48;
+      position = detectedPosition || 'bottom';
+    } else {
+      barCount = 0;
+      position = 'edges';
+    }
   }
 
   const previewIsGif = typeof previewPath === 'string' && /\.gif$/i.test(previewPath);
   const hasMotion = Boolean(
-    type === 'video' ||
-    type === 'web' ||
-    type === 'scene-live' ||
-    type === 'scene-spritesheet' ||
-    (type === 'scene' && (sceneHasMotion || supportsAudioSync || previewIsGif))
+    normalizedType === 'video' ||
+    normalizedType === 'web' ||
+    normalizedType === 'scene-live' ||
+    normalizedType === 'scene-spritesheet' ||
+    (isSceneType && (sceneHasMotion || supportsAudioSync || previewIsGif))
   );
 
   return {
@@ -1918,7 +2280,9 @@ export function analyzeWallpaperAudioAndMotion(input = {}) {
     hasMotion,
     audioMeta: {
       supported: supportsAudioSync,
+      style,
       visualizerType,
+      widgetCount,
       colors,
       barCount,
       position,
