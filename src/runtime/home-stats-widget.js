@@ -702,26 +702,28 @@
 
   function detectHomeEmptyState() {
     if (isConversationRoute()) {
-      return { active: false, homeEl: null, greetingEl: null, composerEl: null, tipsEl: null };
+      return { active: false, homeEl: null, greetingEl: null, composerEl: null, envBarEl: null, tipsEl: null };
     }
     if (hasVisibleConversationTurns()) {
-      return { active: false, homeEl: null, greetingEl: null, composerEl: null, tipsEl: null };
+      return { active: false, homeEl: null, greetingEl: null, composerEl: null, envBarEl: null, tipsEl: null };
     }
     const homeEl = safeQuery('.agy-home');
     const visibleHome = homeEl && !isOwnNode(homeEl) && !isNodeHidden(homeEl) ? homeEl : null;
     const greetingEl = findGreetingElement(visibleHome || G.document);
 
     if (!visibleHome && !greetingEl) {
-      return { active: false, homeEl: null, greetingEl: null, composerEl: null, tipsEl: null };
+      return { active: false, homeEl: null, greetingEl: null, composerEl: null, envBarEl: null, tipsEl: null };
     }
 
     const composerEl = findComposerElement(visibleHome || G.document);
+    const envBarEl = safeQuery('[data-ag-atelier-env-bar="1"]', visibleHome || G.document);
     const tipsEl = safeQuery('[aria-label="Announcements and tips"]', visibleHome || G.document);
     return {
       active: true,
       homeEl: visibleHome,
       greetingEl,
       composerEl,
+      envBarEl: envBarEl && !isOwnNode(envBarEl) && !isNodeHidden(envBarEl) ? envBarEl : null,
       tipsEl: tipsEl && !isNodeHidden(tipsEl) ? tipsEl : null,
     };
   }
@@ -1334,12 +1336,22 @@
         grid-template-columns: max-content;
       }
       :host([data-compact="1"]) .card {
-        padding: 9px 12px 8px;
-        gap: 7px;
+        padding: 8px 12px 7px;
+        gap: 5px;
+        border-radius: 18px;
+      }
+      :host([data-compact="1"]) .kpi-tile {
+        padding: 5px 8px;
+        gap: 2px;
+      }
+      :host([data-compact="1"]) .kpi-val {
+        font-size: 15px;
       }
       :host([data-compact="1"]) .heatmap-box {
-        --hm-sq: 10px;
-        --hm-gap: 3px;
+        padding: 6px 9px;
+        gap: 3px;
+        --hm-sq: 9px;
+        --hm-gap: 2.5px;
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -1381,7 +1393,7 @@
   let activeAbortCtrl = null;
   let lastPathname = String(G.location?.pathname || '');
   let listenersAttached = false;
-  let lastDetection = { active: false, homeEl: null, greetingEl: null, composerEl: null, tipsEl: null };
+  let lastDetection = { active: false, homeEl: null, greetingEl: null, composerEl: null, envBarEl: null, tipsEl: null };
 
   function getDict() {
     return I18N[state.language] || I18N.en;
@@ -1436,6 +1448,7 @@
     const homeRect = safeRect(det.homeEl);
     const greetingRect = safeRect(det.greetingEl);
     const composerRect = safeRect(det.composerEl);
+    const envBarRect = safeRect(det.envBarEl);
     const tipsRect = safeRect(det.tipsEl);
 
     const hasMeasuredLayout =
@@ -1443,10 +1456,11 @@
 
     if (!hasMeasuredLayout) {
       hostEl.style.left = '50%';
-      hostEl.style.top = 'clamp(190px, 36vh, 380px)';
+      hostEl.style.top = 'clamp(52px, 6.5vh, 88px)';
       hostEl.style.width = state.collapsed ? 'auto' : 'min(596px, calc(100vw - 32px))';
       hostEl.style.maxHeight = '';
       hostEl.style.transform = 'translateX(-50%)';
+      hostEl.setAttribute('data-placement', 'above');
       hostEl.removeAttribute('data-narrow');
       hostEl.removeAttribute('data-compact');
       return;
@@ -1469,40 +1483,89 @@
       Math.min(boundsRight - cardWidth - 16, Math.round(centerX - cardWidth / 2))
     );
 
+    // Clear the frameless window header (~40px) when .agy-home spans from y=0
+    const topSafeEdge = boundsTop < 36 ? Math.max(boundsTop + 18, 46) : boundsTop + 16;
+
     const topFloor =
       greetingRect.height > 0
         ? greetingRect.bottom + 18
-        : boundsTop + Math.min(240, Math.round((boundsBottom - boundsTop) * 0.34));
+        : topSafeEdge + 12;
 
     let bottomCeil = boundsBottom - 124;
     if (composerRect.height > 0 && composerRect.top > boundsTop + 40) {
       bottomCeil = Math.min(bottomCeil, composerRect.top - 16);
     }
+    if (envBarRect.height > 0 && envBarRect.top > boundsTop + 40) {
+      bottomCeil = Math.min(bottomCeil, envBarRect.top - 14);
+    }
     if (tipsRect.height > 4 && tipsRect.top > topFloor) {
       bottomCeil = Math.min(bottomCeil, tipsRect.top - 12);
     }
 
-    const availableBelow = bottomCeil - topFloor;
-    const minNeeded = state.collapsed ? 46 : 196;
-    const estimatedExpandedHeight = cardWidth < 460 ? 290 : 246;
-    let finalTop = topFloor;
-    let maxHeight = availableBelow;
+    const normalExpandedH = cardWidth < 460 ? 380 : 332;
+    const compactExpandedH = cardWidth < 460 ? 290 : 242;
+    const collapsedH = 44;
 
-    if (availableBelow >= minNeeded) {
-      if (!state.collapsed && availableBelow > estimatedExpandedHeight + 36) {
-        finalTop = Math.round(topFloor + Math.min(26, (availableBelow - estimatedExpandedHeight) * 0.22));
+    const availableAbove =
+      greetingRect.height > 0 ? greetingRect.top - topSafeEdge - 16 : 0;
+    const availableBelow = bottomCeil - topFloor;
+
+    const minAboveNeeded = state.collapsed ? 46 : (cardWidth < 460 ? 280 : 240);
+    const minBelowNeeded = state.collapsed ? 46 : 196;
+
+    let finalTop = topSafeEdge;
+    let maxHeight = 0;
+    let placedAbove = true;
+    let useCompact = false;
+
+    if (greetingRect.height > 0) {
+      const preferAbove =
+        availableAbove >= minAboveNeeded ||
+        (availableAbove >= availableBelow && availableAbove >= (state.collapsed ? 44 : 180));
+
+      if (preferAbove) {
+        placedAbove = true;
+        const wouldBeCompact = availableAbove < normalExpandedH + 8;
+        useCompact = !state.collapsed && wouldBeCompact;
+        const expandedH = wouldBeCompact ? compactExpandedH : normalExpandedH;
+        const targetH = state.collapsed ? collapsedH : expandedH;
+        // Anchor cleanly in the upper zone so the card never crowds the greeting or composer
+        // and collapsing/expanding keeps the same top anchor without vertical jumping.
+        const slackForExpanded = Math.max(0, availableAbove - expandedH);
+        const topOffset = Math.min(28, Math.round(slackForExpanded * 0.35));
+        finalTop = Math.max(
+          topSafeEdge,
+          Math.min(Math.round(greetingRect.top - targetH - 16), Math.round(topSafeEdge + topOffset))
+        );
+        maxHeight = Math.max(44, Math.floor(greetingRect.top - finalTop - 16));
+      } else if (availableBelow >= minBelowNeeded) {
+        placedAbove = false;
+        useCompact = !state.collapsed && availableBelow < normalExpandedH + 8;
+        const targetH = state.collapsed
+          ? collapsedH
+          : (useCompact ? compactExpandedH : normalExpandedH);
+        if (!state.collapsed && availableBelow > targetH + 36) {
+          finalTop = Math.round(topFloor + Math.min(24, (availableBelow - targetH) * 0.22));
+        } else {
+          finalTop = Math.round(topFloor);
+        }
+        maxHeight = Math.max(44, Math.floor(bottomCeil - finalTop));
       } else {
-        finalTop = Math.round(topFloor);
+        placedAbove = availableAbove >= availableBelow;
+        useCompact = !state.collapsed;
+        if (placedAbove) {
+          finalTop = Math.round(topSafeEdge);
+          maxHeight = Math.max(44, Math.floor(greetingRect.top - finalTop - 14));
+        } else {
+          finalTop = Math.max(topSafeEdge, Math.round(topFloor));
+          maxHeight = Math.max(44, Math.floor(bottomCeil - finalTop));
+        }
       }
-      maxHeight = Math.floor(bottomCeil - finalTop);
-    } else if (greetingRect.height > 0 && greetingRect.top - boundsTop - 24 >= minNeeded) {
-      // Native home wallpaper places greeting near composer: dock harmoniously above greeting
-      const targetH = state.collapsed ? 44 : estimatedExpandedHeight;
-      finalTop = Math.max(boundsTop + 18, Math.round(greetingRect.top - targetH - 18));
-      maxHeight = Math.floor(greetingRect.top - finalTop - 14);
     } else {
-      finalTop = Math.max(boundsTop + 16, Math.round(topFloor));
+      placedAbove = true;
+      finalTop = Math.round(topSafeEdge + 12);
       maxHeight = Math.max(44, Math.floor(bottomCeil - finalTop));
+      useCompact = !state.collapsed && maxHeight < normalExpandedH + 8;
     }
 
     hostEl.style.transform = '';
@@ -1510,12 +1573,16 @@
     hostEl.style.top = `${finalTop}px`;
     hostEl.style.width = `${cardWidth}px`;
     hostEl.style.maxHeight = maxHeight > 0 ? `${maxHeight}px` : '';
+    hostEl.setAttribute('data-placement', placedAbove ? 'above' : 'below');
 
     if (cardWidth < 460) hostEl.setAttribute('data-narrow', '1');
     else hostEl.removeAttribute('data-narrow');
 
-    if (!state.collapsed && maxHeight > 0 && maxHeight < 236) hostEl.setAttribute('data-compact', '1');
-    else hostEl.removeAttribute('data-compact');
+    if (useCompact || (!state.collapsed && maxHeight > 0 && maxHeight < normalExpandedH)) {
+      hostEl.setAttribute('data-compact', '1');
+    } else {
+      hostEl.removeAttribute('data-compact');
+    }
   }
 
   function renderHeatmap(stats, dict) {

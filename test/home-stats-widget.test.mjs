@@ -607,9 +607,10 @@ function createMockEnv({
 
   function mountHomeDom({
     greetingText = "Good to see you, Dev. What's next?",
-    homeRect = { left: 260, top: 0, width: 1180, height: 900 },
-    greetingRect = { left: 560, top: 280, width: 580, height: 52 },
-    composerRect = { left: 470, top: 780, width: 760, height: 84 },
+    homeRect = { left: 260, top: 0, width: 1180, height: 1030 },
+    greetingRect = { left: 560, top: 430, width: 580, height: 48 },
+    envBarRect = null,
+    composerRect = { left: 470, top: 870, width: 760, height: 100 },
     withAgyHomeClass = true,
   } = {}) {
     while (root.firstChild) root.removeChild(root.firstChild);
@@ -623,6 +624,14 @@ function createMockEnv({
     greeting.setRect(greetingRect);
     home.appendChild(greeting);
 
+    let envBar = null;
+    if (envBarRect) {
+      envBar = doc.createElement('div');
+      envBar.setAttribute('data-ag-atelier-env-bar', '1');
+      envBar.setRect(envBarRect);
+      home.appendChild(envBar);
+    }
+
     const composer = doc.createElement('div');
     composer.id = 'antigravity.agentSidePanelInputBox';
     composer.className = 'surface-composer';
@@ -630,7 +639,7 @@ function createMockEnv({
     home.appendChild(composer);
 
     root.appendChild(home);
-    return { home, greeting, composer };
+    return { home, greeting, envBar, composer };
   }
 
   function mountConversationDom() {
@@ -714,9 +723,9 @@ test('formatCompactNumber formats counts across K / M / B / T with clean roll-up
   api.destroy();
 });
 
-test('mounts isolated Shadow DOM card on empty-state Home screen, aligns below greeting & above composer, and never mutates React #root', async () => {
+test('mounts isolated Shadow DOM card on empty-state Home screen, aligns cleanly above greeting in upper area, and never mutates React #root', async () => {
   const env = createMockEnv({ pathname: '/' });
-  const { home, greeting, composer } = env.mountHomeDom();
+  const { home, greeting } = env.mountHomeDom();
   const rootChildrenBefore = env.root.childNodes.length;
   const homeChildrenBefore = home.childNodes.length;
 
@@ -734,12 +743,14 @@ test('mounts isolated Shadow DOM card on empty-state Home screen, aligns below g
   assert.equal(host.getAttribute('data-ag-i18n-ignore'), 'true');
   assert.ok(host.shadowRoot, 'Must use isolated Shadow DOM');
 
-  // Verify geometry sits harmoniously below greeting (bottom=332) and strictly above composer (top=780)
+  // Verify geometry docks harmoniously in the upper zone ABOVE greeting (top=430) with zero overlap
   const topPx = Number.parseFloat(host.style.top);
   const maxH = Number.parseFloat(host.style.maxHeight);
   const widthPx = Number.parseFloat(host.style.width);
-  assert.ok(topPx >= greeting.getBoundingClientRect().bottom + 18, `Expected top (${topPx}) below greeting`);
-  assert.ok(topPx + maxH <= composer.getBoundingClientRect().top - 16, `Expected bottom (${topPx + maxH}) strictly above composer`);
+  assert.equal(host.getAttribute('data-placement'), 'above');
+  assert.equal(host.getAttribute('data-compact'), null, 'Full height room above greeting should render full-size squares');
+  assert.ok(topPx >= 46 && topPx <= 90, `Expected card docked cleanly near upper Home area, got top=${topPx}`);
+  assert.ok(topPx + maxH <= greeting.getBoundingClientRect().top - 16, `Expected bottom (${topPx + maxH}) strictly above greeting`);
   assert.ok(widthPx >= 540 && widthPx <= 596, `Expected responsive desktop card width, got ${widthPx}`);
 
   // Verify fetched stats & rendered KPIs
@@ -825,7 +836,25 @@ test('detects fallback translated welcome greeting without .agy-home and handles
   assert.equal(host1.style.transform, 'translateX(-50%)');
   api1.destroy();
 
-  // Case 2: Antigravity native home wallpaper pushes greeting right above composer -> dock cleanly ABOVE greeting
+  // Case 2: Shorter desktop window auto-compacts above greeting instead of colliding
+  const envCompact = createMockEnv({ pathname: '/' });
+  envCompact.mountHomeDom({
+    homeRect: { left: 200, top: 0, width: 1100, height: 820 },
+    greetingRect: { left: 450, top: 340, width: 600, height: 48 },
+    composerRect: { left: 420, top: 700, width: 660, height: 84 },
+  });
+  const apiCompact = envCompact.loadWidget();
+  await flushMicrotasks();
+  const hostCompact = envCompact.doc.getElementById('ag-atelier-home-stats-host');
+  assert.equal(hostCompact.getAttribute('data-placement'), 'above');
+  assert.equal(hostCompact.getAttribute('data-compact'), '1');
+  assert.ok(
+    Number.parseFloat(hostCompact.style.top) + Number.parseFloat(hostCompact.style.maxHeight) <= 340 - 16,
+    'Compact card above greeting must stay strictly above greeting'
+  );
+  apiCompact.destroy();
+
+  // Case 3: Antigravity native home wallpaper pushes greeting right above composer -> dock cleanly ABOVE greeting
   const env2 = createMockEnv({ pathname: '/' });
   env2.mountHomeDom({
     homeRect: { left: 200, top: 0, width: 1100, height: 900 },
@@ -837,8 +866,31 @@ test('detects fallback translated welcome greeting without .agy-home and handles
 
   const host2 = env2.doc.getElementById('ag-atelier-home-stats-host');
   const top2 = Number.parseFloat(host2.style.top);
+  assert.equal(host2.getAttribute('data-placement'), 'above');
   assert.ok(top2 < 700 - 150, `Expected card docked above greeting when space below is cramped, got top=${top2}`);
   api2.destroy();
+
+  // Case 4: Cramped top region (greeting near very top) -> falls back BELOW greeting & strictly above envBar/composer
+  const envBelow = createMockEnv({ pathname: '/' });
+  const { greeting: gBelow, envBar } = envBelow.mountHomeDom({
+    homeRect: { left: 200, top: 0, width: 1100, height: 860 },
+    greetingRect: { left: 450, top: 120, width: 600, height: 48 },
+    envBarRect: { left: 420, top: 700, width: 320, height: 34 },
+    composerRect: { left: 420, top: 734, width: 660, height: 84 },
+  });
+  const apiBelow = envBelow.loadWidget();
+  await flushMicrotasks();
+
+  const hostBelow = envBelow.doc.getElementById('ag-atelier-home-stats-host');
+  const topBelow = Number.parseFloat(hostBelow.style.top);
+  const maxHBelow = Number.parseFloat(hostBelow.style.maxHeight);
+  assert.equal(hostBelow.getAttribute('data-placement'), 'below');
+  assert.ok(topBelow >= gBelow.getBoundingClientRect().bottom + 18, `Expected fallback below greeting, got top=${topBelow}`);
+  assert.ok(
+    topBelow + maxHBelow <= envBar.getBoundingClientRect().top - 14,
+    `Expected fallback bottom (${topBelow + maxHBelow}) strictly above envBar (${envBar.getBoundingClientRect().top})`
+  );
+  apiBelow.destroy();
 });
 
 test('renders 84-day (12-week) activity heatmap with 5 intensity levels, legend, and interactive hover tooltip', async () => {
