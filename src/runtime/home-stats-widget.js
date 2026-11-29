@@ -77,7 +77,7 @@
       todaySub: 'Today {n}',
       inOutSub: 'In {in} · Out {out}',
       cacheBadge: '{pct}% cache',
-      heatmapTitle: '12-Week Activity',
+      heatmapTitle: 'Activity Heatmap',
       less: 'Less',
       more: 'More',
       noActivity: 'No activity',
@@ -117,7 +117,7 @@
       todaySub: 'Hôm nay {n}',
       inOutSub: 'Vào {in} · Ra {out}',
       cacheBadge: '{pct}% cache',
-      heatmapTitle: 'Hoạt động 12 tuần',
+      heatmapTitle: 'Biểu đồ hoạt động',
       less: 'Ít',
       more: 'Nhiều',
       noActivity: 'Chưa có hoạt động',
@@ -157,7 +157,7 @@
       todaySub: '今日 {n}',
       inOutSub: '入 {in} · 出 {out}',
       cacheBadge: '{pct}% 缓存',
-      heatmapTitle: '近 12 周活动',
+      heatmapTitle: '活跃热力图',
       less: '少',
       more: '多',
       noActivity: '无活动',
@@ -197,7 +197,7 @@
       todaySub: 'Hoy {n}',
       inOutSub: 'Ent {in} · Sal {out}',
       cacheBadge: '{pct}% caché',
-      heatmapTitle: 'Actividad (12 semanas)',
+      heatmapTitle: 'Mapa de actividad',
       less: 'Menos',
       more: 'Más',
       noActivity: 'Sin actividad',
@@ -237,7 +237,7 @@
       todaySub: 'Auj. {n}',
       inOutSub: 'Ent {in} · Sor {out}',
       cacheBadge: '{pct}% cache',
-      heatmapTitle: 'Activité sur 12 semaines',
+      heatmapTitle: 'Calendrier d’activité',
       less: 'Moins',
       more: 'Plus',
       noActivity: 'Aucune activité',
@@ -277,7 +277,7 @@
       todaySub: 'आज {n}',
       inOutSub: 'इन {in} · आउट {out}',
       cacheBadge: '{pct}% कैश',
-      heatmapTitle: '12-सप्ताह की गतिविधि',
+      heatmapTitle: 'गतिविधि हीटमैप',
       less: 'कम',
       more: 'अधिक',
       noActivity: 'कोई गतिविधि नहीं',
@@ -1005,6 +1005,9 @@
 
       /* Heatmap */
       .heatmap-box {
+        --hm-sq: 12px;
+        --hm-gap: 4px;
+        --hm-cols: 32;
         background: var(--hs-surface-tile);
         border: 1px solid var(--hs-border-subtle);
         border-radius: 14px;
@@ -1024,13 +1027,38 @@
         color: var(--hs-muted);
       }
 
+      .heatmap-title {
+        font-size: 10px;
+        font-weight: 500;
+        color: var(--hs-muted);
+        white-space: nowrap;
+      }
+
+      .heatmap-scroll {
+        overflow-x: auto;
+        overflow-y: visible;
+        scrollbar-width: none;
+        display: flex;
+        justify-content: center;
+      }
+
+      .heatmap-scroll::-webkit-scrollbar {
+        display: none;
+      }
+
+      .heatmap-canvas {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        width: max-content;
+      }
+
       .heatmap-months {
         display: grid;
-        grid-template-columns: 24px repeat(12, minmax(0, 1fr));
-        gap: 4px;
+        grid-template-columns: 24px repeat(var(--hm-cols), var(--hm-sq));
+        column-gap: var(--hm-gap);
         align-items: center;
-        flex: 1;
-        min-width: 0;
+        width: max-content;
       }
 
       .month-cell {
@@ -1058,15 +1086,16 @@
 
       .heatmap-body {
         display: grid;
-        grid-template-columns: 24px 1fr;
-        gap: 5px;
+        grid-template-columns: 24px max-content;
+        column-gap: 4px;
         align-items: stretch;
+        width: max-content;
       }
 
       .weekday-col {
         display: grid;
-        grid-template-rows: repeat(7, 1fr);
-        gap: 3px;
+        grid-template-rows: repeat(7, var(--hm-sq));
+        row-gap: var(--hm-gap);
         align-items: center;
       }
 
@@ -1075,21 +1104,23 @@
         line-height: 1;
         color: var(--hs-faint);
         text-align: right;
-        padding-right: 2px;
+        padding-right: 3px;
         user-select: none;
       }
 
       .heatmap-grid {
         display: grid;
-        grid-template-columns: repeat(12, minmax(0, 1fr));
-        grid-template-rows: repeat(7, 10px);
+        grid-template-columns: repeat(var(--hm-cols), var(--hm-sq));
+        grid-template-rows: repeat(7, var(--hm-sq));
         grid-auto-flow: column;
-        gap: 3px;
+        gap: var(--hm-gap);
+        width: max-content;
       }
 
       .hm-cell {
-        width: 100%;
-        height: 100%;
+        width: var(--hm-sq);
+        height: var(--hm-sq);
+        aspect-ratio: 1 / 1;
         border-radius: 3px;
         border: 1px solid transparent;
         background: var(--hs-lvl-0);
@@ -1285,22 +1316,30 @@
       :host([data-narrow="1"]) .kpi-row {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
+      :host([data-narrow="1"]) .heatmap-box {
+        --hm-sq: 10px;
+        --hm-gap: 3px;
+      }
+      :host([data-narrow="1"]) .heatmap-scroll {
+        justify-content: flex-end;
+      }
       :host([data-narrow="1"]) .heatmap-months {
-        grid-template-columns: repeat(12, minmax(0, 1fr));
+        grid-template-columns: repeat(var(--hm-cols), var(--hm-sq));
       }
       :host([data-narrow="1"]) .heatmap-months .month-pad,
       :host([data-narrow="1"]) .weekday-col {
         display: none;
       }
       :host([data-narrow="1"]) .heatmap-body {
-        grid-template-columns: 1fr;
+        grid-template-columns: max-content;
       }
       :host([data-compact="1"]) .card {
         padding: 9px 12px 8px;
         gap: 7px;
       }
-      :host([data-compact="1"]) .heatmap-grid {
-        grid-template-rows: repeat(7, 8px);
+      :host([data-compact="1"]) .heatmap-box {
+        --hm-sq: 10px;
+        --hm-gap: 3px;
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -1481,28 +1520,18 @@
 
   function renderHeatmap(stats, dict) {
     const rawDays = Array.isArray(stats?.heatmap) ? stats.heatmap : [];
-    const days = rawDays.length >= 84 ? rawDays.slice(-84) : rawDays.slice();
-    while (days.length < 84) {
+    const targetDays = rawDays.length > 84 ? Math.min(224, Math.ceil(rawDays.length / 7) * 7) : 84;
+    const days = rawDays.length >= targetDays ? rawDays.slice(-targetDays) : rawDays.slice();
+    while (days.length < targetDays) {
       days.unshift({ date: '', tokens: 0, turns: 0, conversations: 0, level: 0 });
     }
+    const cols = Math.max(1, Math.ceil(days.length / 7));
 
     const box = createEl('div', { className: 'heatmap-box' });
-    const topBar = createEl('div', { className: 'heatmap-top' });
-    const monthRow = createEl('div', { className: 'heatmap-months' });
-    monthRow.appendChild(createEl('span', { className: 'month-pad', 'aria-hidden': 'true' }));
+    box.style.setProperty('--hm-cols', String(cols));
 
-    let prevMonth = -1;
-    for (let col = 0; col < 12; col++) {
-      const sample = days[col * 7] || days[col * 7 + 3];
-      const parsed = sample && sample.date ? parseYmdDate(sample.date) : null;
-      let label = '';
-      if (parsed && parsed.month !== prevMonth) {
-        label = (dict.months && dict.months[parsed.month]) || '';
-        prevMonth = parsed.month;
-      }
-      monthRow.appendChild(createEl('span', { className: 'month-cell' }, label));
-    }
-    topBar.appendChild(monthRow);
+    const topBar = createEl('div', { className: 'heatmap-top' });
+    topBar.appendChild(createEl('span', { className: 'heatmap-title' }, dict.heatmapTitle));
 
     const legend = createEl('div', { className: 'legend' });
     legend.appendChild(createEl('span', null, dict.less));
@@ -1516,9 +1545,33 @@
     topBar.appendChild(legend);
     box.appendChild(topBar);
 
+    const scrollWrap = createEl('div', { className: 'heatmap-scroll' });
+    const canvasWrap = createEl('div', { className: 'heatmap-canvas' });
+
+    const monthRow = createEl('div', { className: 'heatmap-months' });
+    monthRow.style.setProperty('--hm-cols', String(cols));
+    monthRow.appendChild(createEl('span', { className: 'month-pad', 'aria-hidden': 'true' }));
+
+    let prevMonth = -1;
+    let lastLabelCol = -4;
+    for (let col = 0; col < cols; col++) {
+      const sample = days[col * 7] || days[col * 7 + 3];
+      const parsed = sample && sample.date ? parseYmdDate(sample.date) : null;
+      let label = '';
+      if (parsed && parsed.month !== prevMonth) {
+        if (col - lastLabelCol >= 3) {
+          label = (dict.months && dict.months[parsed.month]) || '';
+          lastLabelCol = col;
+        }
+        prevMonth = parsed.month;
+      }
+      monthRow.appendChild(createEl('span', { className: 'month-cell' }, label));
+    }
+    canvasWrap.appendChild(monthRow);
+
     const body = createEl('div', { className: 'heatmap-body' });
 
-    // Because 84 = 12 * 7 exact consecutive days, row r across all 12 cols shares the exact same weekday!
+    // Because days.length is an exact multiple of 7 consecutive days, row r shares the exact same weekday across all columns!
     const weekdayCol = createEl('div', { className: 'weekday-col', 'aria-hidden': 'true' });
     for (let r = 0; r < 7; r++) {
       let lbl = '';
@@ -1543,6 +1596,7 @@
       role: 'grid',
       'aria-label': dict.heatmapTitle,
     });
+    grid.style.setProperty('--hm-cols', String(cols));
 
     function showTooltip(cellEl, day) {
       if (!day || !day.date) return;
@@ -1600,7 +1654,9 @@
     }
 
     body.appendChild(grid);
-    box.appendChild(body);
+    canvasWrap.appendChild(body);
+    scrollWrap.appendChild(canvasWrap);
+    box.appendChild(scrollWrap);
     box.appendChild(tooltip);
     return box;
   }

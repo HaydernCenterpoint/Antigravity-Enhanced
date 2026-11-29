@@ -358,11 +358,11 @@ test('UsageStatsCollector parses exact transcripts, avoids double-counting, cach
     assert.equal(stats.topModels[1].brand, 'claude');
     assert.equal(stats.topModels[1].tokens, 51000);
 
-    // Heatmap contract
-    assert.equal(stats.heatmapDays, 84);
-    assert.equal(stats.heatmap.length, 84);
-    assert.equal(stats.heatmap[83].date, '2026-11-29');
-    assert.equal(stats.heatmap[83].tokens, 51000);
+    // Heatmap contract (default 224 days = 32 weeks)
+    assert.equal(stats.heatmapDays, 224);
+    assert.equal(stats.heatmap.length, 224);
+    assert.equal(stats.heatmap[223].date, '2026-11-29');
+    assert.equal(stats.heatmap[223].tokens, 51000);
     assert.equal(stats.cache.filesScanned, 4);
     assert.equal(stats.cache.filesParsed, 4);
     assert.equal(stats.cache.cached, false);
@@ -440,7 +440,7 @@ test('UsageStatsCollector handles estimated-only, hybrid, missing brainDir, and 
     assert.equal(emptyStats.activeDays, 0);
     assert.equal(emptyStats.tokens.total, 0);
     assert.equal(emptyStats.tokenSource, 'exact');
-    assert.equal(emptyStats.heatmap.length, 84);
+    assert.equal(emptyStats.heatmap.length, 224);
     assert.equal(emptyStats.firstActiveDate, null);
 
     // 2. Corrupt disk cache recovers cleanly
@@ -549,7 +549,7 @@ test('AtelierServer exposes GET /api/usage/stats with ?refresh=1, loopback/Antig
     assert.equal(agJson.tokens.total, 25600);
     assert.equal(agJson.activeDays, 1);
     assert.equal(agJson.currentStreak, 1);
-    assert.equal(agJson.heatmap.length, 84);
+    assert.equal(agJson.heatmap.length, 224);
     assert.equal(agJson.today.date, formatLocalDateKey(new Date()));
 
     // 2. Foreign origin is blocked with 403

@@ -7,7 +7,7 @@ import { detectModelBrand } from '../themes/model-brands.mjs';
 
 const CACHE_SCHEMA_VERSION = 1;
 const DEFAULT_TTL_MS = 60_000;
-const DEFAULT_HEATMAP_DAYS = 84;
+const DEFAULT_HEATMAP_DAYS = 224;
 const MAX_TOP_MODELS = 8;
 const STREAM_CHUNK_BYTES = 64 * 1024;
 const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;

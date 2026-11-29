@@ -1708,8 +1708,8 @@ function buildUsageStatsCard(tr) {
     : '—';
 
   const heatmapRaw = Array.isArray(stats?.heatmap) && stats.heatmap.length > 0
-    ? stats.heatmap.slice(-84)
-    : Array.from({ length: 84 }, () => ({ date: '', tokens: 0, turns: 0, conversations: 0, level: 0 }));
+    ? stats.heatmap.slice(-224)
+    : Array.from({ length: 224 }, () => ({ date: '', tokens: 0, turns: 0, conversations: 0, level: 0 }));
 
   const heatmapCells = heatmapRaw.map((day) => {
     const lvl = Math.max(0, Math.min(4, Math.round(Number(day?.level) || 0)));
