@@ -1167,6 +1167,7 @@ html[data-ag-atelier="on"] {
 .ag-atelier-effort-wrap { padding: 8px 12px 10px; gap: 7px; user-select: none; }
 .ag-atelier-effort-track {
   position: relative; height: 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.22); cursor: pointer; touch-action: none; margin: 4px 6px 2px;
+  &::before { content: ""; position: absolute; inset: -9px -8px; }
   &.dragging :is(.ag-atelier-effort-fill, .ag-atelier-effort-thumb) { transition: none; }
   &:is(.dragging, :hover) .ag-atelier-effort-thumb { transform: translate(-50%, -50%) scale(1.16); }
 }

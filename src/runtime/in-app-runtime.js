@@ -894,6 +894,7 @@
   let quotaSyncInFlight = false;
   let lastQuotaAttemptAt = 0;
   let selectionInFlight = false;
+  let activeProbePromise = null;
   let quotaBucketTab = '';
   let expandedDrawerKey = '';
   let drawerTouchedThisOpen = false;
@@ -3625,8 +3626,42 @@
   }
 
   const DEFAULT_ORCH_MODELS = ['Gemini 4 Neon', 'Gemini 4 Carbon', 'Gemini 4 Argon', 'Claude Opus 5.5'];
-  const EFFORT_LEVEL_RE = /^(low|medium|high|extra\s*high|max)$/i;
-  const TRAILING_EFFORT_RE = /^(.*?)(\s+)(Extra\s*High|Max|High|Medium|Low)\s*$/i;
+  const EFFORT_TOKEN_PATTERN =
+    'Extra\\s*High|Extra-High|XHigh|Rất\\s*cao|超高|Muy\\s*alto|Très\\s*élevé|Tres\\s*eleve|अति\\s*उच्च|Max|Medium|Med|Trung\\s*bình|中|Medio|Moyen|मध्यम|High|Cao|高|Alto|Élevé|Eleve|उच्च|Low|Thấp|低|Bajo|Faible|निम्न';
+  const EFFORT_LEVEL_RE = new RegExp(`^(?:${EFFORT_TOKEN_PATTERN})$`, 'i');
+  const TRAILING_EFFORT_RE = new RegExp(`^(.*?)(\\s+)(${EFFORT_TOKEN_PATTERN})\\s*$`, 'i');
+  const EFFORT_ALIAS_MAP = new Map([
+    ['low', 'Low'],
+    ['thấp', 'Low'],
+    ['低', 'Low'],
+    ['bajo', 'Low'],
+    ['faible', 'Low'],
+    ['निम्न', 'Low'],
+    ['medium', 'Medium'],
+    ['med', 'Medium'],
+    ['trung bình', 'Medium'],
+    ['中', 'Medium'],
+    ['medio', 'Medium'],
+    ['moyen', 'Medium'],
+    ['मध्यम', 'Medium'],
+    ['high', 'High'],
+    ['cao', 'High'],
+    ['高', 'High'],
+    ['alto', 'High'],
+    ['élevé', 'High'],
+    ['eleve', 'High'],
+    ['उच्च', 'High'],
+    ['extra high', 'Extra High'],
+    ['extra-high', 'Extra High'],
+    ['xhigh', 'Extra High'],
+    ['rất cao', 'Extra High'],
+    ['超高', 'Extra High'],
+    ['muy alto', 'Extra High'],
+    ['très élevé', 'Extra High'],
+    ['tres eleve', 'Extra High'],
+    ['अति उच्च', 'Extra High'],
+    ['max', 'Max'],
+  ]);
 
   function cssEscapeSafe(str) {
     if (G.CSS && typeof G.CSS.escape === 'function') return G.CSS.escape(String(str || ''));
@@ -3634,12 +3669,15 @@
   }
 
   function normalizeEffortName(raw) {
-    const s = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    if (s === 'low') return 'Low';
-    if (s === 'medium' || s === 'med') return 'Medium';
-    if (s === 'high') return 'High';
-    if (s === 'extra high' || s === 'xhigh' || s === 'extra-high') return 'Extra High';
-    if (s === 'max') return 'Max';
+    const s = String(raw || '')
+      .replace(/[✓✔•]/g, ' ')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+    if (!s) return '';
+    if (EFFORT_ALIAS_MAP.has(s)) return EFFORT_ALIAS_MAP.get(s);
+    const stripped = s.replace(/\s*\([^)]*\)$/, '').trim();
+    if (stripped && EFFORT_ALIAS_MAP.has(stripped)) return EFFORT_ALIAS_MAP.get(stripped);
     return '';
   }
 
@@ -3754,33 +3792,71 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  function isOpenSubmenuNode(menuEl) {
+    if (!menuEl || !menuEl.isConnected) return false;
+    if (
+      menuEl.hasAttribute('hidden') ||
+      menuEl.hasAttribute('data-closed') ||
+      menuEl.hasAttribute('data-ending-style') ||
+      menuEl.getAttribute('aria-hidden') === 'true'
+    ) {
+      return false;
+    }
+    return true;
+  }
+
   async function openBaseUiSubmenu(triggerEl, timeoutMs = 450) {
     if (!triggerEl || !triggerEl.isConnected) return null;
-    const beforeSet = new Set(G.document.querySelectorAll('[role="menu"][data-nested]'));
     const trigId = triggerEl.id || '';
+    const controlsId = triggerEl.getAttribute?.('aria-controls') || '';
 
-    const findMatch = () => {
+    const findExistingForTrigger = () => {
+      if (controlsId) {
+        const controlled = G.document.getElementById(controlsId);
+        if (isOpenSubmenuNode(controlled) && controlled.getAttribute('role') === 'menu') {
+          return controlled;
+        }
+      }
       if (trigId) {
         const direct = G.document.querySelector(
           `[role="menu"][data-nested][aria-labelledby="${cssEscapeSafe(trigId)}"]`
         );
-        if (direct && direct.isConnected) return direct;
+        if (isOpenSubmenuNode(direct)) return direct;
       }
+      return null;
+    };
+
+    const alreadyOpen = findExistingForTrigger();
+    if (alreadyOpen) return alreadyOpen;
+
+    const beforeSet = new Set(G.document.querySelectorAll('[role="menu"][data-nested]'));
+
+    const findMatch = () => {
+      const linked = findExistingForTrigger();
+      if (linked) return linked;
       const all = G.document.querySelectorAll('[role="menu"][data-nested]');
       for (const m of all) {
-        if (!beforeSet.has(m)) return m;
+        if (!beforeSet.has(m) && isOpenSubmenuNode(m)) return m;
       }
       return null;
     };
 
     try {
-      triggerEl.dispatchEvent(new G.PointerEvent('pointerover', { bubbles: true }));
-      triggerEl.dispatchEvent(new G.MouseEvent('mouseover', { bubbles: true }));
-      triggerEl.dispatchEvent(new G.PointerEvent('pointermove', { bubbles: true }));
+      if (typeof G.PointerEvent === 'function') {
+        triggerEl.dispatchEvent(new G.PointerEvent('pointerover', { bubbles: true }));
+      }
+      if (typeof G.MouseEvent === 'function') {
+        triggerEl.dispatchEvent(new G.MouseEvent('mouseover', { bubbles: true }));
+      }
+      if (typeof G.PointerEvent === 'function') {
+        triggerEl.dispatchEvent(new G.PointerEvent('pointermove', { bubbles: true }));
+      }
       if (typeof triggerEl.focus === 'function') triggerEl.focus({ preventScroll: true });
-      triggerEl.dispatchEvent(
-        new G.KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true })
-      );
+      if (typeof G.KeyboardEvent === 'function') {
+        triggerEl.dispatchEvent(
+          new G.KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true })
+        );
+      }
     } catch {
       return null;
     }
@@ -4138,102 +4214,171 @@
     applyVisualIdx(currentIdx);
 
     let dragging = false;
+    let activePointerId = null;
     let dragSnapIdx = currentIdx;
 
     const ratioFromClientX = (clientX) => {
+      if (!Number.isFinite(clientX)) return currentIdx / Math.max(1, safeLevels.length - 1);
       const rect = track.getBoundingClientRect();
       if (!(rect.width > 0)) return currentIdx / Math.max(1, safeLevels.length - 1);
       return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     };
 
-    track.addEventListener('pointerdown', (ev) => {
-      ev.stopPropagation();
-      ev.preventDefault();
-      dragging = true;
-      track.classList.add('dragging');
-      try {
-        track.setPointerCapture(ev.pointerId);
-      } catch {
-        // Ignore
-      }
-      const r = ratioFromClientX(ev.clientX);
-      dragSnapIdx = Math.round(r * (safeLevels.length - 1));
-      applyVisualRatio(r, dragSnapIdx);
-    });
-
-    track.addEventListener('pointermove', (ev) => {
+    const onDocPointerMove = (ev) => {
       if (!dragging) return;
+      if (activePointerId !== null && ev.pointerId !== undefined && ev.pointerId !== activePointerId) return;
+      if (!track.isConnected) {
+        dragging = false;
+        activePointerId = null;
+        G.removeEventListener('pointermove', onDocPointerMove, true);
+        G.removeEventListener('pointerup', finishDrag, true);
+        G.removeEventListener('pointercancel', finishDrag, true);
+        return;
+      }
+      if (!Number.isFinite(ev?.clientX)) return;
       ev.stopPropagation();
       const r = ratioFromClientX(ev.clientX);
       dragSnapIdx = Math.round(r * (safeLevels.length - 1));
       applyVisualRatio(r, dragSnapIdx);
-    });
+    };
 
     const finishDrag = (ev) => {
       if (!dragging) return;
+      if (activePointerId !== null && ev.pointerId !== undefined && ev.pointerId !== activePointerId) return;
       ev.stopPropagation();
       dragging = false;
+      const ptrId = activePointerId;
+      activePointerId = null;
       track.classList.remove('dragging');
+      G.removeEventListener('pointermove', onDocPointerMove, true);
+      G.removeEventListener('pointerup', finishDrag, true);
+      G.removeEventListener('pointercancel', finishDrag, true);
       try {
-        track.releasePointerCapture(ev.pointerId);
+        if (ptrId !== null) track.releasePointerCapture(ptrId);
       } catch {
         // Ignore
+      }
+      if (!track.isConnected) return;
+      if (Number.isFinite(ev?.clientX)) {
+        const r = ratioFromClientX(ev.clientX);
+        dragSnapIdx = Math.round(r * (safeLevels.length - 1));
       }
       applyVisualIdx(dragSnapIdx);
       if (typeof onSelect === 'function') onSelect(safeLevels[dragSnapIdx]);
     };
 
+    track.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      dragging = true;
+      activePointerId = ev.pointerId ?? null;
+      track.classList.add('dragging');
+      G.addEventListener('pointermove', onDocPointerMove, true);
+      G.addEventListener('pointerup', finishDrag, true);
+      G.addEventListener('pointercancel', finishDrag, true);
+      try {
+        if (ev.pointerId !== undefined) track.setPointerCapture(ev.pointerId);
+      } catch {
+        // Ignore
+      }
+      const r = ratioFromClientX(ev.clientX);
+      dragSnapIdx = Math.round(r * (safeLevels.length - 1));
+      applyVisualRatio(r, dragSnapIdx);
+    });
+
+    track.addEventListener('pointermove', onDocPointerMove);
     track.addEventListener('pointerup', finishDrag);
     track.addEventListener('pointercancel', finishDrag);
-    track.addEventListener('click', (ev) => ev.stopPropagation());
+    track.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+    });
 
     const wrap = el('div', { className: 'ag-atelier-effort-wrap' }, [track, labelsRow]);
     wrap.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    wrap.addEventListener('pointerup', (ev) => ev.stopPropagation());
     wrap.addEventListener('mousedown', (ev) => ev.stopPropagation());
+    wrap.addEventListener('mouseup', (ev) => ev.stopPropagation());
     wrap.addEventListener('click', (ev) => ev.stopPropagation());
     return wrap;
   }
 
-  async function probeEffortLevelsForRow(rowEl, modelBase) {
-    if (!rowEl || !rowEl.isConnected || selectionInFlight || quotaSyncInFlight) return;
-    if (discoveredEffortLevels.has(modelBase)) return;
-    let subMenu = null;
-    try {
-      subMenu = await openBaseUiSubmenu(rowEl, 350);
-      if (!subMenu) return;
-      const radios = Array.from(subMenu.querySelectorAll('[role="menuitemradio"]'));
-      const levels = radios.map((r) => normalizeEffortName(cleanElementText(r))).filter(Boolean);
-      if (levels.length >= 2) {
-        discoveredEffortLevels.set(modelBase, levels);
-      }
-      closeBaseUiSubmenu(subMenu);
-      await sleepMs(30);
-      syncModelMenuQuota();
-    } catch {
-      // Ignore
+  function findMatchingEffortRadio(radios, targetNorm, modelBase) {
+    if (!Array.isArray(radios) || radios.length === 0) return null;
+    const byText = radios.find((r) => normalizeEffortName(cleanElementText(r)) === targetNorm);
+    if (byText) return byText;
+    const byAttr = radios.find((r) => {
+      const raw =
+        r.getAttribute?.('data-value') ||
+        r.getAttribute?.('value') ||
+        r.getAttribute?.('aria-label') ||
+        '';
+      return normalizeEffortName(raw) === targetNorm;
+    });
+    if (byAttr) return byAttr;
+    const expectedLevels = defaultLevelsForModel(modelBase);
+    const targetIdx = expectedLevels.indexOf(targetNorm);
+    if (targetIdx >= 0) {
+      return radios[Math.min(targetIdx, radios.length - 1)];
     }
+    return null;
+  }
+
+  async function probeEffortLevelsForRow(rowEl, modelBase) {
+    if (!rowEl || !rowEl.isConnected || selectionInFlight || quotaSyncInFlight || activeProbePromise) return;
+    if (discoveredEffortLevels.has(modelBase)) return;
+    activeProbePromise = (async () => {
+      let subMenu = null;
+      try {
+        subMenu = await openBaseUiSubmenu(rowEl, 350);
+        if (!subMenu || selectionInFlight) return;
+        const radios = Array.from(subMenu.querySelectorAll('[role="menuitemradio"]'));
+        const levels = radios.map((r) => normalizeEffortName(cleanElementText(r))).filter(Boolean);
+        if (levels.length >= 2) {
+          discoveredEffortLevels.set(modelBase, levels);
+        }
+        if (!selectionInFlight) {
+          closeBaseUiSubmenu(subMenu);
+          await sleepMs(30);
+          syncModelMenuQuota();
+        }
+      } catch {
+        // Ignore
+      }
+    })().finally(() => {
+      activeProbePromise = null;
+    });
+    await activeProbePromise;
   }
 
   async function probeOrchModels(orchRowEl) {
-    if (!orchRowEl || !orchRowEl.isConnected || selectionInFlight || quotaSyncInFlight) return;
+    if (!orchRowEl || !orchRowEl.isConnected || selectionInFlight || quotaSyncInFlight || activeProbePromise) return;
     if (Array.isArray(discoveredOrchModels) && discoveredOrchModels.length > 0) return;
-    let subMenu = null;
-    try {
-      subMenu = await openBaseUiSubmenu(orchRowEl, 400);
-      if (!subMenu) return;
-      const rows = Array.from(subMenu.querySelectorAll('[data-testid="orchestrator-picker-row"]'));
-      const bases = rows
-        .map((r) => (r.getAttribute('data-model-base') || cleanElementText(r)).trim())
-        .filter(Boolean);
-      if (bases.length > 0) {
-        discoveredOrchModels = bases;
+    activeProbePromise = (async () => {
+      let subMenu = null;
+      try {
+        subMenu = await openBaseUiSubmenu(orchRowEl, 400);
+        if (!subMenu || selectionInFlight) return;
+        const rows = Array.from(subMenu.querySelectorAll('[data-testid="orchestrator-picker-row"]'));
+        const bases = rows
+          .map((r) => (r.getAttribute('data-model-base') || cleanElementText(r)).trim())
+          .filter(Boolean);
+        if (bases.length > 0) {
+          discoveredOrchModels = bases;
+        }
+        if (!selectionInFlight) {
+          closeBaseUiSubmenu(subMenu);
+          await sleepMs(30);
+          syncModelMenuQuota();
+        }
+      } catch {
+        // Ignore
       }
-      closeBaseUiSubmenu(subMenu);
-      await sleepMs(30);
-      syncModelMenuQuota();
-    } catch {
-      // Ignore
-    }
+    })().finally(() => {
+      activeProbePromise = null;
+    });
+    await activeProbePromise;
   }
 
   async function selectModelEffort(rowEl, modelBase, targetLevel) {
@@ -4241,6 +4386,9 @@
     selectionInFlight = true;
     let subMenu = null;
     try {
+      if (activeProbePromise) {
+        await Promise.race([activeProbePromise.catch(() => {}), sleepMs(400)]);
+      }
       subMenu = await openBaseUiSubmenu(rowEl, 550);
       if (!subMenu) return;
       const targetNorm = normalizeEffortName(targetLevel);
@@ -4248,9 +4396,7 @@
       const levels = radios.map((r) => normalizeEffortName(cleanElementText(r))).filter(Boolean);
       if (levels.length >= 2) discoveredEffortLevels.set(modelBase, levels);
 
-      const match =
-        radios.find((r) => normalizeEffortName(cleanElementText(r)) === targetNorm) ||
-        radios[radios.length - 1];
+      const match = findMatchingEffortRadio(radios, targetNorm, modelBase);
       if (match) {
         match.click();
         await sleepMs(60);
@@ -4270,6 +4416,9 @@
     let sub1 = null;
     let sub2 = null;
     try {
+      if (activeProbePromise) {
+        await Promise.race([activeProbePromise.catch(() => {}), sleepMs(400)]);
+      }
       sub1 = await openBaseUiSubmenu(orchRowEl, 550);
       if (!sub1) return;
       const pickerRows = Array.from(sub1.querySelectorAll('[data-testid="orchestrator-picker-row"]'));
@@ -4295,10 +4444,7 @@
       const levels = radios.map((r) => normalizeEffortName(cleanElementText(r))).filter(Boolean);
       if (levels.length >= 2) discoveredEffortLevels.set(subModelBase, levels);
 
-      const match =
-        radios.find((r) => normalizeEffortName(cleanElementText(r)) === targetNorm) ||
-        radios.find((r) => normalizeEffortName(cleanElementText(r)) === 'High') ||
-        radios[radios.length - 1];
+      const match = findMatchingEffortRadio(radios, targetNorm, subModelBase);
       if (match) {
         match.click();
         await sleepMs(60);
@@ -4314,9 +4460,10 @@
   function parseOrchCurrentLabel(orchRow) {
     const subNode = orchRow?.querySelector('[data-testid="model-selector-orchestrator-model"]');
     const raw = (subNode ? subNode.textContent : '').trim();
-    const m = /^(.*?)\s+(Extra High|High|Medium|Low)$/i.exec(raw);
+    const m = TRAILING_EFFORT_RE.exec(raw);
     if (m) {
-      return { model: m[1].trim(), effort: normalizeEffortName(m[2]) };
+      const effort = normalizeEffortName(m[3]);
+      if (effort) return { model: m[1].trim(), effort };
     }
     const mem = readEffortMemory();
     const memOrch = mem?.orch && typeof mem.orch === 'object' ? mem.orch : null;
@@ -4428,7 +4575,11 @@
         row.parentElement.insertBefore(drawer, row.nextSibling);
       }
 
-      if (drawer.getAttribute('data-slider-key') !== sliderKey) {
+      if (
+        drawer.getAttribute('data-slider-key') !== sliderKey &&
+        !selectionInFlight &&
+        !drawer.querySelector('.ag-atelier-effort-track.dragging')
+      ) {
         drawer.setAttribute('data-slider-key', sliderKey);
         while (drawer.firstChild) drawer.removeChild(drawer.firstChild);
         drawer.appendChild(
@@ -4505,7 +4656,11 @@
         orchRow.parentElement.insertBefore(orchDrawer, orchRow.nextSibling);
       }
 
-      if (orchDrawer.getAttribute('data-orch-key') !== orchDrawerKey) {
+      if (
+        orchDrawer.getAttribute('data-orch-key') !== orchDrawerKey &&
+        !selectionInFlight &&
+        !orchDrawer.querySelector('.ag-atelier-effort-track.dragging')
+      ) {
         orchDrawer.setAttribute('data-orch-key', orchDrawerKey);
         while (orchDrawer.firstChild) orchDrawer.removeChild(orchDrawer.firstChild);
 
@@ -7965,6 +8120,8 @@
     state.httpMediaFailed.clear();
     discoveredEffortLevels.clear();
     discoveredOrchModels = null;
+    activeProbePromise = null;
+    selectionInFlight = false;
 
     for (const ctrl of Array.from(activeSpriteControllers)) {
       ctrl.dispose();

@@ -493,6 +493,13 @@ function createMockBrowserEnv({ storageMap = new Map(), withHead = false, withBo
         if (attrM) {
           return attrM[2] !== undefined ? this.getAttribute(attrM[1]) === attrM[2] : this.hasAttribute(attrM[1]);
         }
+        if (/^(?:\[[^=\]]+(?:="[^"]*")?\]){2,}$/.test(p)) {
+          const partsAttr = p.match(/\[[^=\]]+(?:="[^"]*")?\]/g) || [];
+          return partsAttr.every((seg) => {
+            const m = /^\[([^=\]]+)(?:="([^"]*)")?\]$/.exec(seg);
+            return m ? (m[2] !== undefined ? this.getAttribute(m[1]) === m[2] : this.hasAttribute(m[1])) : false;
+          });
+        }
         return false;
       });
     }
@@ -1713,4 +1720,254 @@ test('Split View removes opaque pane slabs and corner wedges, closes standalone 
   // 5. Zero new :has() selectors introduced
   const hasCount = (css.match(/:has\(/g) || []).length;
   assert.equal(hasCount <= 1, true, `Expected <= 1 scoped :has() rule, got ${hasCount}`);
+});
+
+test('effort slider drags and selects Low, Medium, High accurately across translated host UIs and protects active drag DOM', async () => {
+  const { win, doc } = createMockBrowserEnv({ withHead: true, withBody: true });
+  const css = compileThemeCss({ theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' } });
+  assert.equal(css.includes('&::before{content: ""; position: absolute; inset: -9px -8px;}') || css.includes('inset: -9px -8px'), true);
+
+  const winListeners = new Map();
+  win.addEventListener = (type, fn) => {
+    if (!winListeners.has(type)) winListeners.set(type, []);
+    winListeners.get(type).push(fn);
+  };
+  win.removeEventListener = (type, fn) => {
+    const list = winListeners.get(type);
+    if (list) winListeners.set(type, list.filter((f) => f !== fn));
+  };
+  const dispatchWin = (type, ev) => {
+    for (const fn of Array.from(winListeners.get(type) || [])) fn(ev);
+  };
+  class MockEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      Object.assign(this, init);
+    }
+    stopPropagation() {}
+    preventDefault() {}
+  }
+  win.PointerEvent = MockEvent;
+  win.MouseEvent = MockEvent;
+  win.KeyboardEvent = MockEvent;
+
+  // Wire dispatchEvent & click on MockElement prototypes via created elements
+  const patchElProto = (el) => {
+    const proto = Object.getPrototypeOf(el);
+    if (!proto.dispatchEvent) {
+      proto.dispatchEvent = function (ev) {
+        this.dispatch(ev.type, ev);
+        return true;
+      };
+    }
+    if (!proto.click) {
+      proto.click = function () {
+        this.dispatch('click', new MockEvent('click'));
+      };
+    }
+    if (!proto.focus) proto.focus = function () {};
+  };
+
+  const footer = doc.createElement('div');
+  patchElProto(footer);
+  footer.setAttribute('data-testid', 'composer-footer');
+  const modelTrig = doc.createElement('button');
+  modelTrig.setAttribute('data-testid', 'model-selector-trigger');
+  const outerLabel = doc.createElement('span');
+  outerLabel.className = 'min-w-0';
+  outerLabel.appendChild(doc.createTextNode('Gemini 4 Neon'));
+  const trigEffortSpan = doc.createElement('span');
+  trigEffortSpan.className = 'opacity-70';
+  trigEffortSpan.textContent = ' Rất cao';
+  outerLabel.appendChild(trigEffortSpan);
+  modelTrig.appendChild(outerLabel);
+  footer.appendChild(modelTrig);
+  doc.body.appendChild(footer);
+
+  const menu = doc.createElement('div');
+  menu.setAttribute('role', 'menu');
+  const panel = doc.createElement('div');
+  panel.setAttribute('data-testid', 'model-selector-panel');
+
+  const rowItem = doc.createElement('div');
+  rowItem.setAttribute('role', 'menuitem');
+  rowItem.id = 'model-row-neon';
+  const effGrp = doc.createElement('span');
+  effGrp.setAttribute('data-testid', 'model-selector-effort-group');
+  effGrp.setAttribute('data-model-base', 'Gemini 4 Neon');
+  effGrp.textContent = 'Gemini 4 Neon';
+  const rowEffSpan = doc.createElement('span');
+  rowEffSpan.textContent = 'Rất cao';
+  const checkSpan = doc.createElement('span');
+  checkSpan.className = 'ml-auto';
+  rowItem.appendChild(effGrp);
+  rowItem.appendChild(rowEffSpan);
+  rowItem.appendChild(checkSpan);
+  panel.appendChild(rowItem);
+
+  // Orchestrator row (translated Vietnamese effort label)
+  const orchRow = doc.createElement('div');
+  orchRow.setAttribute('role', 'menuitem');
+  orchRow.setAttribute('data-testid', 'model-selector-orchestrator');
+  orchRow.id = 'orch-row-main';
+  const orchModelSpan = doc.createElement('span');
+  orchModelSpan.setAttribute('data-testid', 'model-selector-orchestrator-model');
+  orchModelSpan.textContent = 'Gemini 4 Neon Rất cao';
+  orchRow.appendChild(orchModelSpan);
+  panel.appendChild(orchRow);
+
+  menu.appendChild(panel);
+  doc.body.appendChild(menu);
+
+  const clickedRadios = [];
+  let openSubmenu = null;
+  let openOrchSub1 = null;
+  let openOrchSub2 = null;
+
+  const buildTranslatedEffortMenu = (labelledBy, labels) => {
+    const sub = doc.createElement('div');
+    sub.setAttribute('role', 'menu');
+    sub.setAttribute('data-nested', 'true');
+    sub.setAttribute('aria-labelledby', labelledBy);
+    for (const lbl of labels) {
+      const radio = doc.createElement('div');
+      radio.setAttribute('role', 'menuitemradio');
+      radio.textContent = lbl;
+      radio.addEventListener('click', () => {
+        clickedRadios.push(lbl);
+        if (labelledBy === 'model-row-neon') {
+          rowEffSpan.textContent = lbl;
+          trigEffortSpan.textContent = ` ${lbl}`;
+        } else {
+          orchModelSpan.textContent = `Gemini 4 Neon ${lbl}`;
+        }
+      });
+      sub.appendChild(radio);
+    }
+    sub.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowLeft') sub.remove();
+    });
+    return sub;
+  };
+
+  rowItem.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowRight') {
+      if (openSubmenu) openSubmenu.remove();
+      openSubmenu = buildTranslatedEffortMenu('model-row-neon', ['Thấp', 'Trung bình', 'Cao', 'Rất cao']);
+      doc.body.appendChild(openSubmenu);
+    }
+  });
+
+  orchRow.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowRight') {
+      if (openOrchSub1) openOrchSub1.remove();
+      openOrchSub1 = doc.createElement('div');
+      openOrchSub1.setAttribute('role', 'menu');
+      openOrchSub1.setAttribute('data-nested', 'true');
+      openOrchSub1.setAttribute('aria-labelledby', 'orch-row-main');
+      const pickerRow = doc.createElement('div');
+      pickerRow.setAttribute('data-testid', 'orchestrator-picker-row');
+      pickerRow.setAttribute('data-model-base', 'Gemini 4 Neon');
+      pickerRow.id = 'orch-sub-neon';
+      pickerRow.textContent = 'Gemini 4 Neon';
+      pickerRow.addEventListener('keydown', (e2) => {
+        if (e2.key === 'ArrowRight') {
+          if (openOrchSub2) openOrchSub2.remove();
+          openOrchSub2 = buildTranslatedEffortMenu('orch-sub-neon', ['Thấp', 'Trung bình', 'Cao', 'Rất cao']);
+          doc.body.appendChild(openOrchSub2);
+        }
+      });
+      openOrchSub1.appendChild(pickerRow);
+      openOrchSub1.addEventListener('keydown', (e2) => {
+        if (e2.key === 'ArrowLeft') openOrchSub1.remove();
+      });
+      doc.body.appendChild(openOrchSub1);
+    }
+  });
+
+  const payload = {
+    config: {
+      theme: { enabled: true, preset: 'midnight-glass', mode: 'dark' },
+      composer: { showContextMeter: false, showModelLogos: true },
+      ui: { language: 'vi', translateHostUi: true, showQuickLauncher: false },
+    },
+    compiledCss: css,
+  };
+
+  vm.runInNewContext(RUNTIME_SRC, win);
+  win.__AG_ATELIER__.applyUpdate(payload);
+
+  // Translated max effort is recognized and highlighted on both trigger and row
+  assert.equal(trigEffortSpan.getAttribute('data-ag-atelier-max-effort'), '1');
+  assert.equal(rowEffSpan.getAttribute('data-ag-atelier-max-effort'), '1');
+
+  const drawer = panel.querySelector('.ag-atelier-inline-drawer[data-ag-atelier-effort-drawer="Gemini 4 Neon"]');
+  assert.ok(drawer);
+  const getTrack = () => drawer.querySelector('.ag-atelier-effort-track');
+  assert.equal(getTrack().getAttribute('aria-valuenow'), '3');
+
+  // Drag from Extra High (idx 3) back down to Low (idx 0), Medium (idx 1), and High (idx 2)
+  const dragTrackToX = async (targetX, duringDragCb) => {
+    const track = getTrack();
+    track._rect = { left: 0, top: 0, right: 90, bottom: 6, width: 90, height: 6 };
+    track.dispatch('pointerdown', new MockEvent('pointerdown', { pointerType: 'mouse', button: 0, pointerId: 1, clientX: 90 }));
+    assert.equal(track.classList.contains('dragging'), true);
+    if (duringDragCb) duringDragCb(track);
+    dispatchWin('pointermove', new MockEvent('pointermove', { pointerId: 1, clientX: targetX }));
+    dispatchWin('pointerup', new MockEvent('pointerup', { pointerId: 1, clientX: targetX }));
+    await new Promise((r) => setTimeout(r, 180));
+  };
+
+  // 1) Drag to Low (x=0), while verifying mid-drag applyUpdate does NOT destroy the dragged track
+  await dragTrackToX(0, (activeTrack) => {
+    win.__AG_ATELIER__.applyUpdate(payload);
+    assert.equal(getTrack(), activeTrack, 'Active dragged track must not be replaced mid-drag');
+  });
+  assert.equal(clickedRadios.at(-1), 'Thấp');
+  assert.equal(rowEffSpan.textContent, 'Thấp');
+  assert.equal(trigEffortSpan.getAttribute('data-ag-atelier-max-effort'), null);
+  assert.equal(rowEffSpan.getAttribute('data-ag-atelier-max-effort'), null);
+  assert.equal(getTrack().getAttribute('aria-valuenow'), '0');
+
+  // 2) Drag to Medium (x=30)
+  await dragTrackToX(30);
+  assert.equal(clickedRadios.at(-1), 'Trung bình');
+  assert.equal(getTrack().getAttribute('aria-valuenow'), '1');
+
+  // 3) Drag to High (x=60)
+  await dragTrackToX(60);
+  assert.equal(clickedRadios.at(-1), 'Cao');
+  assert.equal(getTrack().getAttribute('aria-valuenow'), '2');
+
+  // 4) Orchestrator slider also adjusts back to Low & Medium under translated UI
+  orchRow.click();
+  await new Promise((r) => setTimeout(r, 60));
+  const orchDrawer = panel.querySelector('.ag-atelier-inline-drawer[data-ag-atelier-orch-drawer="1"]');
+  assert.ok(orchDrawer);
+  const orchTrack = orchDrawer.querySelector('.ag-atelier-effort-track');
+  orchTrack._rect = { left: 0, top: 0, right: 90, bottom: 6, width: 90, height: 6 };
+  orchTrack.dispatch('pointerdown', new MockEvent('pointerdown', { pointerType: 'mouse', button: 0, pointerId: 2, clientX: 90 }));
+  dispatchWin('pointermove', new MockEvent('pointermove', { pointerId: 2, clientX: 30 }));
+  dispatchWin('pointerup', new MockEvent('pointerup', { pointerId: 2, clientX: 30 }));
+  await new Promise((r) => setTimeout(r, 180));
+  assert.equal(clickedRadios.at(-1), 'Trung bình');
+  assert.equal(orchModelSpan.textContent, 'Gemini 4 Neon Trung bình');
+
+  // 5) Check Chinese / Spanish / French / Hindi effort labels also normalize accurately
+  for (const [label, expectedMax] of [
+    ['超高', '1'],
+    ['Muy alto', '1'],
+    ['Très élevé', '1'],
+    ['अति उच्च', '1'],
+    ['高', null],
+    ['Bajo', null],
+    ['Moyen', null],
+    ['निम्न', null],
+  ]) {
+    trigEffortSpan.textContent = ` ${label}`;
+    win.__AG_ATELIER__.applyUpdate(payload);
+    assert.equal(trigEffortSpan.getAttribute('data-ag-atelier-max-effort'), expectedMax, `Failed for ${label}`);
+  }
+
+  win.__AG_ATELIER__.destroy();
 });
