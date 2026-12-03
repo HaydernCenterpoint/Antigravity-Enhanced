@@ -878,3 +878,57 @@ test('studio/wallpaper-ui.js gates card badges on supportsAudioSync === true, sh
     globalThis.EventSource = prevEs;
   }
 });
+
+test('Auto-updater v2 UI & toast keys exist across all 6 languages', () => {
+  const requiredUpdateStatusKeys = [
+    'updateChannelLabel',
+    'updateChannelLatest',
+    'updateChannelStable',
+    'updateRestartAgTitle',
+    'updateRestartAgDesc',
+    'updateReleaseNotes',
+    'updateViewGithub',
+    'updateLastChecked',
+    'updateLastCheckedNever',
+    'updateInstallModeGit',
+    'updateInstallModeZip',
+    'updateSkipBtn',
+    'updateSkippedLabel',
+    'updateUndoSkipBtn',
+    'updateRollbackBtn',
+    'updateRollbackConfirmBtn',
+    'updateRollingBackBtn',
+    'updateJustUpdatedBanner',
+    'updateDismissBtn',
+    'updateRateLimitedTag',
+    'updateDirtyFilesLabel',
+    'updateStageChecking',
+    'updateStageDownloading',
+    'updateStageVerifying',
+    'updateStageBackingUp',
+    'updateStageExtracting',
+    'updateStageApplying',
+    'updateStageRebuilding',
+    'updateStageRestarting',
+    'updateStageRollingBack',
+    'updateHotReloadBtn',
+  ];
+  const requiredUpdateToastKeys = [
+    'updateSkippedToast',
+    'updateRollbackDoneToast',
+    'updateReconnectedToast',
+    'updateReconnectTimeoutToast',
+  ];
+  for (const lang of LANGUAGES) {
+    for (const key of requiredUpdateStatusKeys) {
+      const val = DICT[lang.code]?.status?.[key];
+      assert.equal(typeof val, 'string', `Missing DICT.${lang.code}.status.${key}`);
+      assert.equal(val.trim().length > 0, true, `Empty DICT.${lang.code}.status.${key}`);
+    }
+    for (const key of requiredUpdateToastKeys) {
+      const val = DICT[lang.code]?.toast?.[key];
+      assert.equal(typeof val, 'string', `Missing DICT.${lang.code}.toast.${key}`);
+      assert.equal(val.trim().length > 0, true, `Empty DICT.${lang.code}.toast.${key}`);
+    }
+  }
+});

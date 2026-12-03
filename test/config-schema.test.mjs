@@ -140,3 +140,24 @@ test('validateConfig and mergeConfigPatch validate Music Sync, Live Scene Motion
   assert.equal(next.wallpaper.sceneMotion, false);
   assert.equal(next.wallpaper.parallax, false);
 });
+
+test('validateConfig and mergeConfigPatch validate ui.updateChannel and ui.updateRestartAntigravity', () => {
+  const def = validateConfig({});
+  assert.equal(def.ui.updateChannel, 'latest');
+  assert.equal(def.ui.updateRestartAntigravity, false);
+
+  assert.equal(validateConfig({ ui: { updateChannel: 'stable' } }).ui.updateChannel, 'stable');
+  assert.equal(validateConfig({ ui: { updateChannel: 'nightly' } }).ui.updateChannel, 'latest');
+  assert.equal(validateConfig({ ui: { updateRestartAntigravity: true } }).ui.updateRestartAntigravity, true);
+
+  const patched = mergeConfigPatch(def, {
+    ui: { updateChannel: 'stable', updateRestartAntigravity: true },
+  });
+  assert.equal(patched.ui.updateChannel, 'stable');
+  assert.equal(patched.ui.updateRestartAntigravity, true);
+
+  const next = mergeConfigPatch(patched, { ui: { autoUpdate: false } });
+  assert.equal(next.ui.autoUpdate, false);
+  assert.equal(next.ui.updateChannel, 'stable');
+  assert.equal(next.ui.updateRestartAntigravity, true);
+});

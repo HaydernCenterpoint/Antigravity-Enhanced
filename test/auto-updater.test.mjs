@@ -6,13 +6,17 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   AutoUpdater,
+  MAX_ARCHIVE_BYTES,
+  MAX_BACKUPS_KEPT,
   REPO_SLUG,
+  UPDATE_CHANNELS,
   USER_AGENT,
   buildUnixRestartScript,
   buildWindowsRestartScript,
   compareSemver,
   parseDirtyTrackedFiles,
   parseSemver,
+  readLocalVersionSync,
 } from '../src/updater/auto-updater.mjs';
 
 function makeTempDir(prefix = 'ag-updater-test-') {
@@ -179,6 +183,17 @@ test('getStatus returns clean defensive snapshot and setAutoUpdate emits status 
       'lastCheckedAt',
       'autoUpdate',
       'installMode',
+      'stage',
+      'downloadedBytes',
+      'totalBytes',
+      'channel',
+      'canRollback',
+      'rollbackInfo',
+      'skippedVersion',
+      'isSkipped',
+      'justUpdated',
+      'rateLimitResetAt',
+      'dirtyFiles',
     ];
     assert.deepEqual(Object.keys(snap).sort(), expectedKeys.sort());
     assert.equal(snap.currentVersion, '1.0.0');
@@ -817,5 +832,501 @@ test('network failure transitions cleanly to error state and recovers on next ch
   } finally {
     rmSafe(dir);
   }
+});
+
+function buildRealZip(sourceDir, outZipPath) {
+  if (process.platform === 'win32') {
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        'Compress-Archive -LiteralPath $env:SRC_DIR -DestinationPath $env:DST_ZIP -Force',
+      ],
+      {
+        windowsHide: true,
+        env: { ...process.env, SRC_DIR: sourceDir, DST_ZIP: outZipPath },
+      }
+    );
+  } else {
+    execFileSync('zip', ['-rq', outZipPath, path.basename(sourceDir)], { cwd: path.dirname(sourceDir) });
+  }
+  return fs.readFileSync(outZipPath);
+}
+
+test('readLocalVersionSync reads both package.json and plugin.json and prevents same-SHA infinite update loop', async () => {
+  const dir = makeTempDir();
+  try {
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version: '1.0.0' }), 'utf8');
+    fs.writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ name: 'antigravity-enhanced', version: '1.2.0' }), 'utf8');
+    assert.equal(readLocalVersionSync(dir), '1.2.0');
+
+    const dataDir = path.join(dir, '.atelier-data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    const sameSha = '1234567890abcdef1234567890abcdef12345678';
+    fs.writeFileSync(path.join(dataDir, 'installed-commit.txt'), `${sameSha}\n`, 'utf8');
+
+    // Even if remote release tag is ahead (v1.5.0), matching commit SHA suppresses infinite loop
+    const updater = new AutoUpdater({
+      repoRoot: dir,
+      dataDir,
+      autoUpdate: false,
+      fetchImpl: createMockFetch({
+        release: { tag_name: 'v1.5.0', body: 'Mismatch release' },
+        commit: { sha: sameSha, commit: { message: 'tip' } },
+        pkg: { version: '1.5.0' },
+      }),
+    });
+
+    const st = await updater.checkForUpdates({ force: true });
+    assert.equal(st.currentVersion, '1.2.0');
+    assert.equal(st.updateAvailable, false);
+    assert.equal(st.state, 'up-to-date');
+    updater.stop();
+  } finally {
+    rmSafe(dir);
+  }
+});
+
+test('stable vs latest channel filtering selects tag releases and tag ZIP archives cleanly', async () => {
+  const dir = makeTempDir();
+  try {
+    assert.deepEqual(UPDATE_CHANNELS, ['latest', 'stable']);
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version: '1.2.0' }), 'utf8');
+    const dataDir = path.join(dir, '.atelier-data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'installed-commit.txt'), 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n', 'utf8');
+
+    const fetchMock = createMockFetch({
+      release: { tag_name: 'v1.2.0', body: 'Stable 1.2.0' },
+      commit: { sha: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', commit: { message: 'unreleased commit on main' } },
+      pkg: { version: '1.2.0' },
+    });
+
+    const updater = new AutoUpdater({
+      repoRoot: dir,
+      dataDir,
+      channel: 'stable',
+      autoUpdate: false,
+      fetchImpl: fetchMock,
+    });
+
+    // Stable ignores unreleased commit SHA diffs on main
+    const stableStatus = await updater.checkForUpdates({ force: true });
+    assert.equal(stableStatus.channel, 'stable');
+    assert.equal(stableStatus.updateAvailable, false);
+    assert.equal(stableStatus.state, 'up-to-date');
+
+    // Switching to latest detects the commit-ahead change
+    updater.setChannel('latest');
+    const latestStatus = await updater.checkForUpdates({ force: true });
+    assert.equal(latestStatus.channel, 'latest');
+    assert.equal(latestStatus.updateAvailable, true);
+    assert.equal(latestStatus.state, 'available');
+    updater.stop();
+  } finally {
+    rmSafe(dir);
+  }
+});
+
+test('GitHub ETag 304 caching, scoped GITHUB_TOKEN, rate-limit handling, and git ls-remote zero-quota fallback', async () => {
+  const root = makeTempDir();
+  try {
+    const bareRemote = path.join(root, 'remote.git');
+    const authorRepo = path.join(root, 'author');
+    const userRepo = path.join(root, 'user');
+    fs.mkdirSync(bareRemote, { recursive: true });
+    gitSync(bareRemote, ['init', '--bare', '-b', 'main']);
+    createTempGitRepo(authorRepo, { version: '1.2.0', extraFiles: { 'src/a.txt': 'v1\n' } });
+    gitSync(authorRepo, ['remote', 'add', 'origin', bareRemote]);
+    gitSync(authorRepo, ['push', '-u', 'origin', 'main']);
+    gitSync(root, ['clone', bareRemote, userRepo]);
+
+    // Push a new commit to remote without changing version
+    fs.writeFileSync(path.join(authorRepo, 'src/a.txt'), 'v2\n', 'utf8');
+    gitSync(authorRepo, ['add', 'src/a.txt']);
+    gitSync(authorRepo, ['commit', '-m', 'remote hotfix']);
+    gitSync(authorRepo, ['push', 'origin', 'main']);
+    const remoteSha = gitSync(authorRepo, ['rev-parse', 'HEAD']);
+
+    // 1. ETag 304 & Scoped GITHUB_TOKEN (only sent to api.github.com, never raw.githubusercontent.com)
+    let callIdx = 0;
+    const seenAuth = [];
+    const seenIfNoneMatch = [];
+    const etagFetch = async (url, init = {}) => {
+      callIdx++;
+      seenAuth.push({ url, auth: init.headers?.Authorization || null });
+      seenIfNoneMatch.push({ url, inm: init.headers?.['If-None-Match'] || null });
+      if (url.includes('/releases/latest')) {
+        if (callIdx > 3 && init.headers?.['If-None-Match'] === '"etag-rel"') {
+          return { ok: false, status: 304, headers: new Headers(), async json() { throw new Error('304'); } };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ ETag: '"etag-rel"' }),
+          async json() { return { tag_name: 'v1.2.0', body: 'notes' }; },
+        };
+      }
+      if (url.includes('/commits/')) {
+        if (callIdx > 3 && init.headers?.['If-None-Match'] === '"etag-com"') {
+          return { ok: false, status: 304, headers: new Headers(), async json() { throw new Error('304'); } };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ ETag: '"etag-com"' }),
+          async json() { return { sha: remoteSha, commit: { message: 'remote hotfix' } }; },
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        async json() { return { version: '1.2.0' }; },
+      };
+    };
+
+    const etagUpdater = new AutoUpdater({
+      repoRoot: userRepo,
+      autoUpdate: false,
+      env: { ...process.env, GITHUB_TOKEN: 'ghp_testtoken123' },
+      fetchImpl: etagFetch,
+    });
+    const first = await etagUpdater.checkForUpdates({ force: true });
+    assert.equal(first.updateAvailable, true);
+    assert.equal(first.latestSha, remoteSha);
+
+    const rawCall = seenAuth.find((c) => c.url.includes('raw.githubusercontent.com'));
+    const apiCall = seenAuth.find((c) => c.url.includes('api.github.com'));
+    assert.equal(rawCall.auth, null, 'GITHUB_TOKEN must NOT be leaked to raw.githubusercontent.com');
+    assert.equal(apiCall.auth, 'Bearer ghp_testtoken123');
+
+    // Second check sends If-None-Match and reuses 304 cached body seamlessly
+    const second = await etagUpdater.checkForUpdates({ force: true });
+    assert.equal(second.latestSha, remoteSha);
+    assert.ok(seenIfNoneMatch.some((c) => c.inm === '"etag-com"'));
+
+    // 2. When API is rate-limited (429), git install falls back to `git ls-remote` seamlessly
+    const rateLimitedGitUpdater = new AutoUpdater({
+      repoRoot: userRepo,
+      dataDir: path.join(root, 'rl-git-data'),
+      autoUpdate: false,
+      fetchImpl: async (url) => {
+        if (url.includes('api.github.com')) {
+          return {
+            ok: false,
+            status: 429,
+            headers: new Headers({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1800000000' }),
+            async json() { return { message: 'API rate limit exceeded' }; },
+          };
+        }
+        return createJsonResponse({ version: '1.2.0' }, 200);
+      },
+    });
+    const gitFallbackRes = await rateLimitedGitUpdater.checkForUpdates({ force: true });
+    assert.equal(gitFallbackRes.updateAvailable, true);
+    assert.equal(gitFallbackRes.latestSha, remoteSha);
+    assert.equal(gitFallbackRes.state, 'available');
+
+    // 3. On ZIP install with no git fallback, 429 surfaces rateLimitResetAt cleanly
+    const zipDir = path.join(root, 'zip-only');
+    fs.mkdirSync(zipDir, { recursive: true });
+    fs.writeFileSync(path.join(zipDir, 'package.json'), JSON.stringify({ version: '1.2.0' }), 'utf8');
+    const rateLimitedZipUpdater = new AutoUpdater({
+      repoRoot: zipDir,
+      autoUpdate: false,
+      fetchImpl: async (url) => {
+        if (url.includes('api.github.com')) {
+          return {
+            ok: false,
+            status: 403,
+            headers: new Headers({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1800000000' }),
+            async json() { return { message: 'rate limit' }; },
+          };
+        }
+        return createJsonResponse({ version: '1.2.0' }, 200);
+      },
+    });
+    const rlStatus = await rateLimitedZipUpdater.checkForUpdates({ force: true });
+    assert.equal(rlStatus.state, 'error');
+    assert.ok(rlStatus.rateLimitResetAt);
+    assert.match(rlStatus.error, /rate limit/i);
+
+    etagUpdater.stop();
+    rateLimitedGitUpdater.stop();
+    rateLimitedZipUpdater.stop();
+  } finally {
+    rmSafe(root);
+  }
+});
+
+test('ZIP streaming progress, stale file removal, backup pruning, automatic mid-copy rollback, and 1-click manual rollback', async () => {
+  const root = makeTempDir();
+  try {
+    const installDir = path.join(root, 'app');
+    const dataDir = path.join(installDir, '.atelier-data');
+    fs.mkdirSync(path.join(installDir, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(dataDir, 'wallpapers'), { recursive: true });
+    fs.writeFileSync(path.join(installDir, 'package.json'), JSON.stringify({ version: '1.0.0' }), 'utf8');
+    fs.writeFileSync(path.join(installDir, 'src', 'keep.mjs'), 'export const v = "1.0.0";\n', 'utf8');
+    fs.writeFileSync(path.join(dataDir, 'config.json'), '{"theme":"sakura"}\n', 'utf8');
+    fs.writeFileSync(path.join(dataDir, 'installed-commit.txt'), '1111111111111111111111111111111111111111\n', 'utf8');
+
+    // Stage v1.1.0 with an extra file src/old-only.mjs (later becomes stale in v1.2.0)
+    const stage1 = path.join(root, 'stage1', 'Antigravity-Enhanced-main');
+    fs.mkdirSync(path.join(stage1, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(stage1, 'package.json'), JSON.stringify({ version: '1.1.0' }), 'utf8');
+    fs.writeFileSync(path.join(stage1, 'src', 'keep.mjs'), 'export const v = "1.1.0";\n', 'utf8');
+    fs.writeFileSync(path.join(stage1, 'src', 'old-only.mjs'), 'export const oldOnly = true;\n', 'utf8');
+    const zip1 = buildRealZip(stage1, path.join(root, 'v110.zip'));
+
+    // Stage v1.2.0 without old-only.mjs and with new src/brand-new.mjs
+    const stage2 = path.join(root, 'stage2', 'Antigravity-Enhanced-main');
+    fs.mkdirSync(path.join(stage2, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(stage2, 'package.json'), JSON.stringify({ version: '1.2.0' }), 'utf8');
+    fs.writeFileSync(path.join(stage2, 'src', 'keep.mjs'), 'export const v = "1.2.0";\n', 'utf8');
+    fs.writeFileSync(path.join(stage2, 'src', 'brand-new.mjs'), 'export const brandNew = true;\n', 'utf8');
+    const zip2 = buildRealZip(stage2, path.join(root, 'v120.zip'));
+
+    // 1. Test streaming download + progress events for v1.1.0
+    let activeZip = zip1;
+    let activeSha = '2222222222222222222222222222222222222222';
+    let activePkg = { version: '1.1.0' };
+    const fetchStreamMock = async (url, init) => {
+      if (url.endsWith('.zip')) {
+        const half = Math.floor(activeZip.length / 2);
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(activeZip.subarray(0, half));
+            controller.enqueue(activeZip.subarray(half));
+            controller.close();
+          },
+        });
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-length': String(activeZip.length) }),
+          body: stream,
+        };
+      }
+      return createMockFetch({
+        release: { tag_name: `v${activePkg.version}` },
+        commit: { sha: activeSha, commit: { message: activePkg.version } },
+        pkg: activePkg,
+      })(url, init);
+    };
+
+    const updater = new AutoUpdater({
+      repoRoot: installDir,
+      dataDir,
+      autoUpdate: false,
+      fetchImpl: fetchStreamMock,
+    });
+
+    const stagesSeen = [];
+    let sawStreamBytes = false;
+    updater.on('status', (s) => {
+      if (s.stage) stagesSeen.push(s.stage);
+      if (s.downloadedBytes > 0 && s.totalBytes === activeZip.length) sawStreamBytes = true;
+    });
+
+    const res1 = await updater.applyUpdate({ restartAntigravity: false, restartDaemon: false });
+    assert.equal(res1.ok, true);
+    assert.equal(res1.updatedVersion, '1.1.0');
+    assert.equal(sawStreamBytes, true);
+    assert.ok(stagesSeen.includes('backing-up'));
+    assert.ok(stagesSeen.includes('verifying'));
+    assert.equal(res1.status.canRollback, true);
+    assert.equal(res1.status.justUpdated.toVersion, '1.1.0');
+    assert.equal(fs.existsSync(path.join(installDir, 'src', 'old-only.mjs')), true);
+
+    // 2. Test automatic mid-copy rollback if copy fails halfway into v1.2.0
+    activeZip = zip2;
+    activeSha = '3333333333333333333333333333333333333333';
+    activePkg = { version: '1.2.0' };
+    let copyCount = 0;
+    const failingUpdater = new AutoUpdater({
+      repoRoot: installDir,
+      dataDir,
+      autoUpdate: false,
+      fetchImpl: fetchStreamMock,
+      copyFileImpl: (src, dst) => {
+        copyCount++;
+        if (copyCount >= 2) {
+          const err = new Error('Simulated mid-copy disk failure');
+          err.code = 'EIO';
+          throw err;
+        }
+        fs.copyFileSync(src, dst);
+      },
+    });
+    const failedMidCopy = await failingUpdater.applyUpdate({ restartAntigravity: false, restartDaemon: false });
+    assert.equal(failedMidCopy.ok, false);
+    assert.match(failedMidCopy.error, /rolled back cleanly/i);
+    // Proves original v1.1.0 files are 100% intact after mid-copy failure
+    assert.equal(JSON.parse(fs.readFileSync(path.join(installDir, 'package.json'), 'utf8')).version, '1.1.0');
+    assert.equal(fs.readFileSync(path.join(installDir, 'src', 'keep.mjs'), 'utf8'), 'export const v = "1.1.0";\n');
+    assert.equal(fs.existsSync(path.join(installDir, 'src', 'brand-new.mjs')), false);
+    failingUpdater.stop();
+
+    // 3. Apply v1.2.0 cleanly -> stale src/old-only.mjs is removed and src/brand-new.mjs added
+    const updater2 = new AutoUpdater({
+      repoRoot: installDir,
+      dataDir,
+      autoUpdate: false,
+      fetchImpl: fetchStreamMock,
+    });
+    const res2 = await updater2.applyUpdate({ restartAntigravity: false, restartDaemon: false });
+    assert.equal(res2.ok, true);
+    assert.equal(res2.updatedVersion, '1.2.0');
+    assert.equal(fs.existsSync(path.join(installDir, 'src', 'old-only.mjs')), false, 'Stale managed file must be removed');
+    assert.equal(fs.existsSync(path.join(installDir, 'src', 'brand-new.mjs')), true);
+    assert.equal(res2.status.justUpdated.fromVersion, '1.1.0');
+    assert.equal(res2.status.justUpdated.toVersion, '1.2.0');
+
+    // Backups pruned to <= MAX_BACKUPS_KEPT
+    const backupEntries = fs.readdirSync(path.join(dataDir, 'update-backups'));
+    assert.equal(backupEntries.length <= MAX_BACKUPS_KEPT, true);
+
+    // Ack persists across restart / fresh AutoUpdater instance
+    updater2.acknowledgeUpdate();
+    assert.equal(updater2.getStatus().justUpdated, null);
+    const updaterReopened = new AutoUpdater({ repoRoot: installDir, dataDir, autoUpdate: false });
+    assert.equal(updaterReopened.getStatus().justUpdated, null);
+    assert.equal(updaterReopened.getStatus().canRollback, true);
+    assert.equal(updaterReopened.getStatus().rollbackInfo.previousVersion, '1.1.0');
+
+    // 4. Manual 1-click Rollback restores v1.1.0 files, deletes brand-new.mjs, restores installed-commit.txt, preserves user data
+    const rbRes = await updaterReopened.rollbackUpdate({ restartAntigravity: false, restartDaemon: false });
+    assert.equal(rbRes.ok, true);
+    assert.equal(rbRes.rolledBackToVersion, '1.1.0');
+    assert.equal(rbRes.rolledBackToSha, '2222222222222222222222222222222222222222');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(installDir, 'package.json'), 'utf8')).version, '1.1.0');
+    assert.equal(fs.readFileSync(path.join(installDir, 'src', 'keep.mjs'), 'utf8'), 'export const v = "1.1.0";\n');
+    assert.equal(fs.existsSync(path.join(installDir, 'src', 'brand-new.mjs')), false);
+    assert.equal(fs.existsSync(path.join(installDir, 'src', 'old-only.mjs')), true);
+    assert.equal(fs.readFileSync(path.join(dataDir, 'config.json'), 'utf8'), '{"theme":"sakura"}\n');
+    assert.equal(updaterReopened.getStatus().canRollback, false);
+
+    // Oversized archive Content-Length rejected before buffering
+    const hugeUpdater = new AutoUpdater({
+      repoRoot: installDir,
+      dataDir,
+      autoUpdate: false,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-length': String(MAX_ARCHIVE_BYTES + 1024) }),
+      }),
+    });
+    const hugeRes = await hugeUpdater.applyUpdate({ restartAntigravity: false, restartDaemon: false });
+    assert.equal(hugeRes.ok, false);
+    assert.match(hugeRes.error, /maximum size limit/i);
+
+    updater.stop();
+    updater2.stop();
+    updaterReopened.stop();
+    hugeUpdater.stop();
+  } finally {
+    rmSafe(root);
+  }
+});
+
+test('git manual rollback resets cleanly to previousSha and skipUpdate blocks background auto-apply until superseded', async () => {
+  const root = makeTempDir();
+  try {
+    const bareRemote = path.join(root, 'remote.git');
+    const authorRepo = path.join(root, 'author');
+    const userRepo = path.join(root, 'user');
+    fs.mkdirSync(bareRemote, { recursive: true });
+    gitSync(bareRemote, ['init', '--bare', '-b', 'main']);
+
+    const initialSha = (() => {
+      const sha = createTempGitRepo(authorRepo, { version: '1.0.0', extraFiles: { 'src/f.txt': 'v1\n' } });
+      gitSync(authorRepo, ['remote', 'add', 'origin', bareRemote]);
+      gitSync(authorRepo, ['push', '-u', 'origin', 'main']);
+      return sha;
+    })();
+    gitSync(root, ['clone', bareRemote, userRepo]);
+
+    // Push v1.1.0
+    fs.writeFileSync(path.join(authorRepo, 'package.json'), JSON.stringify({ version: '1.1.0' }), 'utf8');
+    fs.writeFileSync(path.join(authorRepo, 'src/f.txt'), 'v2\n', 'utf8');
+    gitSync(authorRepo, ['add', '.']);
+    gitSync(authorRepo, ['commit', '-m', 'v1.1.0']);
+    gitSync(authorRepo, ['push', 'origin', 'main']);
+    const v110Sha = gitSync(authorRepo, ['rev-parse', 'HEAD']);
+
+    const userDataDir = path.join(userRepo, '.atelier-data');
+    let remoteMeta = { tag: 'v1.1.0', sha: v110Sha, ver: '1.1.0' };
+    const updater = new AutoUpdater({
+      repoRoot: userRepo,
+      dataDir: userDataDir,
+      autoUpdate: true,
+      fetchImpl: (url, init) =>
+        createMockFetch({
+          release: { tag_name: remoteMeta.tag },
+          commit: { sha: remoteMeta.sha, commit: { message: remoteMeta.tag } },
+          pkg: { version: remoteMeta.ver },
+        })(url, init),
+    });
+
+    // Skip v1.1.0 -> checkForUpdates sets isSkipped=true and must NOT trigger background auto-apply
+    updater.skipUpdate('v1.1.0');
+    const skippedCheck = await updater.checkForUpdates({ force: true });
+    assert.equal(skippedCheck.updateAvailable, true);
+    assert.equal(skippedCheck.isSkipped, true);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(userRepo, 'package.json'), 'utf8')).version, '1.0.0');
+
+    // Clear skip -> explicit applyUpdate works and populates rollback record
+    updater.clearSkippedUpdate();
+    const applied = await updater.applyUpdate({ restartAntigravity: false, restartDaemon: false });
+    assert.equal(applied.ok, true);
+    assert.equal(applied.updatedSha, v110Sha);
+    assert.equal(applied.status.canRollback, true);
+    assert.equal(applied.status.rollbackInfo.previousSha, initialSha);
+
+    // Git rollback resets cleanly back to initialSha
+    const rb = await updater.rollbackUpdate({ restartAntigravity: false, restartDaemon: false });
+    assert.equal(rb.ok, true);
+    assert.equal(rb.mode, 'git');
+    assert.equal(rb.rolledBackToSha, initialSha);
+    assert.equal(gitSync(userRepo, ['rev-parse', 'HEAD']), initialSha);
+    assert.equal(fs.readFileSync(path.join(userRepo, 'src/f.txt'), 'utf8').replace(/\r\n/g, '\n'), 'v1\n');
+    updater.stop();
+  } finally {
+    rmSafe(root);
+  }
+});
+
+test('upgraded restart scripts include PID exit wait, optional Windows desktop restart, and macOS open -a .app launch', () => {
+  const winPs = buildWindowsRestartScript({
+    repoRoot: 'C:\\Work\\Antigravity',
+    oldDaemonPid: 777,
+    restartDaemon: true,
+    restartAntigravity: false,
+    restartDesktopApp: true,
+    dataDir: 'D:\\CustomData',
+  });
+  assert.match(winPs, /Stop-Process -Id \$oldDaemonPid -Force/);
+  assert.match(winPs, /\$waitDeadline/);
+  assert.match(winPs, /\$doRestartDesktop = \$true/);
+  assert.match(winPs, /Antigravity Enhanced/);
+  assert.match(winPs, /D:\\CustomData/);
+
+  const macSh = buildUnixRestartScript({
+    repoRoot: '/opt/Antigravity',
+    oldDaemonPid: 888,
+    restartDaemon: true,
+    restartAntigravity: true,
+    antigravityExe: '/Applications/Antigravity.app',
+  });
+  assert.match(macSh, /kill -0 "\$OLD_PID"/);
+  assert.match(macSh, /open -a "\$AG_EXE" --args --remote-debugging-port=0/);
 });
 

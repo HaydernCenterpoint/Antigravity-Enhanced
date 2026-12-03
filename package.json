@@ -1,6 +1,6 @@
 {
   "name": "antigravity-enhanced",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Zero-ASAR frosted glass UI, Steam Wallpaper Engine connector, custom Model Selector & Swarm UI themes, and silent Windows auto-start for Antigravity.",
   "type": "module",
   "license": "MIT",
@@ -25,6 +25,10 @@
     "autostart:install": "node cli/autostart.mjs install",
     "autostart:uninstall": "node cli/autostart.mjs uninstall",
     "autostart:status": "node cli/autostart.mjs status",
+    "update": "node cli/update.mjs apply",
+    "update:check": "node cli/update.mjs check",
+    "update:status": "node cli/update.mjs status",
+    "update:rollback": "node cli/update.mjs rollback",
     "test": "node --test test/*.test.mjs"
   }
 }

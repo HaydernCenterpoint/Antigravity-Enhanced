@@ -3180,6 +3180,159 @@ input[type="range"].m3-slider:active::-webkit-slider-thumb {
 }
 
 /* ============================================================================
+ * Software Update Card Enhancements
+ * ========================================================================== */
+.update-banner-ok,
+.update-banner-err {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--md-sys-shape-md);
+  font-size: 12.5px;
+}
+
+.update-banner-ok {
+  background: color-mix(in srgb, #34A853 14%, var(--md-sys-color-surface-container-high));
+  border: 1px solid color-mix(in srgb, #34A853 38%, transparent);
+  color: var(--md-sys-color-on-surface);
+}
+
+.update-banner-err {
+  flex-direction: column;
+  align-items: flex-start;
+  background: color-mix(in srgb, var(--md-sys-color-error, #F28B82) 12%, var(--md-sys-color-surface-container-high));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-error, #F28B82) 38%, transparent);
+  color: var(--md-sys-color-on-surface);
+}
+
+.update-banner-text {
+  font-weight: 500;
+}
+
+.update-dirty-title {
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.update-dirty-list {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+  color: var(--md-sys-color-on-surface-muted);
+}
+
+.update-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--md-sys-shape-md);
+  background: var(--md-sys-color-surface-container-high);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.update-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface);
+}
+
+.update-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--md-sys-color-primary) 18%, transparent);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--md-sys-color-primary);
+  transition: width 180ms var(--md-motion-ease-out);
+}
+
+.update-notes-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--md-sys-shape-md);
+  background: var(--md-sys-color-surface-container-high);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.update-notes-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.update-notes-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+  margin-right: auto;
+}
+
+.update-github-link {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--md-sys-color-primary);
+  text-decoration: none;
+}
+
+.update-github-link:hover {
+  text-decoration: underline;
+}
+
+.update-notes-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface-muted);
+}
+
+.update-notes-line {
+  word-break: break-word;
+}
+
+.update-notes-toggle {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-full);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.update-channel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.update-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ============================================================================
  * M3 Snackbar (Inverse Surface, Symmetric Slide + Scale Enter & Exit)
  * ========================================================================== */
 .toast-container {

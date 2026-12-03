@@ -1531,8 +1531,12 @@ test('AtelierServer wires Auto-Update endpoints, config sync, SSE update-status,
     constructor() {
       super();
       this.autoUpdate = true;
+      this.channel = 'latest';
       this.checkCalls = [];
       this.applyCalls = [];
+      this.rollbackCalls = [];
+      this.skipCalls = [];
+      this.ackCount = 0;
       this.periodicStarted = false;
       this.stopped = false;
       this.nextApplyResult = null;
@@ -1553,6 +1557,17 @@ test('AtelierServer wires Auto-Update endpoints, config sync, SSE update-status,
         lastCheckedAt: null,
         autoUpdate: true,
         installMode: 'git',
+        stage: null,
+        downloadedBytes: 0,
+        totalBytes: null,
+        channel: 'latest',
+        canRollback: false,
+        rollbackInfo: null,
+        skippedVersion: null,
+        isSkipped: false,
+        justUpdated: null,
+        rateLimitResetAt: null,
+        dirtyFiles: [],
       };
     }
     getStatus() {
@@ -1563,6 +1578,51 @@ test('AtelierServer wires Auto-Update endpoints, config sync, SSE update-status,
       this.status.autoUpdate = this.autoUpdate;
       this.emit('status', this.getStatus());
       return this.getStatus();
+    }
+    setChannel(channel) {
+      this.channel = channel === 'stable' ? 'stable' : 'latest';
+      this.status.channel = this.channel;
+      this.emit('status', this.getStatus());
+      return this.getStatus();
+    }
+    skipUpdate(version = null) {
+      this.skipCalls.push(version);
+      this.status.skippedVersion = version || this.status.latestVersion || '2.1.0';
+      this.status.isSkipped = true;
+      this.emit('status', this.getStatus());
+      return this.getStatus();
+    }
+    clearSkippedUpdate() {
+      this.skipCalls.push(null);
+      this.status.skippedVersion = null;
+      this.status.isSkipped = false;
+      this.emit('status', this.getStatus());
+      return this.getStatus();
+    }
+    acknowledgeUpdate() {
+      this.ackCount++;
+      this.status.justUpdated = null;
+      this.emit('status', this.getStatus());
+      return this.getStatus();
+    }
+    async rollbackUpdate(opts = {}) {
+      this.rollbackCalls.push(opts);
+      this.status = {
+        ...this.status,
+        currentVersion: '1.0.0',
+        canRollback: false,
+        rollbackInfo: null,
+        restartRequired: true,
+        state: opts.restartDaemon || opts.restartAntigravity ? 'restarting' : 'up-to-date',
+      };
+      this.emit('status', this.getStatus());
+      return {
+        ok: true,
+        mode: 'git',
+        rolledBackToVersion: '1.0.0',
+        restarting: Boolean(opts.restartDaemon || opts.restartAntigravity),
+        status: this.getStatus(),
+      };
     }
     async checkForUpdates(opts = {}) {
       this.checkCalls.push(opts);
@@ -1664,12 +1724,16 @@ test('AtelierServer wires Auto-Update endpoints, config sync, SSE update-status,
       await fetch(`${baseUrl}/api/config`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ui: { autoUpdate: false } }),
+        body: JSON.stringify({ ui: { autoUpdate: false, updateChannel: 'stable', updateRestartAntigravity: true } }),
       })
     ).json();
     assert.equal(putCfg.config.ui.autoUpdate, false);
+    assert.equal(putCfg.config.ui.updateChannel, 'stable');
+    assert.equal(putCfg.config.ui.updateRestartAntigravity, true);
     assert.equal(mockUpdater.autoUpdate, false);
+    assert.equal(mockUpdater.channel, 'stable');
     assert.equal(putCfg.updateStatus.autoUpdate, false);
+    assert.equal(putCfg.updateStatus.channel, 'stable');
 
     // 4. POST /api/update/check broadcasts SSE `update-status` event & triggers CDP sync
     const sseReceived = new Promise((resolve, reject) => {
@@ -1740,6 +1804,50 @@ test('AtelierServer wires Auto-Update endpoints, config sync, SSE update-status,
       dryRun: false,
       force: true,
     });
+
+    // 5b. POST /api/update/skip, /api/update/ack, /api/update/rollback wire cleanly + honor Origin allowlist
+    const skipRes = await fetch(`${baseUrl}/api/update/skip`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: 'v2.1.0' }),
+    });
+    assert.equal(skipRes.status, 200);
+    const skipJson = await skipRes.json();
+    assert.equal(skipJson.skippedVersion, 'v2.1.0');
+    assert.equal(skipJson.isSkipped, true);
+
+    const unskipRes = await fetch(`${baseUrl}/api/update/skip`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clear: true }),
+    });
+    assert.equal(unskipRes.status, 200);
+    assert.equal((await unskipRes.json()).isSkipped, false);
+
+    const ackRes = await fetch(`${baseUrl}/api/update/ack`, { method: 'POST' });
+    assert.equal(ackRes.status, 200);
+    assert.equal(mockUpdater.ackCount, 1);
+
+    const rbRes = await fetch(`${baseUrl}/api/update/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restartAntigravity: false, restartDaemon: true }),
+    });
+    assert.equal(rbRes.status, 200);
+    const rbJson = await rbRes.json();
+    assert.equal(rbJson.ok, true);
+    assert.equal(rbJson.restarting, true);
+    assert.deepEqual(mockUpdater.rollbackCalls[0], {
+      restartAntigravity: false,
+      restartDaemon: true,
+      force: false,
+    });
+
+    const badRbOrigin = await rawHttpRequest(port, 'POST', '/api/update/rollback', {
+      Host: `127.0.0.1:${port}`,
+      Origin: 'https://evil.example.com',
+    });
+    assert.equal(badRbOrigin.status, 403);
 
     await server.close();
     server = null;
@@ -1989,10 +2097,18 @@ test('AtelierServer wires Auto-Update endpoints, config sync, SSE update-status,
   assert.equal(updatePill.hidden, true);
   assert.equal(updatePill.style.display, 'none');
 
+  // Skipped update hides .update-pill until restartRequired is true
+  qpWin.__AG_ATELIER__.applyUpdate({
+    ...basePayload,
+    updateStatus: { currentVersion: '1.0.0', latestVersion: '2.1.0', updateAvailable: true, isSkipped: true, restartRequired: false, state: 'available' },
+  });
+  assert.equal(updatePill.hidden, true);
+  assert.equal(updatePill.style.display, 'none');
+
   // Update available: .update-pill becomes visible with "Update"
   qpWin.__AG_ATELIER__.applyUpdate({
     ...basePayload,
-    updateStatus: { currentVersion: '1.0.0', latestVersion: '2.1.0', updateAvailable: true, restartRequired: false, state: 'available' },
+    updateStatus: { currentVersion: '1.0.0', latestVersion: '2.1.0', updateAvailable: true, isSkipped: false, restartRequired: false, state: 'available' },
   });
   assert.equal(updatePill.hidden, false);
   assert.equal(updatePill.style.display, 'inline-flex');
@@ -2007,14 +2123,29 @@ test('AtelierServer wires Auto-Update endpoints, config sync, SSE update-status,
   assert.equal(updatePill.style.display, 'inline-flex');
   assert.equal(updatePill.querySelector('.update-pill-label').textContent, 'Restart');
 
-  // Click .update-pill -> POST /api/update/apply with { restartAntigravity: true } -> label becomes "Restarting…"
+  // Default Hot-Reload: click .update-pill -> POST /api/update/apply with { restartAntigravity: false } -> label becomes "Restarting…"
   updatePill.click();
   await new Promise((r) => setTimeout(r, 20));
   const applyCall = fetchCalls.find((c) => String(c.url) === 'http://127.0.0.1:19420/api/update/apply');
   assert.ok(applyCall, 'Expected .update-pill click to call POST /api/update/apply');
   assert.equal(applyCall.init.method, 'POST');
-  assert.deepEqual(JSON.parse(applyCall.init.body), { restartAntigravity: true });
+  assert.deepEqual(JSON.parse(applyCall.init.body), { restartAntigravity: false });
   assert.equal(updatePill.querySelector('.update-pill-label').textContent, 'Restarting…');
+
+  // Reset state cleanly via SSE/applyUpdate and test opt-in restartAntigravity: true
+  qpWin.__AG_ATELIER__.applyUpdate({
+    config: { ...basePayload.config, ui: { ...basePayload.config.ui, updateRestartAntigravity: true } },
+    compiledCss: basePayload.compiledCss,
+    vault: [],
+    studioUrl: basePayload.studioUrl,
+    updateStatus: { currentVersion: '2.1.0', latestVersion: '2.2.0', updateAvailable: true, restartRequired: false, state: 'available' },
+  });
+  assert.equal(updatePill.querySelector('.update-pill-label').textContent, 'Update');
+  updatePill.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const applyCalls = fetchCalls.filter((c) => String(c.url) === 'http://127.0.0.1:19420/api/update/apply');
+  assert.equal(applyCalls.length, 2);
+  assert.deepEqual(JSON.parse(applyCalls[1].init.body), { restartAntigravity: true });
 
   qpWin.__AG_ATELIER__.destroy();
 });

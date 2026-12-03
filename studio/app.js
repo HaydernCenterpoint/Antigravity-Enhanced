@@ -323,6 +323,12 @@ const state = {
   checkingUpdate: false,
   applyingUpdate: false,
   updateRestarting: false,
+  rollingBack: false,
+  confirmRollback: false,
+  releaseNotesExpanded: false,
+  _restartWatcherTimer: null,
+  _restartConfirmTimer: null,
+  _restartStartedAt: 0,
 };
 
 const studioShell = document.getElementById('atelier-app');
@@ -372,7 +378,8 @@ function syncLinearProgress() {
       state.capturingId ||
       state.optimizingId ||
       state.checkingUpdate ||
-      state.applyingUpdate
+      state.applyingUpdate ||
+      state.rollingBack
   );
   studioProgress.classList.toggle('active', busy);
   studioProgress.setAttribute('aria-hidden', busy ? 'false' : 'true');
@@ -798,24 +805,28 @@ function renderSidebarFooter() {
   }
 
   const updateStatus = state.payload?.updateStatus || null;
-  const hasUpdate = Boolean(
-    (updateStatus && (updateStatus.updateAvailable || updateStatus.restartRequired)) ||
-      state.applyingUpdate ||
-      state.updateRestarting
+  const busyUpdate = Boolean(
+    state.applyingUpdate ||
+      state.updateRestarting ||
+      state.rollingBack ||
+      updateStatus?.state === 'downloading' ||
+      updateStatus?.state === 'applying' ||
+      updateStatus?.state === 'restarting'
   );
-  if (hasUpdate) {
-    const busy = Boolean(
-      state.applyingUpdate ||
-        state.updateRestarting ||
-        updateStatus?.state === 'downloading' ||
-        updateStatus?.state === 'applying' ||
-        updateStatus?.state === 'restarting'
-    );
+  const showSidebarUpdate = Boolean(
+    busyUpdate ||
+      (updateStatus &&
+        (updateStatus.restartRequired || (updateStatus.updateAvailable && !updateStatus.isSkipped)))
+  );
+  if (showSidebarUpdate) {
+    const pct = Number(updateStatus?.progress || 0);
     const labelText =
       state.updateRestarting || updateStatus?.state === 'restarting'
         ? tr.status.restartingBtn
-        : busy
-          ? tr.status.updatingBtn
+        : busyUpdate
+          ? pct > 0 && pct < 100
+            ? `${tr.status.updatingBtn} ${Math.round(pct)}%`
+            : tr.status.updatingBtn
           : updateStatus?.restartRequired
             ? tr.status.restartToUpdateBtn
             : updateStatus?.latestVersion && updateStatus.latestVersion !== updateStatus.currentVersion
@@ -826,7 +837,7 @@ function renderSidebarFooter() {
       {
         type: 'button',
         id: 'sidebar-update-btn',
-        className: `sidebar-update-btn${busy ? ' is-busy' : ''}`,
+        className: `sidebar-update-btn${busyUpdate ? ' is-busy' : ''}`,
         title: labelText,
         onClick: () => applyAppUpdate(),
       },
@@ -835,7 +846,7 @@ function renderSidebarFooter() {
         el('span', { className: 'sidebar-update-label', textContent: labelText }),
       ]
     );
-    updateBtn.disabled = busy;
+    updateBtn.disabled = busyUpdate;
     sidebarFooter.appendChild(updateBtn);
   }
 
@@ -2080,8 +2091,60 @@ function buildAutostartCard(tr) {
   ]);
 }
 
+function stopRestartReconnectWatcher() {
+  if (state._restartWatcherTimer) {
+    clearTimeout(state._restartWatcherTimer);
+    state._restartWatcherTimer = null;
+  }
+}
+
+function finishReconnectReload() {
+  stopRestartReconnectWatcher();
+  state.updateRestarting = false;
+  state.applyingUpdate = false;
+  state.rollingBack = false;
+  showToast(t().toast.updateReconnectedToast);
+  setTimeout(() => {
+    window.location.reload();
+  }, 350);
+}
+
+function startRestartReconnectWatcher() {
+  stopRestartReconnectWatcher();
+  state.updateRestarting = true;
+  state._restartStartedAt = Date.now();
+  const startedAt = state._restartStartedAt;
+  const maxWaitMs = 25000;
+
+  const poll = async () => {
+    if (!state.updateRestarting) return;
+    if (Date.now() - startedAt > maxWaitMs) {
+      stopRestartReconnectWatcher();
+      state.updateRestarting = false;
+      showToast(t().toast.updateReconnectTimeoutToast);
+      renderAll();
+      return;
+    }
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && data.ok === true) {
+          finishReconnectReload();
+          return;
+        }
+      }
+    } catch {
+      // Daemon still restarting; keep polling
+    }
+    state._restartWatcherTimer = setTimeout(poll, 600);
+  };
+
+  state._restartWatcherTimer = setTimeout(poll, 1200);
+}
+
 async function checkForAppUpdates() {
-  if (state.checkingUpdate || state.applyingUpdate) return;
+  if (state.checkingUpdate || state.applyingUpdate || state.rollingBack) return;
   const tr = t();
   state.checkingUpdate = true;
   renderAll();
@@ -2107,22 +2170,24 @@ async function checkForAppUpdates() {
 }
 
 async function applyAppUpdate() {
-  if (state.applyingUpdate || state.updateRestarting) return;
+  if (state.applyingUpdate || state.updateRestarting || state.rollingBack) return;
   const tr = t();
+  const restartAg = Boolean(state.payload?.config?.ui?.updateRestartAntigravity);
   state.applyingUpdate = true;
+  state.confirmRollback = false;
   renderAll();
   showToast(tr.toast.updateApplyingToast);
   try {
     const res = await apiJson('/api/update/apply', {
       method: 'POST',
-      body: JSON.stringify({ restartAntigravity: true }),
+      body: JSON.stringify({ restartAntigravity: restartAg }),
     });
     if (state.payload && res?.status && typeof res.status === 'object') {
       state.payload.updateStatus = res.status;
     }
     if (res?.restarting) {
-      state.updateRestarting = true;
       showToast(tr.toast.updateRestartingToast);
+      startRestartReconnectWatcher();
     } else {
       showToast(tr.toast.saved);
     }
@@ -2134,15 +2199,109 @@ async function applyAppUpdate() {
   }
 }
 
+async function skipAppUpdate(clear = false) {
+  const tr = t();
+  try {
+    const status = await apiJson('/api/update/skip', {
+      method: 'POST',
+      body: JSON.stringify(clear ? { clear: true } : {}),
+    });
+    if (state.payload && status && typeof status === 'object') {
+      state.payload.updateStatus = status;
+    }
+    if (!clear && status?.skippedVersion) {
+      showToast(formatTemplate(tr.toast.updateSkippedToast, { version: status.skippedVersion }));
+    } else {
+      showToast(tr.toast.saved);
+    }
+    renderAll();
+  } catch (err) {
+    showToast(err?.message || tr.toast.updateFailedToast);
+  }
+}
+
+async function ackAppUpdate() {
+  try {
+    const status = await apiJson('/api/update/ack', { method: 'POST' });
+    if (state.payload && status && typeof status === 'object') {
+      state.payload.updateStatus = status;
+    }
+    renderAll();
+  } catch (err) {
+    showToast(err?.message || t().toast.updateFailedToast);
+  }
+}
+
+async function rollbackAppUpdate() {
+  if (state.rollingBack || state.applyingUpdate || state.updateRestarting) return;
+  const tr = t();
+  const restartAg = Boolean(state.payload?.config?.ui?.updateRestartAntigravity);
+  state.rollingBack = true;
+  state.confirmRollback = false;
+  if (state._restartConfirmTimer) {
+    clearTimeout(state._restartConfirmTimer);
+    state._restartConfirmTimer = null;
+  }
+  renderAll();
+  try {
+    const res = await apiJson('/api/update/rollback', {
+      method: 'POST',
+      body: JSON.stringify({ restartAntigravity: restartAg, restartDaemon: true }),
+    });
+    if (state.payload && res?.status && typeof res.status === 'object') {
+      state.payload.updateStatus = res.status;
+    }
+    if (res?.restarting) {
+      showToast(tr.toast.updateRollbackDoneToast);
+      startRestartReconnectWatcher();
+    } else {
+      showToast(tr.toast.updateRollbackDoneToast);
+    }
+  } catch (err) {
+    showToast(err?.message || tr.toast.updateFailedToast);
+  } finally {
+    state.rollingBack = false;
+    renderAll();
+  }
+}
+
+function getUpdateStageLabel(tr, stage, stateName) {
+  const s = tr.status;
+  if (stage === 'checking' || stateName === 'checking') return s.updateStageChecking;
+  if (stage === 'downloading' || stateName === 'downloading') return s.updateStageDownloading;
+  if (stage === 'verifying') return s.updateStageVerifying;
+  if (stage === 'backing-up') return s.updateStageBackingUp;
+  if (stage === 'extracting') return s.updateStageExtracting;
+  if (stage === 'applying') return s.updateStageApplying;
+  if (stage === 'rebuilding') return s.updateStageRebuilding;
+  if (stage === 'restarting' || stateName === 'restarting') return s.updateStageRestarting;
+  if (stage === 'rolling-back') return s.updateStageRollingBack;
+  return s.updatingBtn;
+}
+
+function formatUpdateTimestamp(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
 function buildUpdateCard(tr) {
   const cfg = state.payload.config;
   const us = state.payload.updateStatus || {};
-  const currentVer = us.currentVersion || '1.0.0';
+  const currentVer = us.currentVersion || '1.2.0';
   const latestVer = us.latestVersion || currentVer;
+  const restartAg = Boolean(cfg.ui?.updateRestartAntigravity);
+  const channel = cfg.ui?.updateChannel || us.channel || 'latest';
   const hasUpdate = Boolean(us.updateAvailable || us.restartRequired);
   const busy = Boolean(
     state.applyingUpdate ||
       state.updateRestarting ||
+      state.rollingBack ||
       us.state === 'downloading' ||
       us.state === 'applying' ||
       us.state === 'restarting'
@@ -2153,12 +2312,26 @@ function buildUpdateCard(tr) {
   if (state.checkingUpdate || us.state === 'checking') {
     statusClass = 'meta-tag';
     statusLabel = tr.status.checkingUpdateBtn;
+  } else if (state.rollingBack || us.stage === 'rolling-back') {
+    statusClass = 'meta-tag accent';
+    statusLabel = tr.status.updateRollingBackBtn;
+  } else if (state.updateRestarting || us.state === 'restarting') {
+    statusClass = 'meta-tag accent';
+    statusLabel = tr.status.restartingBtn;
+  } else if (busy) {
+    statusClass = 'meta-tag accent';
+    statusLabel = tr.status.updatingBtn;
   } else if (us.restartRequired) {
     statusClass = 'meta-tag accent';
     statusLabel = tr.status.restartRequiredTag;
   } else if (us.updateAvailable) {
-    statusClass = 'meta-tag accent';
-    statusLabel = `${tr.status.updateAvailableTag}${latestVer && latestVer !== currentVer ? ` · v${latestVer}` : ''}`;
+    statusClass = us.isSkipped ? 'meta-tag' : 'meta-tag accent';
+    statusLabel = us.isSkipped
+      ? formatTemplate(tr.status.updateSkippedLabel, { version: us.skippedVersion || latestVer })
+      : `${tr.status.updateAvailableTag}${latestVer && latestVer !== currentVer ? ` · v${latestVer}` : ''}`;
+  } else if (us.rateLimitResetAt) {
+    statusClass = 'meta-tag warn';
+    statusLabel = tr.status.updateRateLimitedTag;
   } else if (us.error) {
     statusClass = 'meta-tag warn';
     statusLabel = tr.toast.updateFailedToast;
@@ -2173,25 +2346,226 @@ function buildUpdateCard(tr) {
   });
   checkBtn.disabled = state.checkingUpdate || busy;
 
+  const applyLabel =
+    state.updateRestarting || us.state === 'restarting'
+      ? tr.status.restartingBtn
+      : busy
+        ? tr.status.updatingBtn
+        : us.restartRequired
+          ? tr.status.restartToUpdateBtn
+          : !restartAg
+            ? `${tr.status.updateHotReloadBtn}${latestVer && latestVer !== currentVer ? ` v${latestVer}` : ''}`
+            : latestVer && latestVer !== currentVer
+              ? formatTemplate(tr.status.updateVersionBtn, { version: latestVer })
+              : tr.status.updateBtn;
+
   const applyBtn = hasUpdate
     ? el('button', {
         type: 'button',
         className: 'btn primary sm',
         id: 'btn-apply-update',
-        textContent:
-          state.updateRestarting || us.state === 'restarting'
-            ? tr.status.restartingBtn
-            : busy
-              ? tr.status.updatingBtn
-              : us.restartRequired
-                ? tr.status.restartToUpdateBtn
-                : latestVer && latestVer !== currentVer
-                  ? formatTemplate(tr.status.updateVersionBtn, { version: latestVer })
-                  : tr.status.updateBtn,
+        textContent: applyLabel,
         onClick: () => applyAppUpdate(),
       })
     : null;
   if (applyBtn) applyBtn.disabled = busy;
+
+  const skipBtn =
+    us.updateAvailable && !us.isSkipped && !us.restartRequired && !busy
+      ? el('button', {
+          type: 'button',
+          className: 'btn sm',
+          id: 'btn-skip-update',
+          textContent: tr.status.updateSkipBtn,
+          onClick: () => skipAppUpdate(false),
+        })
+      : null;
+
+  let rollbackBtn = null;
+  if (us.canRollback && !busy) {
+    const prevVer = us.rollbackInfo?.previousVersion || us.rollbackInfo?.previousSha?.slice(0, 7) || '?';
+    rollbackBtn = el('button', {
+      type: 'button',
+      className: `btn sm${state.confirmRollback ? ' quiet-danger' : ''}`,
+      id: 'btn-rollback-update',
+      textContent: state.confirmRollback
+        ? formatTemplate(tr.status.updateRollbackConfirmBtn, { version: prevVer })
+        : tr.status.updateRollbackBtn,
+      onClick: () => {
+        if (!state.confirmRollback) {
+          state.confirmRollback = true;
+          if (state._restartConfirmTimer) clearTimeout(state._restartConfirmTimer);
+          state._restartConfirmTimer = setTimeout(() => {
+            state._restartConfirmTimer = null;
+            if (state.confirmRollback) {
+              state.confirmRollback = false;
+              renderAll();
+            }
+          }, 5000);
+          renderAll();
+        } else {
+          rollbackAppUpdate();
+        }
+      },
+    });
+  }
+
+  const justUpdatedBanner =
+    us.justUpdated && (us.justUpdated.toVersion || us.justUpdated.toSha)
+      ? el('div', { className: 'update-banner-ok', id: 'update-just-updated-banner' }, [
+          el('span', {
+            className: 'update-banner-text',
+            textContent: formatTemplate(tr.status.updateJustUpdatedBanner, {
+              version: us.justUpdated.toVersion || us.justUpdated.toSha?.slice(0, 7) || currentVer,
+            }),
+          }),
+          el('button', {
+            type: 'button',
+            className: 'btn sm',
+            id: 'btn-ack-update',
+            textContent: tr.status.updateDismissBtn,
+            onClick: () => ackAppUpdate(),
+          }),
+        ])
+      : null;
+
+  const pct = Math.max(0, Math.min(100, Math.round(Number(us.progress || 0))));
+  const dlBytes = Number(us.downloadedBytes || 0);
+  const totBytes = Number(us.totalBytes || 0);
+  const bytesText =
+    dlBytes > 0
+      ? totBytes > 0
+        ? `${formatBytes(dlBytes)} / ${formatBytes(totBytes)}`
+        : formatBytes(dlBytes)
+      : '';
+  const progressBox = busy
+    ? el('div', { className: 'update-progress-wrap', id: 'update-progress-wrap' }, [
+        el('div', { className: 'update-progress-head' }, [
+          el('span', {
+            id: 'update-progress-stage',
+            textContent: getUpdateStageLabel(tr, us.stage, us.state),
+          }),
+          el('span', {
+            className: 'mono',
+            id: 'update-progress-pct',
+            textContent: `${pct}%${bytesText ? ` · ${bytesText}` : ''}`,
+          }),
+        ]),
+        el('div', { className: 'update-progress-track', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100' }, [
+          el('div', { className: 'update-progress-fill', id: 'update-progress-fill', style: { width: `${pct}%` } }),
+        ]),
+      ])
+    : null;
+
+  const safeReleaseUrl =
+    typeof us.releaseUrl === 'string' && /^https:\/\/github\.com\//i.test(us.releaseUrl)
+      ? us.releaseUrl
+      : '';
+  const shaDiff =
+    us.currentSha && us.latestSha && us.currentSha !== us.latestSha
+      ? `${us.currentSha.slice(0, 7)} → ${us.latestSha.slice(0, 7)}`
+      : '';
+  const showNotes = Boolean((us.updateAvailable || us.restartRequired) && (us.releaseNotes || shaDiff || safeReleaseUrl));
+  let notesBox = null;
+  if (showNotes) {
+    const rawLines = String(us.releaseNotes || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const visibleLines = state.releaseNotesExpanded ? rawLines : rawLines.slice(0, 4);
+    notesBox = el('div', { className: 'update-notes-box', id: 'update-notes-box' }, [
+      el('div', { className: 'update-notes-head' }, [
+        el('span', { className: 'update-notes-title', textContent: tr.status.updateReleaseNotes }),
+        shaDiff ? el('span', { className: 'meta-tag mono', textContent: shaDiff }) : null,
+        safeReleaseUrl
+          ? el('a', {
+              className: 'update-github-link',
+              href: safeReleaseUrl,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              textContent: tr.status.updateViewGithub,
+            })
+          : null,
+      ]),
+      visibleLines.length > 0
+        ? el(
+            'div',
+            { className: 'update-notes-body' },
+            visibleLines.map((line) => el('div', { className: 'update-notes-line', textContent: line }))
+          )
+        : null,
+      rawLines.length > 4
+        ? el('button', {
+            type: 'button',
+            className: 'update-notes-toggle',
+            textContent: state.releaseNotesExpanded ? '−' : `+${rawLines.length - 4}`,
+            onClick: () => {
+              state.releaseNotesExpanded = !state.releaseNotesExpanded;
+              renderAll();
+            },
+          })
+        : null,
+    ]);
+  }
+
+  const dirtyList =
+    Array.isArray(us.dirtyFiles) && us.dirtyFiles.length > 0
+      ? el('div', { className: 'update-banner-err' }, [
+          el('div', { className: 'update-dirty-title', textContent: tr.status.updateDirtyFilesLabel }),
+          el(
+            'ul',
+            { className: 'update-dirty-list' },
+            us.dirtyFiles.slice(0, 6).map((f) => el('li', { className: 'mono', textContent: f }))
+          ),
+        ])
+      : null;
+
+  const errorBanner =
+    us.error && !dirtyList
+      ? el('div', { className: 'update-banner-err' }, [
+          el('span', { textContent: String(us.error) }),
+        ])
+      : null;
+
+  const checkedTime = formatUpdateTimestamp(us.lastCheckedAt);
+  const metaRow = el('div', { className: 'update-meta-row' }, [
+    el('span', {
+      className: 'field-hint',
+      textContent: checkedTime
+        ? formatTemplate(tr.status.updateLastChecked, { time: checkedTime })
+        : tr.status.updateLastCheckedNever,
+    }),
+    us.isSkipped
+      ? el('span', { className: 'inline-group' }, [
+          el('span', {
+            className: 'meta-tag',
+            textContent: formatTemplate(tr.status.updateSkippedLabel, {
+              version: us.skippedVersion || latestVer,
+            }),
+          }),
+          el('button', {
+            type: 'button',
+            className: 'btn sm',
+            id: 'btn-unskip-update',
+            textContent: tr.status.updateUndoSkipBtn,
+            onClick: () => skipAppUpdate(true),
+          }),
+        ])
+      : null,
+  ]);
+
+  const channelRow = el('div', { className: 'update-channel-row' }, [
+    el('span', { className: 'toggle-label', textContent: tr.status.updateChannelLabel }),
+    makeConnectedGroup({
+      value: channel,
+      ariaLabel: tr.status.updateChannelLabel,
+      options: [
+        { value: 'latest', label: tr.status.updateChannelLatest },
+        { value: 'stable', label: tr.status.updateChannelStable },
+      ],
+      onChange: (v) => patchConfig({ ui: { updateChannel: v } }, tr.toast.saved),
+    }),
+  ]);
 
   return el('section', { className: 'panel', id: 'update-card' }, [
     el('div', { className: 'panel-head' }, [
@@ -2199,16 +2573,30 @@ function buildUpdateCard(tr) {
         el('div', { className: 'inline-group' }, [
           el('h2', { className: 'panel-title', textContent: tr.status.updateTitle }),
           el('span', { className: 'meta-tag mono', textContent: `v${currentVer}` }),
+          us.currentSha ? el('span', { className: 'meta-tag mono', textContent: us.currentSha.slice(0, 7) }) : null,
+          el('span', {
+            className: 'meta-tag',
+            textContent: us.installMode === 'git' ? tr.status.updateInstallModeGit : tr.status.updateInstallModeZip,
+          }),
         ]),
         el('p', { className: 'panel-desc', textContent: tr.status.autoUpdateDesc }),
       ]),
       el('span', { className: statusClass, textContent: statusLabel }),
     ]),
+    justUpdatedBanner,
+    progressBox,
+    notesBox,
+    dirtyList,
+    errorBanner,
+    channelRow,
     makeToggleRow(tr.status.autoUpdateTitle, '', cfg.ui?.autoUpdate !== false, (v) =>
       patchConfig({ ui: { autoUpdate: v } }, tr.toast.saved)
     ),
-    us.error ? el('p', { className: 'field-hint', textContent: String(us.error) }) : null,
-    el('div', { className: 'inline-group' }, [applyBtn, checkBtn]),
+    makeToggleRow(tr.status.updateRestartAgTitle, tr.status.updateRestartAgDesc, restartAg, (v) =>
+      patchConfig({ ui: { updateRestartAntigravity: v } }, tr.toast.saved)
+    ),
+    metaRow,
+    el('div', { className: 'inline-group' }, [applyBtn, checkBtn, skipBtn, rollbackBtn]),
   ]);
 }
 
@@ -2389,13 +2777,40 @@ function connectEvents() {
     refreshAdvisor();
   });
   es.addEventListener('cdp-status', onUpdate);
+  es.addEventListener('connected', () => {
+    if (state.updateRestarting && state._restartStartedAt && Date.now() - state._restartStartedAt > 1000) {
+      finishReconnectReload();
+    }
+  });
   es.addEventListener('update-status', (ev) => {
     try {
       const status = JSON.parse(ev.data);
       if (state.payload && status && typeof status === 'object') {
         state.payload.updateStatus = status;
+        if (status.state !== 'restarting' && status.state !== 'downloading' && status.state !== 'applying') {
+          state.applyingUpdate = false;
+          state.rollingBack = false;
+        }
         renderSidebarFooter();
-        if (state.activeTab === 'status') renderAll();
+        const fillEl = document.getElementById('update-progress-fill');
+        if (
+          fillEl &&
+          (status.state === 'downloading' || status.state === 'applying' || status.state === 'restarting')
+        ) {
+          const pct = Math.max(0, Math.min(100, Math.round(Number(status.progress || 0))));
+          fillEl.style.width = `${pct}%`;
+          const stageEl = document.getElementById('update-progress-stage');
+          const pctEl = document.getElementById('update-progress-pct');
+          if (stageEl) stageEl.textContent = getUpdateStageLabel(t(), status.stage, status.state);
+          if (pctEl) {
+            const dl = Number(status.downloadedBytes || 0);
+            const tot = Number(status.totalBytes || 0);
+            const bText = dl > 0 ? (tot > 0 ? `${formatBytes(dl)} / ${formatBytes(tot)}` : formatBytes(dl)) : '';
+            pctEl.textContent = `${pct}%${bText ? ` · ${bText}` : ''}`;
+          }
+        } else if (state.activeTab === 'status') {
+          renderAll();
+        }
       }
     } catch {
       // Ignore malformed SSE update-status event

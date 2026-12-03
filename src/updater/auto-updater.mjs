@@ -24,6 +24,10 @@ export const DEFAULT_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 h
 export const FETCH_TIMEOUT_MS = 6000; // 6 s
 export const DOWNLOAD_TIMEOUT_MS = 60 * 1000; // 60 s
 export const RESTART_DELAY_MS = 700;
+export const MAX_ARCHIVE_BYTES = 150 * 1024 * 1024; // 150 MiB
+export const MAX_BACKUPS_KEPT = 2;
+
+export const UPDATE_CHANNELS = Object.freeze(['latest', 'stable']);
 
 export const UPDATE_STATES = Object.freeze([
   'idle',
@@ -50,6 +54,11 @@ function sanitizeBranch(branch) {
     return DEFAULT_BRANCH;
   }
   return value;
+}
+
+function sanitizeChannel(channel) {
+  const value = String(channel || 'latest').trim().toLowerCase();
+  return UPDATE_CHANNELS.includes(value) ? value : 'latest';
 }
 
 function normalizeSha(raw) {
@@ -135,6 +144,40 @@ export function compareSemver(a, b) {
     return ai > bi ? 1 : -1;
   }
   return 0;
+}
+
+/**
+ * Reads local version from package.json and plugin.json, returning the highest valid SemVer
+ * (or whichever raw version is available).
+ */
+export function readLocalVersionSync(repoRoot) {
+  const readJsonVer = (filePath) => {
+    try {
+      if (!fs.existsSync(filePath)) return null;
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (parsed && typeof parsed.version === 'string' && parsed.version.trim()) {
+        return parsed.version.trim();
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  const pkgVer = readJsonVer(path.join(repoRoot, 'package.json'));
+  const pluginVer = readJsonVer(path.join(repoRoot, 'plugin.json'));
+  if (!pkgVer && !pluginVer) return null;
+  if (pkgVer && !pluginVer) return pkgVer;
+  if (!pkgVer && pluginVer) return pluginVer;
+
+  const pkgParsed = parseSemver(pkgVer);
+  const pluginParsed = parseSemver(pluginVer);
+  if (pkgParsed && pluginParsed) {
+    return compareSemver(pkgParsed.normalized, pluginParsed.normalized) >= 0
+      ? pkgVer
+      : pluginVer;
+  }
+  return pkgVer || pluginVer;
 }
 
 /**
@@ -229,7 +272,9 @@ export function buildWindowsRestartScript({
   oldDaemonPid = process.pid,
   restartDaemon = true,
   restartAntigravity = true,
+  restartDesktopApp = false,
   antigravityExe = null,
+  dataDir = null,
   delayMs = RESTART_DELAY_MS,
   env = process.env,
 } = {}) {
@@ -237,10 +282,18 @@ export function buildWindowsRestartScript({
   const silentVbs = path.join(resolvedRoot, 'start-atelier-silent.vbs');
   const dualVbs = path.join(resolvedRoot, 'launch-antigravity-with-atelier.vbs');
   const studioScript = path.join(resolvedRoot, 'cli', 'studio.mjs');
+  const desktopScript = path.join(resolvedRoot, 'cli', 'desktop-app.mjs');
+  const desktopExe = path.join(resolvedRoot, 'dist', 'Antigravity Enhanced.exe');
   const sysRoot = env.SystemRoot || env.WINDIR || 'C:\\Windows';
   const wscriptExe = path.join(sysRoot, 'System32', 'wscript.exe');
   const safeDelay = Math.max(100, Math.min(10000, Number(delayMs) || RESTART_DELAY_MS));
   const safePid = Number.isInteger(Number(oldDaemonPid)) && Number(oldDaemonPid) > 0 ? Number(oldDaemonPid) : 0;
+  const defaultDataDir = path.join(resolvedRoot, '.atelier-data');
+  const resolvedDataDir = dataDir ? path.resolve(String(dataDir)) : '';
+  const customDataDir =
+    resolvedDataDir && resolvedDataDir.toLowerCase() !== defaultDataDir.toLowerCase()
+      ? resolvedDataDir
+      : '';
 
   return [
     "$ErrorActionPreference = 'SilentlyContinue'",
@@ -248,13 +301,19 @@ export function buildWindowsRestartScript({
     `$repoRoot = '${escapePsSingle(resolvedRoot)}'`,
     `$nodeExe = '${escapePsSingle(nodeExe)}'`,
     `$studioScript = '${escapePsSingle(studioScript)}'`,
+    `$desktopScript = '${escapePsSingle(desktopScript)}'`,
+    `$desktopExe = '${escapePsSingle(desktopExe)}'`,
     `$silentVbs = '${escapePsSingle(silentVbs)}'`,
     `$dualVbs = '${escapePsSingle(dualVbs)}'`,
     `$wscriptExe = '${escapePsSingle(wscriptExe)}'`,
     `$fallbackAgExe = '${escapePsSingle(antigravityExe || '')}'`,
+    `$customDataDir = '${escapePsSingle(customDataDir)}'`,
     `$oldDaemonPid = ${safePid}`,
     `$doRestartDaemon = ${restartDaemon ? '$true' : '$false'}`,
     `$doRestartAg = ${restartAntigravity ? '$true' : '$false'}`,
+    `$doRestartDesktop = ${restartDesktopApp ? '$true' : '$false'}`,
+    '',
+    'if ($customDataDir) { $env:ATELIER_DATA_DIR = $customDataDir }',
     '',
     '$discoveredAgExe = $fallbackAgExe',
     'if ($doRestartAg) {',
@@ -297,24 +356,65 @@ export function buildWindowsRestartScript({
     '  } catch {}',
     '}',
     '',
+    '$desktopWasRunning = $false',
+    'if ($doRestartDesktop) {',
+    '  try {',
+    "    $deskProcs = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'Antigravity Enhanced*' })",
+    '    if ($deskProcs.Count -gt 0) {',
+    '      $desktopWasRunning = $true',
+    '      foreach ($dp in $deskProcs) {',
+    '        try { if ($dp.MainWindowHandle -ne 0) { [void]$dp.CloseMainWindow() } } catch {}',
+    '      }',
+    '      $deskDeadline = (Get-Date).AddMilliseconds(2500)',
+    '      while ((Get-Date) -lt $deskDeadline) {',
+    "        $remDesk = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'Antigravity Enhanced*' })",
+    '        if ($remDesk.Count -eq 0) { break }',
+    '        Start-Sleep -Milliseconds 150',
+    '      }',
+    "      $stillDesk = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'Antigravity Enhanced*' })",
+    '      foreach ($dp in $stillDesk) {',
+    '        try { Stop-Process -Id $dp.Id -Force -ErrorAction SilentlyContinue } catch {}',
+    '      }',
+    '    }',
+    '    if (Test-Path -LiteralPath $desktopScript) {',
+    "      & $nodeExe $desktopScript --build-only | Out-Null",
+    '    }',
+    '  } catch {}',
+    '}',
+    '',
     'if ($doRestartDaemon) {',
     '  if ($oldDaemonPid -gt 0 -and $oldDaemonPid -ne $PID) {',
     '    try {',
     '      $oldProc = Get-Process -Id $oldDaemonPid -ErrorAction SilentlyContinue',
     '      if ($oldProc) {',
     '        Stop-Process -Id $oldDaemonPid -Force -ErrorAction SilentlyContinue',
-    '        Start-Sleep -Milliseconds 350',
+    '        $waitDeadline = (Get-Date).AddMilliseconds(3000)',
+    '        while ((Get-Date) -lt $waitDeadline) {',
+    '          $still = Get-Process -Id $oldDaemonPid -ErrorAction SilentlyContinue',
+    '          if (-not $still) { break }',
+    '          Start-Sleep -Milliseconds 150',
+    '        }',
     '      }',
     '    } catch {}',
     '  }',
     '  if ((Test-Path -LiteralPath $silentVbs) -and (Test-Path -LiteralPath $wscriptExe)) {',
     "    Start-Process -FilePath $wscriptExe -ArgumentList @('//B', '//NoLogo', $silentVbs) -WorkingDirectory $repoRoot -WindowStyle Hidden",
     '  } elseif (Test-Path -LiteralPath $studioScript) {',
-    '    Start-Process -FilePath $nodeExe -ArgumentList @($studioScript) -WorkingDirectory $repoRoot -WindowStyle Hidden',
+    '    if ($customDataDir) {',
+    "      Start-Process -FilePath $nodeExe -ArgumentList @($studioScript, '--data-dir', $customDataDir) -WorkingDirectory $repoRoot -WindowStyle Hidden",
+    '    } else {',
+    '      Start-Process -FilePath $nodeExe -ArgumentList @($studioScript) -WorkingDirectory $repoRoot -WindowStyle Hidden',
+    '    }',
     '  }',
-    '  if ($doRestartAg) {',
+    '  if ($doRestartAg -or ($doRestartDesktop -and $desktopWasRunning)) {',
     '    Start-Sleep -Milliseconds 500',
     '  }',
+    '}',
+    '',
+    'if ($doRestartDesktop -and $desktopWasRunning -and (Test-Path -LiteralPath $desktopExe)) {',
+    '  try {',
+    '    Start-Process -FilePath $desktopExe -WorkingDirectory $repoRoot',
+    '  } catch {}',
     '}',
     '',
     'if ($doRestartAg) {',
@@ -350,6 +450,7 @@ export function buildUnixRestartScript({
   restartDaemon = true,
   restartAntigravity = true,
   antigravityExe = null,
+  dataDir = null,
   delayMs = RESTART_DELAY_MS,
 } = {}) {
   const resolvedRoot = path.resolve(repoRoot || DEFAULT_REPO_ROOT);
@@ -358,6 +459,10 @@ export function buildUnixRestartScript({
   const studioScript = path.join(resolvedRoot, 'cli', 'studio.mjs');
   const sleepSec = (Math.max(100, Math.min(10000, Number(delayMs) || RESTART_DELAY_MS)) / 1000).toFixed(2);
   const safePid = Number.isInteger(Number(oldDaemonPid)) && Number(oldDaemonPid) > 0 ? Number(oldDaemonPid) : 0;
+  const defaultDataDir = path.join(resolvedRoot, '.atelier-data');
+  const resolvedDataDir = dataDir ? path.resolve(String(dataDir)) : '';
+  const customDataDir =
+    resolvedDataDir && resolvedDataDir !== defaultDataDir ? resolvedDataDir : '';
 
   return [
     '#!/usr/bin/env sh',
@@ -368,9 +473,13 @@ export function buildUnixRestartScript({
     `SILENT_SH=${escapeShSingle(silentSh)}`,
     `DUAL_SH=${escapeShSingle(dualSh)}`,
     `AG_EXE=${escapeShSingle(antigravityExe || '')}`,
+    `CUSTOM_DATA_DIR=${escapeShSingle(customDataDir)}`,
     `OLD_PID=${safePid}`,
     `DO_DAEMON=${restartDaemon ? '1' : '0'}`,
     `DO_AG=${restartAntigravity ? '1' : '0'}`,
+    'if [ -n "$CUSTOM_DATA_DIR" ]; then',
+    '  export ATELIER_DATA_DIR="$CUSTOM_DATA_DIR"',
+    'fi',
     'if [ "$DO_AG" = "1" ]; then',
     '  pkill -TERM -i antigravity >/dev/null 2>&1 || true',
     '  sleep 1',
@@ -378,7 +487,15 @@ export function buildUnixRestartScript({
     'if [ "$DO_DAEMON" = "1" ]; then',
     '  if [ "$OLD_PID" -gt 0 ]; then',
     '    kill -TERM "$OLD_PID" >/dev/null 2>&1 || true',
-    '    sleep 0.4',
+    '    WAIT_TRIES=0',
+    '    while kill -0 "$OLD_PID" >/dev/null 2>&1 && [ "$WAIT_TRIES" -lt 20 ]; do',
+    '      sleep 0.15',
+    '      WAIT_TRIES=$((WAIT_TRIES + 1))',
+    '    done',
+    '    if kill -0 "$OLD_PID" >/dev/null 2>&1; then',
+    '      kill -KILL "$OLD_PID" >/dev/null 2>&1 || true',
+    '      sleep 0.2',
+    '    fi',
     '  fi',
     '  if [ -f "$SILENT_SH" ]; then',
     '    sh "$SILENT_SH" >/dev/null 2>&1 || true',
@@ -394,8 +511,19 @@ export function buildUnixRestartScript({
     '    else',
     '      sh "$DUAL_SH" >/dev/null 2>&1 || true',
     '    fi',
-    '  elif [ -n "$AG_EXE" ] && [ -x "$AG_EXE" ]; then',
-    '    nohup "$AG_EXE" --remote-debugging-port=0 >/dev/null 2>&1 </dev/null &',
+    '  elif [ -n "$AG_EXE" ]; then',
+    '    case "$AG_EXE" in',
+    '      *.app)',
+    '        if command -v open >/dev/null 2>&1; then',
+    '          open -a "$AG_EXE" --args --remote-debugging-port=0 >/dev/null 2>&1 || true',
+    '        fi',
+    '        ;;',
+    '      *)',
+    '        if [ -x "$AG_EXE" ]; then',
+    '          nohup "$AG_EXE" --remote-debugging-port=0 >/dev/null 2>&1 </dev/null &',
+    '        fi',
+    '        ;;',
+    '    esac',
     '  fi',
     'fi',
     'rm -f "$0" >/dev/null 2>&1 || true',
@@ -412,6 +540,15 @@ function isPathInsideOrEqual(targetPath, baseDir) {
     return t === b || t.startsWith(b + path.sep);
   }
   return resolvedTarget === resolvedBase || resolvedTarget.startsWith(resolvedBase + path.sep);
+}
+
+function isSafeRepoRelativeFile(relPath) {
+  if (typeof relPath !== 'string' || !relPath.trim()) return false;
+  const norm = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!norm || norm.includes('..') || norm.startsWith('/')) return false;
+  const topSegment = norm.split('/')[0];
+  if (PRESERVED_TOP_LEVEL_ENTRIES.has(topSegment)) return false;
+  return true;
 }
 
 function readGitHeadShaSync(repoRoot) {
@@ -470,24 +607,76 @@ function readInstalledCommitFileSync(dataDir) {
   }
 }
 
-function readPackageVersionSync(repoRoot) {
-  try {
-    const pkgPath = path.join(repoRoot, 'package.json');
-    if (!fs.existsSync(pkgPath)) return null;
-    const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-    if (parsed && typeof parsed.version === 'string' && parsed.version.trim()) {
-      return parsed.version.trim();
+function writeInstalledCommitFileSync(dataDir, sha) {
+  const commitPath = path.join(dataDir, 'installed-commit.txt');
+  if (sha) {
+    fs.mkdirSync(dataDir, { recursive: true });
+    atomicWriteFile(commitPath, `${sha}\n`);
+  } else {
+    try {
+      fs.rmSync(commitPath, { force: true });
+    } catch {
+      // Non-fatal
     }
-    return null;
-  } catch {
-    return null;
   }
 }
 
-function copyTreeSafely(srcRoot, destRoot, { skipTopLevel = PRESERVED_TOP_LEVEL_ENTRIES, skipDirPath = null } = {}) {
+function collectManagedRelativeFiles(
+  srcRoot,
+  destRoot,
+  { skipTopLevel = PRESERVED_TOP_LEVEL_ENTRIES, skipDirPath = null } = {}
+) {
   const resolvedSrcRoot = path.resolve(srcRoot);
   const resolvedDestRoot = path.resolve(destRoot);
   const resolvedSkipDir = skipDirPath ? path.resolve(skipDirPath) : null;
+  const files = [];
+
+  const walk = (currentSrc, currentDest, depth) => {
+    const entries = fs.readdirSync(currentSrc, { withFileTypes: true });
+    for (const entry of entries) {
+      if (depth === 0 && skipTopLevel.has(entry.name)) {
+        continue;
+      }
+      const nextSrc = path.join(currentSrc, entry.name);
+      const nextDest = path.join(currentDest, entry.name);
+
+      if (!isPathInsideOrEqual(nextSrc, resolvedSrcRoot) || !isPathInsideOrEqual(nextDest, resolvedDestRoot)) {
+        continue;
+      }
+      if (resolvedSkipDir && isPathInsideOrEqual(nextDest, resolvedSkipDir)) {
+        continue;
+      }
+
+      const lstat = fs.lstatSync(nextSrc);
+      if (lstat.isSymbolicLink()) {
+        continue;
+      }
+
+      if (lstat.isDirectory()) {
+        walk(nextSrc, nextDest, depth + 1);
+      } else if (lstat.isFile()) {
+        const rel = path.relative(resolvedSrcRoot, nextSrc).replace(/\\/g, '/');
+        if (isSafeRepoRelativeFile(rel)) {
+          files.push(rel);
+        }
+      }
+    }
+  };
+
+  walk(resolvedSrcRoot, resolvedDestRoot, 0);
+  files.sort();
+  return files;
+}
+
+function copyTreeSafely(
+  srcRoot,
+  destRoot,
+  { skipTopLevel = PRESERVED_TOP_LEVEL_ENTRIES, skipDirPath = null, copyFileImpl = null } = {}
+) {
+  const resolvedSrcRoot = path.resolve(srcRoot);
+  const resolvedDestRoot = path.resolve(destRoot);
+  const resolvedSkipDir = skipDirPath ? path.resolve(skipDirPath) : null;
+  const copyFn = typeof copyFileImpl === 'function' ? copyFileImpl : fs.copyFileSync;
   let copiedFiles = 0;
   const skippedLocked = [];
 
@@ -519,7 +708,7 @@ function copyTreeSafely(srcRoot, destRoot, { skipTopLevel = PRESERVED_TOP_LEVEL_
       } else if (lstat.isFile()) {
         fs.mkdirSync(path.dirname(nextDest), { recursive: true });
         try {
-          fs.copyFileSync(nextSrc, nextDest);
+          copyFn(nextSrc, nextDest);
           copiedFiles++;
         } catch (err) {
           // If an executable in dist/ is currently locked in use, skip non-fatally;
@@ -543,6 +732,26 @@ function copyTreeSafely(srcRoot, destRoot, { skipTopLevel = PRESERVED_TOP_LEVEL_
   return { copiedFiles, skippedLocked };
 }
 
+function pruneEmptyParentDirs(filePath, repoRoot, skipDirPath = null) {
+  const resolvedRepoRoot = path.resolve(repoRoot);
+  const resolvedSkipDir = skipDirPath ? path.resolve(skipDirPath) : null;
+  let dir = path.dirname(path.resolve(filePath));
+  while (
+    dir !== resolvedRepoRoot &&
+    isPathInsideOrEqual(dir, resolvedRepoRoot) &&
+    !(resolvedSkipDir && isPathInsideOrEqual(dir, resolvedSkipDir))
+  ) {
+    try {
+      const entries = fs.readdirSync(dir);
+      if (entries.length > 0) break;
+      fs.rmdirSync(dir);
+      dir = path.dirname(dir);
+    } catch {
+      break;
+    }
+  }
+}
+
 export class AutoUpdater extends EventEmitter {
   static compareSemver(a, b) {
     return compareSemver(a, b);
@@ -557,6 +766,7 @@ export class AutoUpdater extends EventEmitter {
     dataDir = null,
     branch = DEFAULT_BRANCH,
     repoSlug = REPO_SLUG,
+    channel = undefined,
     autoUpdate = true,
     checkIntervalMs = DEFAULT_CHECK_INTERVAL_MS,
     initialCheckDelayMs = INITIAL_CHECK_DELAY_MS,
@@ -568,6 +778,7 @@ export class AutoUpdater extends EventEmitter {
     execImpl = null,
     spawnImpl = null,
     buildBinaryImpl = null,
+    copyFileImpl = null,
     platform = process.platform,
     env = process.env,
     nowImpl = null,
@@ -626,6 +837,7 @@ export class AutoUpdater extends EventEmitter {
     this._execImpl = typeof execImpl === 'function' ? execImpl : null;
     this._spawnImpl = typeof spawnImpl === 'function' ? spawnImpl : spawn;
     this._buildBinaryImpl = typeof buildBinaryImpl === 'function' ? buildBinaryImpl : null;
+    this._copyFileImpl = typeof copyFileImpl === 'function' ? copyFileImpl : null;
     this.platform = platform || process.platform;
     this.env = env || process.env;
     this._now = typeof nowImpl === 'function' ? nowImpl : () => Date.now();
@@ -642,11 +854,21 @@ export class AutoUpdater extends EventEmitter {
     this._stopped = false;
 
     const initialMode = this.detectInstallMode();
-    const initialVersion = readPackageVersionSync(this.repoRoot);
+    const initialVersion = readLocalVersionSync(this.repoRoot);
     const initialSha =
       initialMode === 'git'
         ? readGitHeadShaSync(this.repoRoot) || readInstalledCommitFileSync(this.dataDir)
         : readInstalledCommitFileSync(this.dataDir);
+
+    const persisted = this._loadPersistedState();
+    this.channel = channel !== undefined ? sanitizeChannel(channel) : persisted.channel || 'latest';
+    this._etags = persisted.etags || {};
+    this._managedFiles = persisted.managedFiles || [];
+    this._skippedVersion = persisted.skippedVersion || null;
+    this._rollback = this._validateRollbackRecord(persisted.rollback);
+    this._lastUpdate = persisted.lastUpdate || null;
+
+    const initialJustUpdated = this._resolveActiveJustUpdated(this._lastUpdate, initialVersion, initialSha);
 
     this._status = {
       currentVersion: initialVersion,
@@ -662,10 +884,163 @@ export class AutoUpdater extends EventEmitter {
       state: 'idle',
       progress: 0,
       error: null,
-      lastCheckedAt: null,
+      lastCheckedAt: persisted.lastCheckedAt || null,
       autoUpdate: this.autoUpdate,
       installMode: initialMode,
+      stage: null,
+      downloadedBytes: 0,
+      totalBytes: null,
+      channel: this.channel,
+      canRollback: Boolean(this._rollback),
+      rollbackInfo: this._toPublicRollbackInfo(this._rollback),
+      skippedVersion: this._skippedVersion,
+      isSkipped: false,
+      justUpdated: initialJustUpdated,
+      rateLimitResetAt: null,
+      dirtyFiles: [],
     };
+  }
+
+  _getStateFilePath() {
+    return path.join(this.dataDir, 'update-state.json');
+  }
+
+  _validateRollbackRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const mode = raw.mode === 'git' ? 'git' : raw.mode === 'zip' ? 'zip' : null;
+    if (!mode) return null;
+    if (mode === 'git') {
+      const prevSha = normalizeSha(raw.previousSha);
+      if (!prevSha) return null;
+      return {
+        mode: 'git',
+        previousVersion: typeof raw.previousVersion === 'string' ? raw.previousVersion : null,
+        previousSha: prevSha,
+        targetVersion: typeof raw.targetVersion === 'string' ? raw.targetVersion : null,
+        targetSha: normalizeSha(raw.targetSha),
+        backupDir: null,
+        createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : null,
+      };
+    }
+    const backupDir = typeof raw.backupDir === 'string' && raw.backupDir.trim() ? path.resolve(raw.backupDir) : null;
+    if (!backupDir || !isPathInsideOrEqual(backupDir, this.dataDir)) return null;
+    try {
+      if (!fs.existsSync(backupDir) || !fs.existsSync(path.join(backupDir, 'manifest.json'))) {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+    return {
+      mode: 'zip',
+      previousVersion: typeof raw.previousVersion === 'string' ? raw.previousVersion : null,
+      previousSha: normalizeSha(raw.previousSha),
+      targetVersion: typeof raw.targetVersion === 'string' ? raw.targetVersion : null,
+      targetSha: normalizeSha(raw.targetSha),
+      backupDir,
+      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : null,
+    };
+  }
+
+  _toPublicRollbackInfo(rollback) {
+    if (!rollback) return null;
+    return {
+      mode: rollback.mode,
+      previousVersion: rollback.previousVersion ?? null,
+      previousSha: rollback.previousSha ?? null,
+      createdAt: rollback.createdAt ?? null,
+    };
+  }
+
+  _resolveActiveJustUpdated(lastUpdate, currentVersion, currentSha) {
+    if (!lastUpdate || typeof lastUpdate !== 'object' || lastUpdate.acknowledged) return null;
+    const toVer = typeof lastUpdate.toVersion === 'string' ? lastUpdate.toVersion : null;
+    const toSha = normalizeSha(lastUpdate.toSha);
+    const matchesSha = Boolean(toSha && currentSha && toSha.toLowerCase() === currentSha.toLowerCase());
+    const matchesVer = Boolean(toVer && currentVersion && toVer === currentVersion);
+    if (!matchesSha && !matchesVer) return null;
+    return {
+      fromVersion: typeof lastUpdate.fromVersion === 'string' ? lastUpdate.fromVersion : null,
+      toVersion: toVer,
+      fromSha: normalizeSha(lastUpdate.fromSha),
+      toSha,
+      appliedAt: typeof lastUpdate.appliedAt === 'string' ? lastUpdate.appliedAt : null,
+    };
+  }
+
+  _loadPersistedState() {
+    const fallback = {
+      channel: 'latest',
+      lastCheckedAt: null,
+      skippedVersion: null,
+      etags: {},
+      managedFiles: [],
+      rollback: null,
+      lastUpdate: null,
+    };
+    const statePath = this._getStateFilePath();
+    try {
+      if (!fs.existsSync(statePath)) return fallback;
+      const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+      if (!parsed || typeof parsed !== 'object') return fallback;
+
+      const etags = {};
+      if (parsed.etags && typeof parsed.etags === 'object' && !Array.isArray(parsed.etags)) {
+        for (const [url, entry] of Object.entries(parsed.etags)) {
+          if (
+            typeof url === 'string' &&
+            url.startsWith('https://') &&
+            entry &&
+            typeof entry === 'object' &&
+            typeof entry.etag === 'string'
+          ) {
+            etags[url] = {
+              etag: entry.etag,
+              data: entry.data ?? null,
+              savedAt: Number(entry.savedAt) || 0,
+            };
+          }
+        }
+      }
+
+      const managedFiles = Array.isArray(parsed.managedFiles)
+        ? parsed.managedFiles.filter((p) => isSafeRepoRelativeFile(p))
+        : [];
+
+      return {
+        channel: sanitizeChannel(parsed.channel),
+        lastCheckedAt: typeof parsed.lastCheckedAt === 'string' ? parsed.lastCheckedAt : null,
+        skippedVersion:
+          typeof parsed.skippedVersion === 'string' && parsed.skippedVersion.trim()
+            ? parsed.skippedVersion.trim()
+            : null,
+        etags,
+        managedFiles,
+        rollback: parsed.rollback && typeof parsed.rollback === 'object' ? parsed.rollback : null,
+        lastUpdate: parsed.lastUpdate && typeof parsed.lastUpdate === 'object' ? parsed.lastUpdate : null,
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  _savePersistedState() {
+    try {
+      const statePath = this._getStateFilePath();
+      const payload = {
+        version: 1,
+        channel: this.channel,
+        lastCheckedAt: this._status.lastCheckedAt || null,
+        skippedVersion: this._skippedVersion || null,
+        etags: this._etags || {},
+        managedFiles: Array.isArray(this._managedFiles) ? this._managedFiles : [],
+        rollback: this._rollback || null,
+        lastUpdate: this._lastUpdate || null,
+      };
+      atomicWriteFile(statePath, `${JSON.stringify(payload, null, 2)}\n`);
+    } catch {
+      // Non-fatal persistence error (e.g., read-only test fixture)
+    }
   }
 
   detectInstallMode() {
@@ -694,13 +1069,33 @@ export class AutoUpdater extends EventEmitter {
       lastCheckedAt: this._status.lastCheckedAt,
       autoUpdate: this._status.autoUpdate,
       installMode: this._status.installMode,
+      stage: this._status.stage,
+      downloadedBytes: this._status.downloadedBytes,
+      totalBytes: this._status.totalBytes,
+      channel: this._status.channel,
+      canRollback: Boolean(this._status.canRollback),
+      rollbackInfo: this._status.rollbackInfo ? { ...this._status.rollbackInfo } : null,
+      skippedVersion: this._status.skippedVersion,
+      isSkipped: Boolean(this._status.isSkipped),
+      justUpdated: this._status.justUpdated ? { ...this._status.justUpdated } : null,
+      rateLimitResetAt: this._status.rateLimitResetAt,
+      dirtyFiles: Array.isArray(this._status.dirtyFiles) ? [...this._status.dirtyFiles] : [],
     };
   }
 
   _updateStatus(patch, { emit = true } = {}) {
     let changed = false;
     for (const [key, value] of Object.entries(patch)) {
-      if (Object.prototype.hasOwnProperty.call(this._status, key) && this._status[key] !== value) {
+      if (!Object.prototype.hasOwnProperty.call(this._status, key)) continue;
+      const prev = this._status[key];
+      const isSame =
+        prev === value ||
+        (prev &&
+          value &&
+          typeof prev === 'object' &&
+          typeof value === 'object' &&
+          JSON.stringify(prev) === JSON.stringify(value));
+      if (!isSame) {
         this._status[key] = value;
         changed = true;
       }
@@ -711,6 +1106,46 @@ export class AutoUpdater extends EventEmitter {
     return changed;
   }
 
+  _getUpdateCandidateId(status = this._status) {
+    if (!status) return null;
+    if (typeof status.latestTag === 'string' && status.latestTag.trim()) {
+      return status.latestTag.trim();
+    }
+    if (
+      typeof status.latestVersion === 'string' &&
+      status.latestVersion.trim() &&
+      status.latestVersion.trim() !== status.currentVersion
+    ) {
+      return status.latestVersion.trim();
+    }
+    if (typeof status.latestSha === 'string' && status.latestSha.trim()) {
+      return status.latestSha.trim();
+    }
+    return null;
+  }
+
+  _matchesSkippedVersion(status, skipped) {
+    if (!skipped || !status) return false;
+    const normSkip = String(skipped).trim();
+    if (!normSkip) return false;
+    const skipLower = normSkip.toLowerCase();
+    const skipSemver = parseSemver(normSkip)?.normalized || null;
+
+    const candidates = [status.latestTag, status.latestVersion, status.latestSha].filter(Boolean);
+    for (const c of candidates) {
+      const cStr = String(c).trim();
+      if (cStr.toLowerCase() === skipLower) return true;
+      if (skipSemver) {
+        const cSemver = parseSemver(cStr)?.normalized || null;
+        if (cSemver && cSemver === skipSemver) return true;
+      }
+      if (SHA_RE.test(skipLower) && SHA_RE.test(cStr) && (cStr.toLowerCase().startsWith(skipLower) || skipLower.startsWith(cStr.toLowerCase()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   setAutoUpdate(enabled) {
     const next = Boolean(enabled);
     this.autoUpdate = next;
@@ -719,6 +1154,7 @@ export class AutoUpdater extends EventEmitter {
       changed &&
       next &&
       this._status.updateAvailable &&
+      !this._status.isSkipped &&
       !this._status.restartRequired &&
       !this._autoApplying &&
       !this._applyInFlight &&
@@ -726,6 +1162,68 @@ export class AutoUpdater extends EventEmitter {
     ) {
       this._scheduleBackgroundAutoApply();
     }
+    return this.getStatus();
+  }
+
+  setChannel(channel) {
+    const next = sanitizeChannel(channel);
+    const changed = next !== this.channel;
+    this.channel = next;
+    if (changed) {
+      this._lastCheckMs = 0;
+    }
+    this._savePersistedState();
+    this._updateStatus({ channel: next }, { emit: true });
+    return this.getStatus();
+  }
+
+  skipUpdate(identifier = null) {
+    const target =
+      typeof identifier === 'string' && identifier.trim()
+        ? identifier.trim()
+        : this._getUpdateCandidateId();
+    if (!target) {
+      return this.getStatus();
+    }
+    this._skippedVersion = target;
+    const isSkipped = Boolean(
+      this._status.updateAvailable && this._matchesSkippedVersion(this._status, target)
+    );
+    this._savePersistedState();
+    this._updateStatus(
+      { skippedVersion: target, isSkipped },
+      { emit: true }
+    );
+    return this.getStatus();
+  }
+
+  clearSkippedUpdate() {
+    this._skippedVersion = null;
+    this._savePersistedState();
+    const changed = this._updateStatus(
+      { skippedVersion: null, isSkipped: false },
+      { emit: true }
+    );
+    if (
+      changed &&
+      this.autoUpdate &&
+      this._status.updateAvailable &&
+      !this._status.restartRequired &&
+      !this._autoApplying &&
+      !this._applyInFlight &&
+      !this._stopped
+    ) {
+      this._scheduleBackgroundAutoApply();
+    }
+    return this.getStatus();
+  }
+
+  acknowledgeUpdate() {
+    if (this._lastUpdate) {
+      this._lastUpdate = { ...this._lastUpdate, acknowledged: true };
+    }
+    this._savePersistedState();
+    this._updateStatus({ justUpdated: null }, { emit: true });
     return this.getStatus();
   }
 
@@ -754,7 +1252,7 @@ export class AutoUpdater extends EventEmitter {
 
   async _readLocalState() {
     const installMode = this.detectInstallMode();
-    const currentVersion = readPackageVersionSync(this.repoRoot);
+    const currentVersion = readLocalVersionSync(this.repoRoot);
     let currentSha = null;
 
     if (installMode === 'git') {
@@ -800,26 +1298,104 @@ export class AutoUpdater extends EventEmitter {
     return parseDirtyTrackedFiles(stdout);
   }
 
+  async _gitLsRemoteBranchSha() {
+    try {
+      const { stdout } = await this._runExec(
+        'git',
+        ['-C', this.repoRoot, 'ls-remote', 'origin', `refs/heads/${this.branch}`],
+        { timeout: 6000 }
+      );
+      const firstLine = String(stdout || '').split(/\r?\n/).find(Boolean) || '';
+      const shaToken = firstLine.trim().split(/\s+/)[0];
+      return normalizeSha(shaToken);
+    } catch {
+      return null;
+    }
+  }
+
   async _fetchJson(url, { accept = 'application/vnd.github+json', allow404 = false } = {}) {
+    const headers = {
+      'User-Agent': USER_AGENT,
+      Accept: accept,
+    };
+
+    const token = String(this.env?.GITHUB_TOKEN || this.env?.GH_TOKEN || '').trim();
+    if (token) {
+      try {
+        const parsedUrl = new URL(url);
+        if (parsedUrl.hostname === 'api.github.com') {
+          headers.Authorization = `Bearer ${token}`;
+        }
+      } catch {
+        // Ignore malformed URL
+      }
+    }
+
+    const cachedEtag = this._etags?.[url];
+    if (cachedEtag && typeof cachedEtag.etag === 'string' && cachedEtag.etag) {
+      headers['If-None-Match'] = cachedEtag.etag;
+    }
+
     const res = await this._fetchImpl(url, {
       method: 'GET',
-      headers: {
-        'User-Agent': USER_AGENT,
-        Accept: accept,
-      },
+      headers,
       signal: AbortSignal.timeout(this.fetchTimeoutMs),
     });
+
+    if (res.status === 304 && cachedEtag && cachedEtag.data !== undefined) {
+      return { ok: true, notFound: false, fromCache: true, data: cachedEtag.data };
+    }
+
     if (allow404 && res.status === 404) {
       return { ok: true, notFound: true, data: null };
     }
+
+    if (res.status === 403 || res.status === 429) {
+      const rlRemaining = res.headers?.get?.('x-ratelimit-remaining');
+      const rlResetRaw = res.headers?.get?.('x-ratelimit-reset');
+      const retryAfterRaw = res.headers?.get?.('retry-after');
+      const isRateLimited =
+        res.status === 429 ||
+        rlRemaining === '0' ||
+        Boolean(rlResetRaw) ||
+        Boolean(retryAfterRaw);
+      if (isRateLimited) {
+        let resetAt = null;
+        if (rlResetRaw && /^\d+$/.test(rlResetRaw.trim())) {
+          resetAt = new Date(Number(rlResetRaw.trim()) * 1000).toISOString();
+        } else if (retryAfterRaw && /^\d+$/.test(retryAfterRaw.trim())) {
+          resetAt = new Date(this._now() + Number(retryAfterRaw.trim()) * 1000).toISOString();
+        }
+        const err = new Error(
+          resetAt
+            ? `GitHub API rate limit exceeded (resets at ${resetAt})`
+            : 'GitHub API rate limit exceeded'
+        );
+        err.code = 'RATE_LIMITED';
+        err.status = res.status;
+        err.resetAt = resetAt;
+        throw err;
+      }
+    }
+
     if (!res.ok) {
       throw new Error(`HTTP ${res.status} fetching ${url}`);
     }
+
     const data = await res.json();
+    const etag = res.headers?.get?.('etag');
+    if (typeof etag === 'string' && etag.trim()) {
+      this._etags[url] = {
+        etag: etag.trim(),
+        data,
+        savedAt: this._now(),
+      };
+    }
+
     return { ok: true, notFound: false, data };
   }
 
-  async _fetchRemoteMetadata() {
+  async _fetchRemoteMetadata({ installMode = null } = {}) {
     const encodedBranch = encodeURIComponent(this.branch);
     const releaseUrl = `https://api.github.com/repos/${this.repoSlug}/releases/latest`;
     const commitUrl = `https://api.github.com/repos/${this.repoSlug}/commits/${encodedBranch}`;
@@ -833,21 +1409,42 @@ export class AutoUpdater extends EventEmitter {
 
     const releaseData =
       releaseRes.status === 'fulfilled' && !releaseRes.value.notFound ? releaseRes.value.data : null;
-    const commitData = commitRes.status === 'fulfilled' ? commitRes.value.data : null;
+    let commitData = commitRes.status === 'fulfilled' ? commitRes.value.data : null;
     const pkgData = pkgRes.status === 'fulfilled' ? pkgRes.value.data : null;
+
+    const rateLimitError =
+      (commitRes.status === 'rejected' && commitRes.reason?.code === 'RATE_LIMITED' && commitRes.reason) ||
+      (releaseRes.status === 'rejected' && releaseRes.reason?.code === 'RATE_LIMITED' && releaseRes.reason) ||
+      null;
+
+    if (!commitData && installMode === 'git') {
+      const lsSha = await this._gitLsRemoteBranchSha();
+      if (lsSha) {
+        commitData = {
+          sha: lsSha,
+          html_url: `https://github.com/${this.repoSlug}/commit/${lsSha.slice(0, 7)}`,
+          commit: null,
+        };
+      }
+    }
 
     const anySucceeded =
       (releaseRes.status === 'fulfilled' && !releaseRes.value.notFound) ||
-      commitRes.status === 'fulfilled' ||
+      Boolean(commitData) ||
       pkgRes.status === 'fulfilled';
 
     if (!anySucceeded) {
       const firstErr =
+        rateLimitError ||
         (commitRes.status === 'rejected' && commitRes.reason) ||
         (pkgRes.status === 'rejected' && pkgRes.reason) ||
         (releaseRes.status === 'rejected' && releaseRes.reason) ||
         new Error('Unable to reach GitHub update endpoints');
       throw firstErr;
+    }
+
+    if (rateLimitError && !commitData && !releaseData) {
+      throw rateLimitError;
     }
 
     const latestTag =
@@ -860,7 +1457,9 @@ export class AutoUpdater extends EventEmitter {
       pkgData && typeof pkgData.version === 'string' ? parseSemver(pkgData.version) : null;
 
     let latestVersion = null;
-    if (tagSemver && pkgSemver) {
+    if (this.channel === 'stable') {
+      latestVersion = tagSemver ? tagSemver.normalized : null;
+    } else if (tagSemver && pkgSemver) {
       latestVersion =
         compareSemver(tagSemver.normalized, pkgSemver.normalized) >= 0
           ? tagSemver.normalized
@@ -896,6 +1495,7 @@ export class AutoUpdater extends EventEmitter {
       latestVersion,
       latestSha,
       latestTag,
+      tagVersion: tagSemver ? tagSemver.normalized : null,
       releaseUrl: htmlUrl,
       releaseNotes,
       publishedAt,
@@ -903,12 +1503,24 @@ export class AutoUpdater extends EventEmitter {
   }
 
   _scheduleBackgroundAutoApply() {
-    if (this._stopped || this._autoApplying || this._applyInFlight || this._autoApplyTimer) {
+    if (
+      this._stopped ||
+      this._autoApplying ||
+      this._applyInFlight ||
+      this._autoApplyTimer ||
+      this._status.isSkipped
+    ) {
       return;
     }
     this._autoApplyTimer = setTimeout(() => {
       this._autoApplyTimer = null;
-      if (this._stopped || !this.autoUpdate || !this._status.updateAvailable || this._autoApplying) {
+      if (
+        this._stopped ||
+        !this.autoUpdate ||
+        !this._status.updateAvailable ||
+        this._status.isSkipped ||
+        this._autoApplying
+      ) {
         return;
       }
       this._backgroundApplyPromise = this._runBackgroundAutoApply().finally(() => {
@@ -919,7 +1531,13 @@ export class AutoUpdater extends EventEmitter {
   }
 
   async _runBackgroundAutoApply() {
-    if (this._stopped || !this.autoUpdate || !this._status.updateAvailable || this._autoApplying) {
+    if (
+      this._stopped ||
+      !this.autoUpdate ||
+      !this._status.updateAvailable ||
+      this._status.isSkipped ||
+      this._autoApplying
+    ) {
       return null;
     }
     if (this._applyInFlight) return null;
@@ -983,30 +1601,47 @@ export class AutoUpdater extends EventEmitter {
         currentVersion: local.currentVersion,
         currentSha: local.currentSha,
         state: 'checking',
+        stage: 'checking',
         progress: 0,
+        downloadedBytes: 0,
+        totalBytes: null,
         error: null,
+        dirtyFiles: [],
       });
 
       try {
-        const remote = await this._fetchRemoteMetadata();
-        const semverAhead = Boolean(
+        const remote = await this._fetchRemoteMetadata({ installMode: local.installMode });
+        let semverAhead = Boolean(
           remote.latestVersion &&
             local.currentVersion &&
             compareSemver(remote.latestVersion, local.currentVersion) > 0
         );
 
         let shaAhead = false;
-        if (
-          !semverAhead &&
-          remote.latestSha &&
-          local.currentSha &&
-          remote.latestSha.toLowerCase() !== local.currentSha.toLowerCase()
-        ) {
-          if (local.installMode === 'git') {
-            const isAncestor = await this._isCommitAncestorOfHead(remote.latestSha);
-            shaAhead = !isAncestor;
-          } else {
-            shaAhead = true;
+        if (this.channel === 'latest') {
+          if (
+            !semverAhead &&
+            remote.latestSha &&
+            local.currentSha &&
+            remote.latestSha.toLowerCase() !== local.currentSha.toLowerCase()
+          ) {
+            if (local.installMode === 'git') {
+              const isAncestor = await this._isCommitAncestorOfHead(remote.latestSha);
+              shaAhead = !isAncestor;
+            } else {
+              shaAhead = true;
+            }
+          }
+
+          // Infinite-loop & local-ahead guard: if local HEAD already equals or contains remote SHA, suppress update
+          if (remote.latestSha && local.currentSha) {
+            if (remote.latestSha.toLowerCase() === local.currentSha.toLowerCase()) {
+              semverAhead = false;
+              shaAhead = false;
+            } else if (local.installMode === 'git' && (await this._isCommitAncestorOfHead(remote.latestSha))) {
+              semverAhead = false;
+              shaAhead = false;
+            }
           }
         }
 
@@ -1014,11 +1649,31 @@ export class AutoUpdater extends EventEmitter {
         const checkedAt = new Date(this._now()).toISOString();
         this._lastCheckMs = this._now();
 
+        const effectiveLatestVersion = remote.latestVersion ?? local.currentVersion;
+        let isSkipped = false;
+        if (updateAvailable && this._skippedVersion) {
+          if (
+            this._matchesSkippedVersion(
+              {
+                latestTag: remote.latestTag,
+                latestVersion: effectiveLatestVersion,
+                latestSha: remote.latestSha,
+              },
+              this._skippedVersion
+            )
+          ) {
+            isSkipped = true;
+          } else {
+            // A newer update superseded the skipped version
+            this._skippedVersion = null;
+          }
+        }
+
         this._updateStatus({
           installMode: local.installMode,
           currentVersion: local.currentVersion,
           currentSha: local.currentSha,
-          latestVersion: remote.latestVersion ?? local.currentVersion,
+          latestVersion: effectiveLatestVersion,
           latestSha: remote.latestSha,
           latestTag: remote.latestTag,
           releaseUrl: remote.releaseUrl,
@@ -1026,22 +1681,36 @@ export class AutoUpdater extends EventEmitter {
           publishedAt: remote.publishedAt,
           updateAvailable,
           state: updateAvailable ? 'available' : 'up-to-date',
+          stage: null,
           progress: 0,
+          downloadedBytes: 0,
+          totalBytes: null,
           error: null,
+          rateLimitResetAt: null,
+          dirtyFiles: [],
+          skippedVersion: this._skippedVersion,
+          isSkipped,
           lastCheckedAt: checkedAt,
         });
 
-        if (this.autoUpdate && updateAvailable && !this._autoApplying && !this._stopped) {
+        this._savePersistedState();
+
+        if (this.autoUpdate && updateAvailable && !isSkipped && !this._autoApplying && !this._stopped) {
           this._scheduleBackgroundAutoApply();
         }
 
         return this.getStatus();
       } catch (err) {
         const message = sanitizeErrorMessage(err);
+        const rateLimitResetAt = err?.code === 'RATE_LIMITED' ? err.resetAt || null : null;
         this._updateStatus({
           state: 'error',
+          stage: null,
           progress: 0,
+          downloadedBytes: 0,
+          totalBytes: null,
           error: message,
+          rateLimitResetAt,
           lastCheckedAt: new Date(this._now()).toISOString(),
         });
         return this.getStatus();
@@ -1066,8 +1735,10 @@ export class AutoUpdater extends EventEmitter {
       const errorMsg = `Local git repository has uncommitted tracked changes (${preview}${suffix}). Commit or stash them before updating.`;
       this._updateStatus({
         state: 'error',
+        stage: null,
         progress: 0,
         error: errorMsg,
+        dirtyFiles,
       });
       return {
         ok: false,
@@ -1079,14 +1750,22 @@ export class AutoUpdater extends EventEmitter {
       };
     }
 
-    this._updateStatus({ state: 'downloading', progress: 25, error: null });
+    const beforeState = await this._readLocalState();
+
+    this._updateStatus({
+      state: 'downloading',
+      stage: 'downloading',
+      progress: 25,
+      error: null,
+      dirtyFiles: [],
+    });
     await this._runExec(
       'git',
       ['-C', this.repoRoot, 'fetch', 'origin', this.branch],
       { timeout: 30000 }
     );
 
-    this._updateStatus({ state: 'applying', progress: 60 });
+    this._updateStatus({ state: 'applying', stage: 'applying', progress: 60 });
     try {
       await this._runExec(
         'git',
@@ -1095,7 +1774,7 @@ export class AutoUpdater extends EventEmitter {
       );
     } catch (err) {
       const errorMsg = `Git fast-forward pull failed: ${sanitizeErrorMessage(err)}`;
-      this._updateStatus({ state: 'error', progress: 0, error: errorMsg });
+      this._updateStatus({ state: 'error', stage: null, progress: 0, error: errorMsg });
       return {
         ok: false,
         code: 'GIT_FF_FAILED',
@@ -1106,6 +1785,28 @@ export class AutoUpdater extends EventEmitter {
     }
 
     const updated = await this._readLocalState();
+    const appliedAt = new Date(this._now()).toISOString();
+
+    if (beforeState.currentSha && updated.currentSha && beforeState.currentSha !== updated.currentSha) {
+      this._rollback = {
+        mode: 'git',
+        previousVersion: beforeState.currentVersion,
+        previousSha: beforeState.currentSha,
+        targetVersion: updated.currentVersion,
+        targetSha: updated.currentSha,
+        backupDir: null,
+        createdAt: appliedAt,
+      };
+    }
+    this._lastUpdate = {
+      fromVersion: beforeState.currentVersion,
+      toVersion: updated.currentVersion,
+      fromSha: beforeState.currentSha,
+      toSha: updated.currentSha,
+      appliedAt,
+      acknowledged: false,
+    };
+
     return {
       ok: true,
       installMode: 'git',
@@ -1150,18 +1851,164 @@ export class AutoUpdater extends EventEmitter {
     }
   }
 
+  _createZipBackup(newFiles, staleFiles) {
+    const stamp = `${process.pid}-${this._now()}`;
+    const backupDir = path.join(this.dataDir, 'update-backups', `backup-${stamp}`);
+    const filesRoot = path.join(backupDir, 'files');
+    fs.mkdirSync(filesRoot, { recursive: true });
+
+    const targets = new Set([...newFiles, ...staleFiles]);
+    const backedUpFiles = [];
+    const addedFiles = [];
+
+    for (const rel of targets) {
+      if (!isSafeRepoRelativeFile(rel)) continue;
+      const destFile = path.join(this.repoRoot, ...rel.split('/'));
+      if (!isPathInsideOrEqual(destFile, this.repoRoot) || isPathInsideOrEqual(destFile, this.dataDir)) {
+        continue;
+      }
+      if (!fs.existsSync(destFile)) {
+        if (newFiles.includes(rel)) {
+          addedFiles.push(rel);
+        }
+        continue;
+      }
+      const stat = fs.lstatSync(destFile);
+      if (!stat.isFile() || stat.isSymbolicLink()) continue;
+
+      const backupDest = path.join(filesRoot, ...rel.split('/'));
+      fs.mkdirSync(path.dirname(backupDest), { recursive: true });
+      try {
+        fs.copyFileSync(destFile, backupDest);
+        backedUpFiles.push(rel);
+      } catch (err) {
+        const relLower = rel.toLowerCase();
+        if (
+          (err?.code === 'EBUSY' || err?.code === 'EPERM') &&
+          relLower.startsWith('dist/') &&
+          relLower.endsWith('.exe')
+        ) {
+          // Locked exe skipped non-fatally
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    const manifest = {
+      version: 1,
+      createdAt: new Date(this._now()).toISOString(),
+      backedUpFiles,
+      addedFiles,
+    };
+    atomicWriteFile(path.join(backupDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    return { backupDir, manifest };
+  }
+
+  _restoreZipBackup(backupDir, manifest) {
+    const filesRoot = path.join(backupDir, 'files');
+    const backedUpFiles = Array.isArray(manifest?.backedUpFiles) ? manifest.backedUpFiles : [];
+    const addedFiles = Array.isArray(manifest?.addedFiles) ? manifest.addedFiles : [];
+
+    for (const rel of backedUpFiles) {
+      if (!isSafeRepoRelativeFile(rel)) continue;
+      const srcBackup = path.join(filesRoot, ...rel.split('/'));
+      const destFile = path.join(this.repoRoot, ...rel.split('/'));
+      if (!isPathInsideOrEqual(srcBackup, filesRoot) || !isPathInsideOrEqual(destFile, this.repoRoot)) {
+        continue;
+      }
+      if (!fs.existsSync(srcBackup)) continue;
+      fs.mkdirSync(path.dirname(destFile), { recursive: true });
+      try {
+        fs.copyFileSync(srcBackup, destFile);
+      } catch (err) {
+        const relLower = rel.toLowerCase();
+        if (
+          (err?.code === 'EBUSY' || err?.code === 'EPERM') &&
+          relLower.startsWith('dist/') &&
+          relLower.endsWith('.exe')
+        ) {
+          // Locked exe skipped non-fatally
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    for (const rel of addedFiles) {
+      if (!isSafeRepoRelativeFile(rel)) continue;
+      const destFile = path.join(this.repoRoot, ...rel.split('/'));
+      if (!isPathInsideOrEqual(destFile, this.repoRoot) || isPathInsideOrEqual(destFile, this.dataDir)) {
+        continue;
+      }
+      try {
+        if (fs.existsSync(destFile) && fs.lstatSync(destFile).isFile()) {
+          fs.rmSync(destFile, { force: true });
+          pruneEmptyParentDirs(destFile, this.repoRoot, this.dataDir);
+        }
+      } catch {
+        // Ignore cleanup failure for individual added files
+      }
+    }
+  }
+
+  _pruneOldBackups(keepBackupDir = null) {
+    const backupsRoot = path.join(this.dataDir, 'update-backups');
+    try {
+      if (!fs.existsSync(backupsRoot)) return;
+      const dirs = fs
+        .readdirSync(backupsRoot, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && e.name.startsWith('backup-'))
+        .map((e) => {
+          const full = path.join(backupsRoot, e.name);
+          const stat = fs.statSync(full);
+          return { full, mtimeMs: stat.mtimeMs };
+        })
+        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+      const resolvedKeep = keepBackupDir ? path.resolve(keepBackupDir) : null;
+      let kept = 0;
+      for (const entry of dirs) {
+        if (resolvedKeep && path.resolve(entry.full) === resolvedKeep) {
+          kept++;
+          continue;
+        }
+        if (kept < MAX_BACKUPS_KEPT) {
+          kept++;
+          continue;
+        }
+        fs.rmSync(entry.full, { recursive: true, force: true });
+      }
+    } catch {
+      // Non-fatal backup pruning error
+    }
+  }
+
   async _applyViaZip() {
     const encodedBranch = encodeURIComponent(this.branch);
-    const zipUrl = `https://github.com/${this.repoSlug}/archive/refs/heads/${encodedBranch}.zip`;
+    const useTagZip = this.channel === 'stable' && Boolean(this._status.latestTag);
+    const zipUrl = useTagZip
+      ? `https://github.com/${this.repoSlug}/archive/refs/tags/${encodeURIComponent(this._status.latestTag)}.zip`
+      : `https://github.com/${this.repoSlug}/archive/refs/heads/${encodedBranch}.zip`;
+
     const tmpRoot = path.join(this.dataDir, '.tmp-update');
     const runDir = path.join(tmpRoot, `run-${process.pid}-${this._now()}`);
     const zipPath = path.join(runDir, 'update.zip');
     const extractDir = path.join(runDir, 'extracted');
 
+    const beforeState = await this._readLocalState();
     fs.mkdirSync(runDir, { recursive: true });
 
     try {
-      this._updateStatus({ state: 'downloading', progress: 15, error: null });
+      this._updateStatus({
+        state: 'downloading',
+        stage: 'downloading',
+        progress: 15,
+        downloadedBytes: 0,
+        totalBytes: null,
+        error: null,
+        dirtyFiles: [],
+      });
 
       const res = await this._fetchImpl(zipUrl, {
         method: 'GET',
@@ -1172,14 +2019,72 @@ export class AutoUpdater extends EventEmitter {
         throw new Error(`HTTP ${res.status} downloading update archive`);
       }
 
-      const rawBuf = Buffer.from(await res.arrayBuffer());
+      const contentLengthRaw = res.headers?.get?.('content-length');
+      const parsedTotal =
+        contentLengthRaw && /^\d+$/.test(contentLengthRaw.trim()) ? Number(contentLengthRaw.trim()) : null;
+      const totalBytes = Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : null;
+      if (totalBytes && totalBytes > MAX_ARCHIVE_BYTES) {
+        throw new Error(`Update archive exceeds maximum size limit (${totalBytes} bytes)`);
+      }
+      this._updateStatus({ totalBytes });
+
+      let rawBuf;
+      if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let downloaded = 0;
+        let lastEmitProgress = 15;
+        let lastEmitTime = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          const chunkBuf = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+          downloaded += chunkBuf.length;
+          if (downloaded > MAX_ARCHIVE_BYTES) {
+            try {
+              await reader.cancel?.();
+            } catch {
+              // Ignore stream cancel error
+            }
+            throw new Error(`Update archive exceeds maximum size limit (${MAX_ARCHIVE_BYTES} bytes)`);
+          }
+          chunks.push(chunkBuf);
+          const now = this._now();
+          const computedPct = totalBytes
+            ? Math.min(48, 15 + Math.round((downloaded / totalBytes) * 33))
+            : Math.min(45, 15 + Math.floor(downloaded / (256 * 1024)));
+          if (now - lastEmitTime >= 120 || computedPct - lastEmitProgress >= 4) {
+            lastEmitTime = now;
+            lastEmitProgress = computedPct;
+            this._updateStatus({
+              downloadedBytes: downloaded,
+              totalBytes,
+              progress: computedPct,
+            });
+          }
+        }
+        rawBuf = Buffer.concat(chunks);
+      } else {
+        rawBuf = Buffer.from(await res.arrayBuffer());
+        if (rawBuf.length > MAX_ARCHIVE_BYTES) {
+          throw new Error(`Update archive exceeds maximum size limit (${MAX_ARCHIVE_BYTES} bytes)`);
+        }
+      }
+
+      this._updateStatus({
+        stage: 'verifying',
+        downloadedBytes: rawBuf.length,
+        totalBytes: totalBytes ?? rawBuf.length,
+        progress: 50,
+      });
+
       if (rawBuf.length < 4 || rawBuf[0] !== 0x50 || rawBuf[1] !== 0x4b) {
         throw new Error('Downloaded update archive is empty or not a valid ZIP file');
       }
       fs.writeFileSync(zipPath, rawBuf);
-      this._updateStatus({ progress: 45 });
 
-      this._updateStatus({ state: 'applying', progress: 55 });
+      this._updateStatus({ state: 'applying', stage: 'extracting', progress: 55 });
       await this._extractZip(zipPath, extractDir);
 
       const topEntries = fs.readdirSync(extractDir, { withFileTypes: true });
@@ -1189,15 +2094,77 @@ export class AutoUpdater extends EventEmitter {
           ? path.join(extractDir, topDirs[0].name)
           : extractDir;
 
-      if (!fs.existsSync(path.join(sourceRoot, 'package.json'))) {
+      const extractedPkgPath = path.join(sourceRoot, 'package.json');
+      if (!fs.existsSync(extractedPkgPath)) {
         throw new Error('Extracted update archive is missing package.json');
       }
+      let extractedPkg;
+      try {
+        extractedPkg = JSON.parse(fs.readFileSync(extractedPkgPath, 'utf8'));
+      } catch {
+        throw new Error('Extracted package.json is invalid JSON');
+      }
+      if (!extractedPkg || typeof extractedPkg.version !== 'string' || !extractedPkg.version.trim()) {
+        throw new Error('Extracted package.json is missing a valid version');
+      }
 
-      copyTreeSafely(sourceRoot, this.repoRoot, {
+      const newFiles = collectManagedRelativeFiles(sourceRoot, this.repoRoot, {
         skipTopLevel: PRESERVED_TOP_LEVEL_ENTRIES,
         skipDirPath: this.dataDir,
       });
-      this._updateStatus({ progress: 80 });
+      const newFileSet = new Set(newFiles);
+
+      const staleFiles = [];
+      for (const oldRel of this._managedFiles) {
+        if (!isSafeRepoRelativeFile(oldRel) || newFileSet.has(oldRel)) continue;
+        const oldFull = path.join(this.repoRoot, ...oldRel.split('/'));
+        if (
+          isPathInsideOrEqual(oldFull, this.repoRoot) &&
+          !isPathInsideOrEqual(oldFull, this.dataDir) &&
+          fs.existsSync(oldFull) &&
+          fs.lstatSync(oldFull).isFile()
+        ) {
+          staleFiles.push(oldRel);
+        }
+      }
+
+      this._updateStatus({ stage: 'backing-up', progress: 65 });
+      const { backupDir, manifest } = this._createZipBackup(newFiles, staleFiles);
+
+      this._updateStatus({ stage: 'applying', progress: 75 });
+      try {
+        copyTreeSafely(sourceRoot, this.repoRoot, {
+          skipTopLevel: PRESERVED_TOP_LEVEL_ENTRIES,
+          skipDirPath: this.dataDir,
+          copyFileImpl: this._copyFileImpl,
+        });
+
+        for (const staleRel of staleFiles) {
+          const staleFull = path.join(this.repoRoot, ...staleRel.split('/'));
+          if (
+            isPathInsideOrEqual(staleFull, this.repoRoot) &&
+            !isPathInsideOrEqual(staleFull, this.dataDir) &&
+            fs.existsSync(staleFull)
+          ) {
+            fs.rmSync(staleFull, { force: true });
+            pruneEmptyParentDirs(staleFull, this.repoRoot, this.dataDir);
+          }
+        }
+      } catch (copyErr) {
+        try {
+          this._restoreZipBackup(backupDir, manifest);
+        } catch {
+          // Best-effort restore
+        }
+        try {
+          fs.rmSync(backupDir, { recursive: true, force: true });
+        } catch {
+          // Ignore cleanup
+        }
+        throw new Error(`Rolled back cleanly after apply error: ${sanitizeErrorMessage(copyErr)}`);
+      }
+
+      this._updateStatus({ progress: 85 });
 
       let targetSha = normalizeSha(this._status.latestSha);
       if (!targetSha) {
@@ -1213,12 +2180,33 @@ export class AutoUpdater extends EventEmitter {
       }
 
       if (targetSha) {
-        fs.mkdirSync(this.dataDir, { recursive: true });
-        atomicWriteFile(path.join(this.dataDir, 'installed-commit.txt'), `${targetSha}\n`);
+        writeInstalledCommitFileSync(this.dataDir, targetSha);
       }
 
-      const updatedVersion = readPackageVersionSync(this.repoRoot);
+      const updatedVersion = readLocalVersionSync(this.repoRoot);
       const updatedSha = targetSha || readInstalledCommitFileSync(this.dataDir);
+      const appliedAt = new Date(this._now()).toISOString();
+
+      this._managedFiles = newFiles;
+      this._rollback = {
+        mode: 'zip',
+        previousVersion: beforeState.currentVersion,
+        previousSha: beforeState.currentSha,
+        targetVersion: updatedVersion,
+        targetSha: updatedSha,
+        backupDir,
+        createdAt: appliedAt,
+      };
+      this._lastUpdate = {
+        fromVersion: beforeState.currentVersion,
+        toVersion: updatedVersion,
+        fromSha: beforeState.currentSha,
+        toSha: updatedSha,
+        appliedAt,
+        acknowledged: false,
+      };
+      this._pruneOldBackups(backupDir);
+
       return {
         ok: true,
         installMode: 'zip',
@@ -1282,7 +2270,7 @@ export class AutoUpdater extends EventEmitter {
     }
   }
 
-  _spawnRestartHelper({ restartDaemon, restartAntigravity }) {
+  _spawnRestartHelper({ restartDaemon, restartAntigravity, restartDesktopApp = false }) {
     const antigravityExe = restartAntigravity
       ? resolveAntigravityExecutable({ platform: this.platform, env: this.env })
       : null;
@@ -1296,7 +2284,9 @@ export class AutoUpdater extends EventEmitter {
         oldDaemonPid: process.pid,
         restartDaemon,
         restartAntigravity,
+        restartDesktopApp,
         antigravityExe,
+        dataDir: this.dataDir,
         delayMs: this.restartDelayMs,
         env: this.env,
       });
@@ -1333,6 +2323,7 @@ export class AutoUpdater extends EventEmitter {
       restartDaemon,
       restartAntigravity,
       antigravityExe,
+      dataDir: this.dataDir,
       delayMs: this.restartDelayMs,
     });
     fs.writeFileSync(scriptPath, scriptBody, { encoding: 'utf8', mode: 0o700 });
@@ -1348,6 +2339,7 @@ export class AutoUpdater extends EventEmitter {
   async applyUpdate({
     restartAntigravity = true,
     restartDaemon = true,
+    restartDesktopApp = false,
     dryRun = false,
     force = false,
   } = {}) {
@@ -1372,16 +2364,17 @@ export class AutoUpdater extends EventEmitter {
         ok: true,
         dryRun: true,
         installMode,
+        channel: this.channel,
         cleanWorktree,
         dirtyFiles,
-        wouldRestart: Boolean(restartDaemon || restartAntigravity),
+        wouldRestart: Boolean(restartDaemon || restartAntigravity || restartDesktopApp),
         preservedEntries: Array.from(PRESERVED_TOP_LEVEL_ENTRIES),
         status: this.getStatus(),
       };
     }
 
     const task = (async () => {
-      const restarting = Boolean(restartDaemon || restartAntigravity);
+      const restarting = Boolean(restartDaemon || restartAntigravity || restartDesktopApp);
 
       // Fast path: background auto-update already applied the files on disk,
       // user now clicked Restart to apply cleanly without re-downloading.
@@ -1397,11 +2390,12 @@ export class AutoUpdater extends EventEmitter {
           currentVersion: local.currentVersion,
           currentSha: local.currentSha,
           state: 'restarting',
+          stage: 'restarting',
           progress: 100,
           restartRequired: true,
           error: null,
         });
-        this._spawnRestartHelper({ restartDaemon, restartAntigravity });
+        this._spawnRestartHelper({ restartDaemon, restartAntigravity, restartDesktopApp });
         return {
           ok: true,
           alreadyApplied: true,
@@ -1433,11 +2427,16 @@ export class AutoUpdater extends EventEmitter {
           return applyResult;
         }
 
-        this._updateStatus({ progress: 90 });
+        this._updateStatus({ stage: 'rebuilding', progress: 92 });
         await this._rebuildNativeBinaryBestEffort();
 
-        const updatedVersion = applyResult.updatedVersion ?? readPackageVersionSync(this.repoRoot);
+        const updatedVersion = applyResult.updatedVersion ?? readLocalVersionSync(this.repoRoot);
         const updatedSha = applyResult.updatedSha ?? this._status.currentSha;
+
+        this._skippedVersion = null;
+        this._savePersistedState();
+
+        const justUpdated = this._resolveActiveJustUpdated(this._lastUpdate, updatedVersion, updatedSha);
 
         this._updateStatus({
           installMode: applyResult.installMode || installMode,
@@ -1448,12 +2447,19 @@ export class AutoUpdater extends EventEmitter {
           updateAvailable: false,
           restartRequired: true,
           state: restarting ? 'restarting' : 'up-to-date',
+          stage: restarting ? 'restarting' : null,
           progress: 100,
           error: null,
+          dirtyFiles: [],
+          skippedVersion: null,
+          isSkipped: false,
+          canRollback: Boolean(this._rollback),
+          rollbackInfo: this._toPublicRollbackInfo(this._rollback),
+          justUpdated,
         });
 
         if (restarting) {
-          this._spawnRestartHelper({ restartDaemon, restartAntigravity });
+          this._spawnRestartHelper({ restartDaemon, restartAntigravity, restartDesktopApp });
         }
 
         return {
@@ -1467,7 +2473,10 @@ export class AutoUpdater extends EventEmitter {
         const errorMsg = sanitizeErrorMessage(err);
         this._updateStatus({
           state: 'error',
+          stage: null,
           progress: 0,
+          downloadedBytes: 0,
+          totalBytes: null,
           error: errorMsg,
         });
         return {
@@ -1475,6 +2484,146 @@ export class AutoUpdater extends EventEmitter {
           code: err?.code || 'APPLY_FAILED',
           error: errorMsg,
           installMode,
+          status: this.getStatus(),
+        };
+      }
+    })();
+
+    this._applyInFlight = task;
+    try {
+      return await task;
+    } finally {
+      if (this._applyInFlight === task) {
+        this._applyInFlight = null;
+      }
+    }
+  }
+
+  async rollbackUpdate({
+    restartAntigravity = false,
+    restartDaemon = true,
+    restartDesktopApp = false,
+    force = false,
+  } = {}) {
+    if (this._applyInFlight) {
+      return this._applyInFlight;
+    }
+
+    const rollback = this._validateRollbackRecord(this._rollback);
+    if (!rollback) {
+      return {
+        ok: false,
+        code: 'NO_ROLLBACK_AVAILABLE',
+        error: 'No previous version backup is available to roll back to.',
+        status: this.getStatus(),
+      };
+    }
+
+    const task = (async () => {
+      const restarting = Boolean(restartDaemon || restartAntigravity || restartDesktopApp);
+      try {
+        this._updateStatus({
+          state: 'applying',
+          stage: 'rolling-back',
+          progress: 20,
+          error: null,
+          dirtyFiles: [],
+        });
+
+        if (rollback.mode === 'git') {
+          const dirtyFiles = await this._getDirtyTrackedFiles();
+          if (dirtyFiles.length > 0 && !force) {
+            const errorMsg = `Cannot roll back git repository with uncommitted tracked changes (${dirtyFiles.slice(0, 3).join(', ')}).`;
+            this._updateStatus({
+              state: 'error',
+              stage: null,
+              progress: 0,
+              error: errorMsg,
+              dirtyFiles,
+            });
+            return {
+              ok: false,
+              code: 'DIRTY_WORKTREE',
+              error: errorMsg,
+              dirtyFiles,
+              status: this.getStatus(),
+            };
+          }
+          await this._runExec(
+            'git',
+            ['-C', this.repoRoot, 'cat-file', '-e', `${rollback.previousSha}^{commit}`],
+            { timeout: 5000 }
+          );
+          this._updateStatus({ progress: 55 });
+          await this._runExec(
+            'git',
+            ['-C', this.repoRoot, 'reset', '--hard', rollback.previousSha],
+            { timeout: 15000 }
+          );
+        } else {
+          const manifestPath = path.join(rollback.backupDir, 'manifest.json');
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+          this._updateStatus({ progress: 55 });
+          this._restoreZipBackup(rollback.backupDir, manifest);
+          writeInstalledCommitFileSync(this.dataDir, rollback.previousSha);
+          this._managedFiles = Array.isArray(manifest?.backedUpFiles) ? manifest.backedUpFiles : [];
+          try {
+            fs.rmSync(rollback.backupDir, { recursive: true, force: true });
+          } catch {
+            // Non-fatal cleanup error
+          }
+        }
+
+        this._updateStatus({ stage: 'rebuilding', progress: 85 });
+        await this._rebuildNativeBinaryBestEffort();
+
+        const local = await this._readLocalState();
+        this._rollback = null;
+        if (this._lastUpdate) {
+          this._lastUpdate = { ...this._lastUpdate, acknowledged: true };
+        }
+        this._savePersistedState();
+
+        this._updateStatus({
+          installMode: local.installMode,
+          currentVersion: local.currentVersion,
+          currentSha: local.currentSha,
+          updateAvailable: false,
+          restartRequired: true,
+          state: restarting ? 'restarting' : 'up-to-date',
+          stage: restarting ? 'restarting' : null,
+          progress: 100,
+          error: null,
+          dirtyFiles: [],
+          canRollback: false,
+          rollbackInfo: null,
+          justUpdated: null,
+        });
+
+        if (restarting) {
+          this._spawnRestartHelper({ restartDaemon, restartAntigravity, restartDesktopApp });
+        }
+
+        return {
+          ok: true,
+          mode: rollback.mode,
+          rolledBackToVersion: local.currentVersion,
+          rolledBackToSha: local.currentSha,
+          restarting,
+          status: this.getStatus(),
+        };
+      } catch (err) {
+        const errorMsg = sanitizeErrorMessage(err);
+        this._updateStatus({
+          state: 'error',
+          stage: null,
+          progress: 0,
+          error: errorMsg,
+        });
+        return {
+          ok: false,
+          code: err?.code || 'ROLLBACK_FAILED',
+          error: errorMsg,
           status: this.getStatus(),
         };
       }

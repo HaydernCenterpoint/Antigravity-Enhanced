@@ -5848,16 +5848,26 @@
     }
   }
 
+  function syncUpdateActionStateFromStatus(st) {
+    if (!st || typeof st !== 'object') return;
+    const isCalm = st.state === 'up-to-date' || st.state === 'available' || st.state === 'idle';
+    if (updateActionState === 'restarting' && (st.state === 'error' || (isCalm && !st.restartRequired))) {
+      updateActionState = 'idle';
+    } else if (updateActionState === 'updating' && (isCalm || st.state === 'error')) {
+      updateActionState = 'idle';
+    }
+  }
+
   function updateQuickUpdatePillVisual(btn) {
     if (!btn || !state.config) return;
     const lang = normalizeLang(state.config.ui?.language);
     const t = I18N[lang];
     const us = state.updateStatus;
     const show = Boolean(
-      (us && (us.updateAvailable || us.restartRequired)) ||
-        updateActionState === 'updating' ||
+      updateActionState === 'updating' ||
         updateActionState === 'restarting' ||
-        updateActionState === 'error'
+        updateActionState === 'error' ||
+        (us && (us.restartRequired || (us.updateAvailable && !us.isSkipped)))
     );
     btn.hidden = !show;
     btn.style.display = show ? 'inline-flex' : 'none';
@@ -5871,8 +5881,10 @@
       btn.title = t.restartingBtn;
     } else if (updateActionState === 'updating' || us?.state === 'downloading' || us?.state === 'applying') {
       btn.disabled = true;
-      if (labelEl) labelEl.textContent = t.updatingBtn;
-      btn.title = t.updatingBtn;
+      const pct = Number(us?.progress || 0);
+      const pctText = pct > 0 && pct < 100 ? `${t.updatingBtn} ${Math.round(pct)}%` : t.updatingBtn;
+      if (labelEl) labelEl.textContent = pctText;
+      btn.title = pctText;
     } else if (updateActionState === 'error') {
       btn.disabled = false;
       if (labelEl) labelEl.textContent = t.updateFailed;
@@ -5897,10 +5909,11 @@
 
     try {
       if (typeof G.fetch !== 'function') throw new Error('Fetch unavailable');
+      const restartAntigravity = Boolean(state.config?.ui?.updateRestartAntigravity);
       const res = await G.fetch(`${state.studioUrl}/api/update/apply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ restartAntigravity: true }),
+        body: JSON.stringify({ restartAntigravity }),
       });
       let data = null;
       if (res && typeof res.json === 'function') {
@@ -6101,6 +6114,12 @@
             color: inherit;
             transition: transform 360ms var(--m3-spring);
             transform-origin: center;
+          }
+          .launcher-update-dot {
+            position: absolute; top: 4px; right: 4px; width: 8px; height: 8px;
+            border-radius: 50%; background: var(--m3-primary);
+            box-shadow: 0 0 0 2px var(--m3-surface);
+            display: none; pointer-events: none; z-index: 2;
           }
           @media (hover: hover) and (pointer: fine) {
             .launcher:hover {
@@ -6608,7 +6627,7 @@
           state.langMenuOpen = false;
           renderPanelContent();
         },
-      }, [buildAnimatedGearMark(19, 'fab-gear')]);
+      }, [buildAnimatedGearMark(19, 'fab-gear'), el('span', { className: 'launcher-update-dot', 'aria-hidden': 'true' })]);
 
       drawerEl = el('div', {
         className: 'drawer',
@@ -6680,6 +6699,16 @@
     const nextDrawerCls = state.drawerOpen ? 'drawer open' : 'drawer';
     if (drawerEl.className !== nextDrawerCls) {
       drawerEl.className = nextDrawerCls;
+    }
+
+    const launcherDot = launcherBtn.querySelector?.('.launcher-update-dot');
+    if (launcherDot) {
+      const usFab = state.updateStatus;
+      const showFabDot = Boolean(
+        usFab && (usFab.restartRequired || (usFab.updateAvailable && !usFab.isSkipped))
+      );
+      launcherDot.hidden = !showFabDot;
+      launcherDot.style.display = showFabDot ? 'block' : 'none';
     }
 
     if (!state.drawerOpen) return;
@@ -7318,6 +7347,7 @@
           const st = JSON.parse(ev.data);
           if (st && typeof st === 'object') {
             state.updateStatus = st;
+            syncUpdateActionStateFromStatus(st);
             renderPanelContent();
           }
         } catch {
@@ -7962,6 +7992,7 @@
     }
     if (payload.updateStatus && typeof payload.updateStatus === 'object') {
       state.updateStatus = payload.updateStatus;
+      syncUpdateActionStateFromStatus(payload.updateStatus);
     }
     if (payload.studioUrl) state.studioUrl = payload.studioUrl;
     if (typeof payload.mediaBlobUrl === 'string') state.mediaBlobUrl = payload.mediaBlobUrl;

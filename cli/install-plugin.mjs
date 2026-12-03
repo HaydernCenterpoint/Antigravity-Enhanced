@@ -94,6 +94,52 @@ function readConfigReadOnly(dataDir) {
   return validateConfig(DEFAULT_CONFIG);
 }
 
+function readSourceCommitSha(repoRoot) {
+  try {
+    const dotGitPath = path.join(repoRoot, '.git');
+    if (fs.existsSync(dotGitPath)) {
+      let gitDir = dotGitPath;
+      if (fs.lstatSync(dotGitPath).isFile()) {
+        const pointer = fs.readFileSync(dotGitPath, 'utf8').trim();
+        const m = /^gitdir:\s*(.+)$/i.exec(pointer);
+        if (m) gitDir = path.resolve(repoRoot, m[1].trim());
+      }
+      const headPath = path.join(gitDir, 'HEAD');
+      if (fs.existsSync(headPath)) {
+        const head = fs.readFileSync(headPath, 'utf8').trim();
+        if (/^[0-9a-f]{7,40}$/i.test(head)) return head.toLowerCase();
+        const refMatch = /^ref:\s*(.+)$/i.exec(head);
+        if (refMatch) {
+          const refName = refMatch[1].trim();
+          const loose = path.join(gitDir, ...refName.split('/'));
+          if (fs.existsSync(loose)) {
+            const sha = fs.readFileSync(loose, 'utf8').trim();
+            if (/^[0-9a-f]{7,40}$/i.test(sha)) return sha.toLowerCase();
+          }
+          const packed = path.join(gitDir, 'packed-refs');
+          if (fs.existsSync(packed)) {
+            for (const line of fs.readFileSync(packed, 'utf8').split(/\r?\n/)) {
+              if (!line || line.startsWith('#') || line.startsWith('^')) continue;
+              const parts = line.trim().split(/\s+/);
+              if (parts.length >= 2 && parts[1] === refName && /^[0-9a-f]{7,40}$/i.test(parts[0])) {
+                return parts[0].toLowerCase();
+              }
+            }
+          }
+        }
+      }
+    }
+    const commitFile = path.join(repoRoot, '.atelier-data', 'installed-commit.txt');
+    if (fs.existsSync(commitFile)) {
+      const sha = fs.readFileSync(commitFile, 'utf8').trim();
+      if (/^[0-9a-f]{7,40}$/i.test(sha)) return sha.toLowerCase();
+    }
+  } catch {
+    // Non-fatal
+  }
+  return null;
+}
+
 function copyRecursive(src, dest) {
   const stat = fs.statSync(src);
   if (stat.isDirectory()) {
@@ -270,6 +316,14 @@ export async function runAgentInstall(options = {}) {
       pluginName: meta.name,
       exactTargetDir: true,
     });
+    const commitFile = path.join(dataDir, 'installed-commit.txt');
+    if (!fs.existsSync(path.join(installedDir, '.git')) && !fs.existsSync(commitFile)) {
+      const sha = readSourceCommitSha(repoRoot);
+      if (sha) {
+        fs.mkdirSync(dataDir, { recursive: true });
+        fs.writeFileSync(commitFile, `${sha}\n`, 'utf8');
+      }
+    }
     pluginStep = {
       ok: true,
       dryRun: false,

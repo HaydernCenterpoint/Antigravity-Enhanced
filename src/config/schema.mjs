@@ -12,6 +12,7 @@ export const LIGHT_PRESET_IDS = Object.freeze(
 );
 export const SUPPORTED_LANGUAGES = Object.freeze(['vi', 'en', 'zh', 'es', 'fr', 'hi']);
 export const AUDIO_VISUALIZER_MODES = Object.freeze(['auto', 'bars', 'ring', 'glow', 'off']);
+export const UPDATE_CHANNELS = Object.freeze(['latest', 'stable']);
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const CHAT_WIDTH_NUM_RE = /^\d{3,4}$/;
@@ -25,6 +26,8 @@ export const DEFAULT_CONFIG = Object.freeze({
     studioPort: 19420,
     translateHostUi: true,
     autoUpdate: true,
+    updateChannel: 'latest',
+    updateRestartAntigravity: false,
     homeStatsCard: true,
   },
   theme: {
@@ -169,6 +172,13 @@ export function validateConfig(raw) {
       studioPort: clampNumber(uiSrc.studioPort, 1024, 65535, DEFAULT_CONFIG.ui.studioPort),
       translateHostUi: asBoolean(uiSrc.translateHostUi, DEFAULT_CONFIG.ui.translateHostUi),
       autoUpdate: asBoolean(uiSrc.autoUpdate, DEFAULT_CONFIG.ui.autoUpdate),
+      updateChannel: UPDATE_CHANNELS.includes(uiSrc.updateChannel)
+        ? uiSrc.updateChannel
+        : DEFAULT_CONFIG.ui.updateChannel,
+      updateRestartAntigravity: asBoolean(
+        uiSrc.updateRestartAntigravity,
+        DEFAULT_CONFIG.ui.updateRestartAntigravity
+      ),
       homeStatsCard: asBoolean(uiSrc.homeStatsCard, DEFAULT_CONFIG.ui.homeStatsCard),
     },
     theme: {

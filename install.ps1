@@ -209,6 +209,34 @@ function Install-FromZipArchive {
     }
 }
 
+function Write-InstalledCommitFile {
+    param(
+        [string]$DestinationDir,
+        [string]$BranchName = 'main'
+    )
+
+    try {
+        Enable-Tls12
+        $commitApiUrl = ("https://api.github.com/repos/HaydernCenterpoint/Antigravity-Enhanced/commits/{0}" -f $BranchName)
+        $headers = @{
+            'User-Agent' = 'Antigravity-Enhanced'
+            'Accept' = 'application/vnd.github+json'
+        }
+        $resp = Invoke-RestMethod -Uri $commitApiUrl -Headers $headers -Method Get -TimeoutSec 5 -ErrorAction Stop
+        if ($null -ne $resp -and $resp.sha -and ($resp.sha -match '^[0-9a-fA-F]{7,40}$')) {
+            $dataDir = Join-Path $DestinationDir '.atelier-data'
+            if (-not (Test-Path -LiteralPath $dataDir -PathType Container)) {
+                New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+            }
+            $commitFile = Join-Path $dataDir 'installed-commit.txt'
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllText($commitFile, ($resp.sha.Trim().ToLowerInvariant() + "`n"), $utf8NoBom)
+        }
+    } catch {
+        # Best-effort commit seeding only; never fail install offline
+    }
+}
+
 function Wait-StudioHealth {
     param(
         [string]$BaseUrl,
@@ -366,6 +394,7 @@ if (-not $usedLocal) {
     if (-not $syncedViaGit) {
         Write-Info '  Using zero-git GitHub ZIP archive installer...' 'DarkGray'
         Install-FromZipArchive -ArchiveUrl $ZipUrl -DestinationDir $resolvedInstallDir
+        Write-InstalledCommitFile -DestinationDir $resolvedInstallDir -BranchName $Branch
         Write-Ok ("Downloaded and extracted into {0}" -f $resolvedInstallDir)
     }
 }

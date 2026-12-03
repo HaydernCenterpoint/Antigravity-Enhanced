@@ -194,6 +194,45 @@ test('all installer artifacts exist, reference the real GitHub repository, and s
 
   const installCliSrc = fs.readFileSync(path.join(REPO_ROOT, 'cli', 'install-plugin.mjs'), 'utf8');
   assert.equal(/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(installCliSrc), false, 'HTML sink found in cli/install-plugin.mjs');
+
+  const updateCliSrc = fs.readFileSync(path.join(REPO_ROOT, 'cli', 'update.mjs'), 'utf8');
+  assert.equal(/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(updateCliSrc), false, 'HTML sink found in cli/update.mjs');
+
+  const autoUpdaterSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'updater', 'auto-updater.mjs'), 'utf8');
+  assert.equal(/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(autoUpdaterSrc), false, 'HTML sink found in src/updater/auto-updater.mjs');
+});
+
+test('cli/update.mjs --help and status --json run cleanly with zero side effects', () => {
+  const helpOut = execFileSync(process.execPath, [path.join(REPO_ROOT, 'cli', 'update.mjs'), '--help'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 10000,
+  });
+  assert.match(helpOut, /Updater CLI/i);
+  assert.match(helpOut, /--restart-antigravity/);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-update-cli-'));
+  try {
+    const statusOut = execFileSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'cli', 'update.mjs'), 'status', '--json', '--data-dir', path.join(tmpDir, 'data')],
+      {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 10000,
+      }
+    );
+    const parsed = JSON.parse(statusOut);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.command, 'status');
+    assert.equal(parsed.status.currentVersion, '1.2.0');
+    assert.equal(parsed.status.channel, 'latest');
+    assert.equal(fs.existsSync(path.join(tmpDir, 'data')), false, 'status must not create dataDir');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test('parseInstallCliArgs parses agent, json, dry-run, and path flags cleanly', () => {

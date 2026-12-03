@@ -49,10 +49,17 @@ const ASSETS_DIR = path.join(REPO_ROOT, 'assets');
 const REPO_PKG_VERSION = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    return typeof pkg?.version === 'string' && pkg.version ? pkg.version : '1.0.0';
+    if (typeof pkg?.version === 'string' && pkg.version) return pkg.version;
   } catch {
-    return '1.0.0';
+    // Fallback to plugin.json
   }
+  try {
+    const plug = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8'));
+    if (typeof plug?.version === 'string' && plug.version) return plug.version;
+  } catch {
+    // Fallback
+  }
+  return '1.2.0';
 })();
 
 const ALLOWED_HOST_RE = /^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i;
@@ -1358,7 +1365,7 @@ export class AtelierServer {
     this._autoUpdaterStatusListener = (status) => {
       if (!status || typeof status !== 'object') return;
       this.broadcast('update-status', status);
-      const sig = `${status.state || ''}|${Boolean(status.updateAvailable)}|${Boolean(status.restartRequired)}|${status.latestVersion || ''}|${status.currentVersion || ''}`;
+      const sig = `${status.state || ''}|${Boolean(status.updateAvailable)}|${Boolean(status.restartRequired)}|${Boolean(status.isSkipped)}|${status.latestVersion || ''}|${status.currentVersion || ''}|${status.channel || ''}`;
       if (sig !== this._lastUpdateCdpSig) {
         this._lastUpdateCdpSig = sig;
         if (
@@ -1389,6 +1396,7 @@ export class AtelierServer {
       repoRoot: REPO_ROOT,
       dataDir: this.store.paths.dataDir,
       autoUpdate: cfg?.ui?.autoUpdate !== false,
+      channel: cfg?.ui?.updateChannel || 'latest',
       ...(typeof this.fetchImpl === 'function' ? { fetchImpl: this.fetchImpl } : {}),
     });
     this._attachAutoUpdaterListener(this.autoUpdater);
@@ -1396,10 +1404,17 @@ export class AtelierServer {
   }
 
   syncAutoUpdaterConfig(cfg = null) {
-    if (!this.autoUpdater || typeof this.autoUpdater.setAutoUpdate !== 'function') return;
-    const enabled = (cfg || this.store.get())?.ui?.autoUpdate !== false;
+    if (!this.autoUpdater) return;
+    const resolved = cfg || this.store.get();
+    const enabled = resolved?.ui?.autoUpdate !== false;
+    const channel = resolved?.ui?.updateChannel || 'latest';
     try {
-      this.autoUpdater.setAutoUpdate(enabled);
+      if (typeof this.autoUpdater.setAutoUpdate === 'function') {
+        this.autoUpdater.setAutoUpdate(enabled);
+      }
+      if (typeof this.autoUpdater.setChannel === 'function') {
+        this.autoUpdater.setChannel(channel);
+      }
     } catch {
       // Non-fatal auto-updater config sync error
     }
@@ -1427,6 +1442,17 @@ export class AtelierServer {
       lastCheckedAt: null,
       autoUpdate: cfg?.ui?.autoUpdate !== false,
       installMode: fs.existsSync(path.join(REPO_ROOT, '.git')) ? 'git' : 'zip',
+      stage: null,
+      downloadedBytes: 0,
+      totalBytes: null,
+      channel: cfg?.ui?.updateChannel || 'latest',
+      canRollback: false,
+      rollbackInfo: null,
+      skippedVersion: null,
+      isSkipped: false,
+      justUpdated: null,
+      rateLimitResetAt: null,
+      dirtyFiles: [],
     };
   }
 
@@ -1684,7 +1710,11 @@ export class AtelierServer {
         if (!updater || typeof updater.checkForUpdates !== 'function') {
           return sendJson(res, 503, { error: 'Auto-updater unavailable' }, origin);
         }
-        const status = await updater.checkForUpdates({ force: true });
+        const body = await readJsonBody(req).catch(() => ({}));
+        if (typeof body?.channel === 'string' && typeof updater.setChannel === 'function') {
+          updater.setChannel(body.channel);
+        }
+        const status = await updater.checkForUpdates({ force: body?.force !== false });
         this.broadcast('update-status', status);
         await this.syncCdpIfConfigured().catch(() => {});
         return sendJson(res, 200, status, origin);
@@ -1704,6 +1734,48 @@ export class AtelierServer {
         const status = result?.status || updater.getStatus();
         this.broadcast('update-status', status);
         return sendJson(res, result?.ok === false ? 409 : 200, result, origin);
+      }
+
+      if (req.method === 'POST' && pathname === '/api/update/rollback') {
+        const updater = await this.ensureAutoUpdater();
+        if (!updater || typeof updater.rollbackUpdate !== 'function') {
+          return sendJson(res, 503, { error: 'Auto-updater rollback unavailable' }, origin);
+        }
+        const body = await readJsonBody(req).catch(() => ({}));
+        const restartAntigravity = body?.restartAntigravity === true;
+        const restartDaemon = body?.restartDaemon !== false;
+        const force = body?.force === true;
+        const result = await updater.rollbackUpdate({ restartAntigravity, restartDaemon, force });
+        const status = result?.status || updater.getStatus();
+        this.broadcast('update-status', status);
+        return sendJson(res, result?.ok === false ? 409 : 200, result, origin);
+      }
+
+      if (req.method === 'POST' && pathname === '/api/update/skip') {
+        const updater = await this.ensureAutoUpdater();
+        if (!updater) {
+          return sendJson(res, 503, { error: 'Auto-updater unavailable' }, origin);
+        }
+        const body = await readJsonBody(req).catch(() => ({}));
+        let status;
+        if (body?.clear === true || body?.version === null) {
+          status = typeof updater.clearSkippedUpdate === 'function' ? updater.clearSkippedUpdate() : updater.getStatus();
+        } else {
+          status = typeof updater.skipUpdate === 'function' ? updater.skipUpdate(body?.version || null) : updater.getStatus();
+        }
+        this.broadcast('update-status', status);
+        await this.syncCdpIfConfigured().catch(() => {});
+        return sendJson(res, 200, status, origin);
+      }
+
+      if (req.method === 'POST' && pathname === '/api/update/ack') {
+        const updater = await this.ensureAutoUpdater();
+        if (!updater) {
+          return sendJson(res, 503, { error: 'Auto-updater unavailable' }, origin);
+        }
+        const status = typeof updater.acknowledgeUpdate === 'function' ? updater.acknowledgeUpdate() : updater.getStatus();
+        this.broadcast('update-status', status);
+        return sendJson(res, 200, status, origin);
       }
 
       // Health

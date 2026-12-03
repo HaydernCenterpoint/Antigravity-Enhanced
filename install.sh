@@ -195,6 +195,23 @@ install_from_tarball() {
   fi
 }
 
+write_installed_commit_file() {
+  local dest="$1"
+  local commit_url="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/commits/${BRANCH}"
+  local raw=""
+  if command -v curl >/dev/null 2>&1; then
+    raw="$(curl -fsSL --max-time 5 -H "User-Agent: Antigravity-Enhanced" -H "Accept: application/vnd.github+json" "$commit_url" 2>/dev/null || true)"
+  elif command -v wget >/dev/null 2>&1; then
+    raw="$(wget -qO- --timeout=5 --header="User-Agent: Antigravity-Enhanced" --header="Accept: application/vnd.github+json" "$commit_url" 2>/dev/null || true)"
+  fi
+  local sha=""
+  sha="$(printf '%s' "$raw" | sed -nE 's/.*"sha"[[:space:]]*:[[:space:]]*"([0-9a-fA-F]{7,40})".*/\1/p' | head -n 1 || true)"
+  if [ -n "$sha" ]; then
+    mkdir -p "${dest}/.atelier-data"
+    printf '%s\n' "$sha" > "${dest}/.atelier-data/installed-commit.txt"
+  fi
+}
+
 wait_studio_health() {
   local deadline=$(( $(date +%s) + ${1:-8} ))
   while [ "$(date +%s)" -le "$deadline" ]; do
@@ -276,6 +293,7 @@ elif [ -d "${INSTALL_DIR}/.git" ] && command -v git >/dev/null 2>&1; then
     log_ok "Updated existing git clone at ${INSTALL_DIR}"
   else
     install_from_tarball "$INSTALL_DIR"
+    write_installed_commit_file "$INSTALL_DIR" || true
     log_ok "Updated files from GitHub archive at ${INSTALL_DIR}"
   fi
 elif command -v git >/dev/null 2>&1 && [ ! -e "$INSTALL_DIR" ]; then
@@ -283,6 +301,7 @@ elif command -v git >/dev/null 2>&1 && [ ! -e "$INSTALL_DIR" ]; then
   log_ok "Cloned repository to ${INSTALL_DIR}"
 else
   install_from_tarball "$INSTALL_DIR"
+  write_installed_commit_file "$INSTALL_DIR" || true
   log_ok "Downloaded and extracted archive to ${INSTALL_DIR}"
 fi
 
