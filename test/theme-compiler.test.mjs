@@ -184,7 +184,9 @@ test('auto mode emits both dark and light host selectors and applies accent + ch
   assert.equal(css.includes('[data-side-panel-body="true"]::before'), true);
   assert.equal(css.includes('[data-side-panel-body="true"] [data-testid="autoscroll-viewport"]'), true);
   assert.equal(css.includes('[data-side-panel-body="true"] .pointer-events-none[style*="linear-gradient"]'), true);
-  assert.equal(css.includes('[data-testid="sidecar-iframe-slot"]:has(iframe[src*="swarm"])'), true);
+  assert.equal(css.includes('[data-testid="sidecar-iframe-slot"]:has(iframe[src*="swarm"], iframe[src*="video-edit"])'), true);
+  // Glass-aware sidecars (Video Edit Studio) get a transparent iframe slot too
+  assert.equal(css.includes('[data-testid="sidecar-iframe-slot"][data-sidecar-id="video-edit/studio"]'), true);
   assert.equal(css.includes('[data-hoisted-slot-rim="side"]'), true);
   assert.equal(css.includes('--card-gap-right: 0px !important;'), true);
   assert.equal(css.includes('[data-testid="user-message-actions"]'), true);

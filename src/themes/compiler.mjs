@@ -1,6 +1,27 @@
 import { sanitizeCss, validateConfig } from '../config/schema.mjs';
 import { getPreset } from './presets.mjs';
 
+/**
+ * Sidecars whose web UI is glass-aware (transparent page + translucent
+ * surfaces). Their iframe slot is made transparent so the frosted side panel
+ * and wallpaper show through. `match` is a substring of the iframe src
+ * (`plugin://<plugin>--<sidecar>-…`).
+ */
+export const GLASS_SIDECARS = Object.freeze([
+  Object.freeze({ id: 'swarm/swarm_board', match: 'swarm' }),
+  Object.freeze({ id: 'video-edit/studio', match: 'video-edit' }),
+]);
+
+// One shared :has() keeps the compiled CSS within the "≤ 1 scoped :has()" perf budget.
+const GLASS_SIDECAR_SLOT_SELECTORS = [
+  `  & [data-testid="sidecar-iframe-slot"]:has(${GLASS_SIDECARS.map(({ match }) => `iframe[src*="${match}"]`).join(', ')})`,
+  ...GLASS_SIDECARS.flatMap(({ id, match }) => [
+    `  & [data-testid="sidecar-iframe-slot"] iframe[src*="${match}"]`,
+    `  & [data-testid="sidecar-iframe-slot"][data-sidecar-id="${id}"]`,
+    `  & [data-testid="sidecar-iframe-slot"][data-sidecar-id="${id}"] .bg-background`,
+  ]),
+].join(',\n');
+
 function buildTokenDeclarations(preset, accentColor) {
   const tokens = { ...preset.tokens };
   if (accentColor) {
@@ -837,10 +858,7 @@ ${glassBlurDecl}
   & .xterm .xterm-helper-textarea { background: transparent !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; pointer-events: auto; }
   & [data-testid="sidecar-iframe-slot"] { border-radius: 0 !important; }
   & [data-hoisted-slot-rim="side"] { display: none !important; }
-  & [data-testid="sidecar-iframe-slot"]:has(iframe[src*="swarm"]),
-  & [data-testid="sidecar-iframe-slot"] iframe[src*="swarm"],
-  & [data-testid="sidecar-iframe-slot"][data-sidecar-id="swarm/swarm_board"],
-  & [data-testid="sidecar-iframe-slot"][data-sidecar-id="swarm/swarm_board"] .bg-background { background: transparent !important; background-color: transparent !important; }
+${GLASS_SIDECAR_SLOT_SELECTORS} { background: transparent !important; background-color: transparent !important; }
 }
 
 /* Smooth Side Panel open/close animations (including active built-in browser tabs on Windows) + zero per-frame backdrop-filter stutter */
