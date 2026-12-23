@@ -3,6 +3,7 @@ import {
   enableAutostart,
   ensureDaemonRunning,
   getAutostartStatus,
+  repairAutostartShortcutsIfNeeded,
 } from '../src/autostart/windows-autostart.mjs';
 import { ConfigStore } from '../src/config/store.mjs';
 
@@ -75,7 +76,7 @@ async function main() {
   const flags = parseArgs();
 
   if (flags.command === 'help' || flags.command === '--help' || flags.command === '-h') {
-    console.log('Usage: node cli/autostart.mjs <status|install|uninstall|ensure-running> [--json] [--start]');
+    console.log('Usage: node cli/autostart.mjs <status|install|uninstall|repair|ensure-running> [--json] [--start]');
     return;
   }
 
@@ -127,9 +128,19 @@ async function main() {
     }
   } else if (flags.command === 'uninstall' || flags.command === 'disable') {
     status = await disableAutostart(opts);
+  } else if (flags.command === 'repair') {
+    const repairRes = await repairAutostartShortcutsIfNeeded(opts);
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(repairRes, null, 2)}\n`);
+    } else if (repairRes.status) {
+      console.log(formatStatusText(repairRes.status));
+    } else {
+      console.log(`[Antigravity Atelier] Shortcut repair skipped (${repairRes.reason || 'not needed'}).`);
+    }
+    return;
   } else {
     console.error(`[Antigravity Atelier] Unknown command: ${flags.command}`);
-    console.error('Usage: node cli/autostart.mjs <status|install|uninstall|ensure-running> [--json]');
+    console.error('Usage: node cli/autostart.mjs <status|install|uninstall|repair|ensure-running> [--json]');
     process.exit(1);
   }
 

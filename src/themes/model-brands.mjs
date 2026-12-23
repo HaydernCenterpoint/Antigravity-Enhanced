@@ -58,7 +58,7 @@ export const MODEL_BRANDS = Object.freeze({
 const ROLE_PREFIX_RE = /^(?:orchestrator|agent|planner|assistant|worker)\s+/i;
 
 const BRAND_RULES = [
-  { id: 'gemini', re: /\b(?:gemini|gemma|imagen|veo)\b/i },
+  { id: 'gemini', re: /\b(?:gemini|gemma|imagen|veo|lyria)\b|\borchestrator\s*\(\s*(?:neon|carbon|helium|hydrogen|argon)\s*\)/i },
   { id: 'claude', re: /\b(?:claude|opus|sonnet|haiku|anthropic)\b/i },
   { id: 'openai', re: /\b(?:gpt|openai|chatgpt|codex|o1|o3|o4)(?:-[a-z0-9.]+)?\b/i },
   { id: 'deepseek', re: /\b(?:deepseek)\b/i },

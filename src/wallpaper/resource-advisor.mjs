@@ -7,7 +7,7 @@ import { atomicWriteFile } from '../config/store.mjs';
 
 const ONE_MIB = 1024 * 1024;
 const ONE_GIB = 1024 * 1024 * 1024;
-const DEFAULT_PROBE_TIMEOUT_MS = 3000;
+const DEFAULT_PROBE_TIMEOUT_MS = 6000;
 const MAX_PROBE_CACHE_ENTRIES = 500;
 const FFPROBE_LOOKUP_TTL_MS = 60000;
 
@@ -526,7 +526,7 @@ function queryLinuxGpuDefault(timeoutMs = DEFAULT_PROBE_TIMEOUT_MS) {
 }
 
 function queryWindowsGpuDefault(timeoutMs = DEFAULT_PROBE_TIMEOUT_MS) {
-  const safeTimeout = clamp(Math.round(Number(timeoutMs) || DEFAULT_PROBE_TIMEOUT_MS), 500, 3000);
+  const safeTimeout = clamp(Math.round(Number(timeoutMs) || DEFAULT_PROBE_TIMEOUT_MS), 500, 8000);
   const encoded = Buffer.from(WINDOWS_GPU_PROBE_SCRIPT, 'utf16le').toString('base64');
   const stdout = execFileSync(
     'powershell.exe',

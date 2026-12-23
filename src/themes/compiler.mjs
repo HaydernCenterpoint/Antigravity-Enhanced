@@ -284,7 +284,7 @@ html[data-ag-atelier-wallpaper="on"]:not([data-ag-atelier-browser-hole="1"]) {
     opacity: 0 !important;
     pointer-events: none !important;
   }
-  & [data-testid="plugin-theme-home-wallpaper"] { display: none !important; }
+  & :is([data-testid="plugin-theme-home-wallpaper"], [data-testid="plugin-theme-chat-wallpaper"], [data-testid="plugin-theme-chat-column-wallpaper"]) { display: none !important; }
   & .atelier-main { background: color-mix(in srgb, var(--background, #131314) 36%, transparent) !important; }
 }
 

@@ -29,6 +29,11 @@ test('detectModelBrand identifies major model families and context windows', () 
   assert.equal(detectModelBrand('Llama 4 Scout').id, 'llama');
   assert.equal(detectModelBrand('Grok 3').id, 'grok');
   assert.equal(detectModelBrand('Mistral Large').id, 'mistral');
+  assert.equal(detectModelBrand('Gemini 4 Helium Extra').id, 'gemini');
+  assert.equal(detectModelBrand('Gemini 4 Argon').id, 'gemini');
+  assert.equal(detectModelBrand('Orchestrator (Neon)').id, 'gemini');
+  assert.equal(detectModelBrand('Orchestrator (Carbon)').id, 'gemini');
+  assert.equal(detectModelBrand('Neon Skyline').id, 'generic');
   assert.equal(detectModelBrand('Unknown Custom Local').id, 'generic');
 });
 

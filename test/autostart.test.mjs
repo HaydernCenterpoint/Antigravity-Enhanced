@@ -24,6 +24,7 @@ import {
   readDaemonLock,
   readShortcutBackup,
   releaseDaemonLock,
+  repairAutostartShortcutsIfNeeded,
   triggerDaemonBurst,
 } from '../src/autostart/windows-autostart.mjs';
 import { discoverCdpPort, watchDevToolsActivePort } from '../src/cdp/transport.mjs';
@@ -742,6 +743,79 @@ test('AtelierServer RAM hot cache serves active media with 200/206/304, invalida
     server = null;
   } finally {
     if (server) await server.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('repairAutostartShortcutsIfNeeded detects and repairs shortcuts overwritten by Antigravity updates without losing backups', async (t) => {
+  if (process.platform !== 'win32') {
+    t.skip('Windows shortcut repair test runs on win32');
+    return;
+  }
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-repair-sc-'));
+  try {
+    const repoDir = path.join(tempDir, 'repo');
+    const dataDir = path.join(tempDir, 'data');
+    const startupDir = path.join(tempDir, 'startup');
+    const shortcutDir = path.join(tempDir, 'shortcuts');
+    const fakeAppDir = path.join(tempDir, 'app');
+    fs.mkdirSync(repoDir, { recursive: true });
+    fs.mkdirSync(startupDir, { recursive: true });
+    fs.mkdirSync(shortcutDir, { recursive: true });
+    fs.mkdirSync(fakeAppDir, { recursive: true });
+
+    const fakeExe = path.join(fakeAppDir, 'Antigravity.exe');
+    fs.writeFileSync(fakeExe, 'MZ');
+    const lnkPath = path.join(shortcutDir, 'Antigravity.lnk');
+    createTempShortcut(lnkPath, { targetPath: fakeExe, arguments: '--existing-flag', workingDirectory: fakeAppDir });
+
+    const commonOpts = {
+      repoRoot: repoDir,
+      dataDir,
+      startupDir,
+      startupMethod: 'startup-folder',
+      shortcutDirs: [shortcutDir],
+      targetExeName: 'Antigravity.exe',
+    };
+
+    // Before enabling (no backup file): no-op cleanly
+    const beforeEnable = await repairAutostartShortcutsIfNeeded(commonOpts);
+    assert.equal(beforeEnable.repaired, false);
+    assert.equal(beforeEnable.reason, 'no-backup');
+
+    // Enable auto-start: patches shortcut and writes original backup
+    const enabled = await enableAutostart(commonOpts);
+    assert.equal(enabled.enabled, true);
+    assert.equal(enabled.patchedShortcuts, 1);
+
+    // Already patched: no-op
+    const cleanCheck = await repairAutostartShortcutsIfNeeded(commonOpts);
+    assert.equal(cleanCheck.checked, true);
+    assert.equal(cleanCheck.repaired, false);
+    assert.equal(cleanCheck.reason, 'already-patched');
+
+    // Simulate Antigravity Desktop self-update overwriting Antigravity.lnk (stripping CDP & dual-launcher)
+    createTempShortcut(lnkPath, { targetPath: fakeExe, arguments: '', workingDirectory: fakeAppDir });
+    const drifted = await getAutostartStatus(commonOpts);
+    assert.equal(drifted.patchedShortcuts, 0);
+
+    // Repair re-patches the overwritten shortcut while preserving the original '--existing-flag' backup!
+    const repaired = await repairAutostartShortcutsIfNeeded(commonOpts);
+    assert.equal(repaired.ok, true);
+    assert.equal(repaired.repaired, true);
+    assert.equal(repaired.beforePatched, 0);
+    assert.equal(repaired.afterPatched, 1);
+
+    const patchedLnk = readTempShortcut(lnkPath);
+    assert.equal(hasRemoteDebuggingFlag(patchedLnk.arguments), true);
+    assert.equal(patchedLnk.arguments.includes('--existing-flag'), true);
+
+    // Disable cleanly restores original shortcut
+    const disabled = await disableAutostart(commonOpts);
+    assert.equal(disabled.enabled, false);
+    const restoredLnk = readTempShortcut(lnkPath);
+    assert.equal(restoredLnk.arguments, '--existing-flag');
+  } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });

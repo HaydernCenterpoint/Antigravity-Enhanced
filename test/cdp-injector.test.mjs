@@ -1838,7 +1838,11 @@ test('Daemon Target.setDiscoverTargets immediately re-styles recreated Swarm ifr
     }, 10);
 
     const styleDeadline = Date.now() + 1500;
-    while (!swarmDoms.get('swarm-recreated').doc.getElementById('ag-atelier-swarm-css') && Date.now() < styleDeadline) {
+    while (
+      (!swarmDoms.get('swarm-recreated').doc.getElementById('ag-atelier-swarm-css') ||
+        daemon.injector.stats.swarmEventSyncCount < 1) &&
+      Date.now() < styleDeadline
+    ) {
       await new Promise((r) => setTimeout(r, 15));
     }
     const latencyMs = performance.now() - tClick;

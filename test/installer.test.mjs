@@ -190,7 +190,7 @@ test('all installer artifacts exist, reference the real GitHub repository, and s
   const pluginMeta = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8'));
   assert.equal(pluginMeta.name, 'antigravity-enhanced');
   assert.equal(pluginMeta.displayName, 'Antigravity Enhanced');
-  assert.ok(Array.isArray(pluginMeta.suggestedPrompts) && pluginMeta.suggestedPrompts.length >= 3);
+  assert.ok(Array.isArray(pluginMeta.suggestedPrompts) && pluginMeta.suggestedPrompts.length === 3);
 
   const installCliSrc = fs.readFileSync(path.join(REPO_ROOT, 'cli', 'install-plugin.mjs'), 'utf8');
   assert.equal(/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(installCliSrc), false, 'HTML sink found in cli/install-plugin.mjs');
@@ -335,6 +335,8 @@ test('installPlugin copies a self-contained plugin bundle into an isolated direc
       'launch-studio-app.sh',
       'cli/install-plugin.mjs',
       'skills/atelier/SKILL.md',
+      'themes/sakura.json',
+      'themes/tokyo-night.json',
     ]) {
       assert.ok(fs.existsSync(path.join(installedDir, rel)), `Installed bundle missing ${rel}`);
     }

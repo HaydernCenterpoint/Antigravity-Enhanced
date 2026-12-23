@@ -50,6 +50,7 @@ export const INSTALL_ITEMS = Object.freeze([
   'launch-studio-app.vbs',
   'launch-studio-app.sh',
   'assets',
+  'themes',
   'sidecars',
   'skills',
   'src',
@@ -294,9 +295,19 @@ export async function runAgentInstall(options = {}) {
   const targetPluginDir = resolvePluginTargetDir(options.installDir, meta.name);
   const existingItems = INSTALL_ITEMS.filter((item) => fs.existsSync(path.join(repoRoot, item)));
 
-  // Step 1: Register / update Antigravity plugin, skill, and SessionStart hook bundle safely
+  // Step 1: Register / update Antigravity plugin, native themes, skill, and SessionStart hook bundle safely
   let pluginStep;
+  const countNativeThemes = (dirPath) => {
+    try {
+      const themesDir = path.join(dirPath, 'themes');
+      if (!fs.existsSync(themesDir)) return 0;
+      return fs.readdirSync(themesDir).filter((f) => f.endsWith('.json')).length;
+    } catch {
+      return 0;
+    }
+  };
   if (dryRun) {
+    const nativeThemesCount = countNativeThemes(repoRoot);
     pluginStep = {
       ok: true,
       dryRun: true,
@@ -306,6 +317,8 @@ export async function runAgentInstall(options = {}) {
       version: meta.version,
       targetDir: targetPluginDir,
       items: existingItems,
+      hasThemes: nativeThemesCount > 0,
+      nativeThemesCount,
       hasSkill: fs.existsSync(path.join(repoRoot, 'skills', 'atelier', 'SKILL.md')),
       hasHooks: fs.existsSync(path.join(repoRoot, 'hooks.json')),
       hostConfigUntouched: true,
@@ -324,6 +337,7 @@ export async function runAgentInstall(options = {}) {
         fs.writeFileSync(commitFile, `${sha}\n`, 'utf8');
       }
     }
+    const nativeThemesCount = countNativeThemes(installedDir);
     pluginStep = {
       ok: true,
       dryRun: false,
@@ -333,6 +347,8 @@ export async function runAgentInstall(options = {}) {
       version: meta.version,
       targetDir: installedDir,
       items: existingItems,
+      hasThemes: nativeThemesCount > 0,
+      nativeThemesCount,
       hasSkill: fs.existsSync(path.join(installedDir, 'skills', 'atelier', 'SKILL.md')),
       hasHooks: fs.existsSync(path.join(installedDir, 'hooks.json')),
       hostConfigUntouched: true,

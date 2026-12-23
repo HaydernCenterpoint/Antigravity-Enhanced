@@ -1110,6 +1110,64 @@ export async function disableAutostart(options = {}) {
 }
 
 /**
+ * Checks whether any previously backed-up Windows Antigravity shortcut lost its CDP/dual-launcher
+ * configuration (for example after an Antigravity Desktop self-update overwrote Start Menu .lnk),
+ * and silently re-applies auto-start while keeping the original backup intact.
+ */
+export async function repairAutostartShortcutsIfNeeded(options = {}) {
+  const cfg = resolveAutostartConfig(options);
+  if (cfg.platform !== 'win32') {
+    return { ok: true, checked: false, repaired: false, reason: 'unsupported-platform' };
+  }
+
+  const backupPath = getShortcutBackupPath(cfg.dataDir);
+  if (!fs.existsSync(backupPath)) {
+    return { ok: true, checked: false, repaired: false, reason: 'no-backup' };
+  }
+  const backup = readShortcutBackup(cfg.dataDir);
+  if (!backup?.shortcuts || Object.keys(backup.shortcuts).length === 0) {
+    return { ok: true, checked: false, repaired: false, reason: 'empty-backup' };
+  }
+
+  const statusBefore = await getAutostartStatus(options);
+  if (!statusBefore.startupRegistered) {
+    return {
+      ok: true,
+      checked: true,
+      repaired: false,
+      reason: 'autostart-disabled',
+      beforePatched: statusBefore.patchedShortcuts,
+      shortcutCount: statusBefore.shortcutCount,
+      status: statusBefore,
+    };
+  }
+  if (statusBefore.shortcutCount === 0 || statusBefore.patchedShortcuts >= statusBefore.shortcutCount) {
+    return {
+      ok: true,
+      checked: true,
+      repaired: false,
+      reason: 'already-patched',
+      beforePatched: statusBefore.patchedShortcuts,
+      afterPatched: statusBefore.patchedShortcuts,
+      shortcutCount: statusBefore.shortcutCount,
+      status: statusBefore,
+    };
+  }
+
+  const statusAfter = await enableAutostart(options);
+  return {
+    ok: Boolean(statusAfter.ok),
+    checked: true,
+    repaired: statusAfter.patchedShortcuts > statusBefore.patchedShortcuts,
+    reason: 'repaired-overwritten-shortcuts',
+    beforePatched: statusBefore.patchedShortcuts,
+    afterPatched: statusAfter.patchedShortcuts,
+    shortcutCount: statusAfter.shortcutCount,
+    status: statusAfter,
+  };
+}
+
+/**
  * Ensures the Atelier background daemon is running (non-blocking detached launch if needed).
  * Safe to call repeatedly from Antigravity SessionStart hooks thanks to single-instance protection.
  */

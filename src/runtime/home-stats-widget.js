@@ -641,7 +641,7 @@
   function isConversationRoute() {
     const pathname = String(G.location?.pathname || '');
     if (/^\/c\/[^/]+/i.test(pathname)) return true;
-    if (/^\/(?:feeds|sidecars|onboarding|settings|chatski-connect)\b/i.test(pathname)) return true;
+    if (/^\/(?:feeds|sidecars|onboarding|settings|chatski-connect|customizations|plugins|automations)\b/i.test(pathname)) return true;
     return false;
   }
 

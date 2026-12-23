@@ -1268,7 +1268,8 @@ test('Eco mode default, hidden-document GPU pause, strict video VRAM teardown, f
   modelTrig.setAttribute('data-testid', 'model-selector-trigger');
   const outerLabel = doc.createElement('span');
   outerLabel.className = 'min-w-0';
-  outerLabel.appendChild(doc.createTextNode('Gemini 4 Neon'));
+  const trigModelNode = doc.createTextNode('Gemini 4 Neon');
+  outerLabel.appendChild(trigModelNode);
   const effortSpan = doc.createElement('span');
   effortSpan.className = 'opacity-70';
   effortSpan.textContent = ' Extra High';
@@ -1777,7 +1778,8 @@ test('effort slider drags and selects Low, Medium, High accurately across transl
   modelTrig.setAttribute('data-testid', 'model-selector-trigger');
   const outerLabel = doc.createElement('span');
   outerLabel.className = 'min-w-0';
-  outerLabel.appendChild(doc.createTextNode('Gemini 4 Neon'));
+  const trigModelNode = doc.createTextNode('Gemini 4 Neon');
+  outerLabel.appendChild(trigModelNode);
   const trigEffortSpan = doc.createElement('span');
   trigEffortSpan.className = 'opacity-70';
   trigEffortSpan.textContent = ' Rất cao';
@@ -1955,12 +1957,14 @@ test('effort slider drags and selects Low, Medium, High accurately across transl
   assert.equal(clickedRadios.at(-1), 'Trung bình');
   assert.equal(orchModelSpan.textContent, 'Gemini 4 Neon Trung bình');
 
-  // 5) Check Chinese / Spanish / French / Hindi effort labels also normalize accurately
+  // 5) Check Chinese / Spanish / French / Hindi / standalone Extra effort labels also normalize accurately
   for (const [label, expectedMax] of [
+    ['Extra', '1'],
     ['超高', '1'],
     ['Muy alto', '1'],
     ['Très élevé', '1'],
     ['अति उच्च', '1'],
+    ['अतिरिक्त', '1'],
     ['高', null],
     ['Bajo', null],
     ['Moyen', null],
@@ -1970,6 +1974,28 @@ test('effort slider drags and selects Low, Medium, High accurately across transl
     win.__AG_ATELIER__.applyUpdate(payload);
     assert.equal(trigEffortSpan.getAttribute('data-ag-atelier-max-effort'), expectedMax, `Failed for ${label}`);
   }
+
+  // 6) Verify native v44.9.1 plugin chat/chatColumn wallpaper layers are hidden when Atelier wallpaper is active
+  const compiled = compileThemeCss(payload.config);
+  assert.equal(compiled.includes('[data-testid="plugin-theme-home-wallpaper"]'), true);
+  assert.equal(compiled.includes('[data-testid="plugin-theme-chat-wallpaper"]'), true);
+  assert.equal(compiled.includes('[data-testid="plugin-theme-chat-column-wallpaper"]'), true);
+
+  // 7) Verify Gemini Helium defaults to 4 effort tiers (Extra High highlighted, High not) and localized Turbo stays highlighted
+  trigModelNode.nodeValue = 'Gemini 4 Helium';
+  trigEffortSpan.textContent = ' Extra';
+  const permBtn = doc.createElement('button');
+  permBtn.setAttribute('data-testid', 'permissions-selector-trigger');
+  const permSpan = doc.createElement('span');
+  permSpan.textContent = 'Siêu tốc';
+  permBtn.appendChild(permSpan);
+  doc.body.appendChild(permBtn);
+  win.__AG_ATELIER__.applyUpdate(payload);
+  assert.equal(trigEffortSpan.getAttribute('data-ag-atelier-max-effort'), '1');
+  assert.equal(permBtn.getAttribute('data-ag-atelier-turbo'), '1');
+  trigEffortSpan.textContent = ' High';
+  win.__AG_ATELIER__.applyUpdate(payload);
+  assert.equal(trigEffortSpan.getAttribute('data-ag-atelier-max-effort'), null);
 
   win.__AG_ATELIER__.destroy();
 });

@@ -3,6 +3,7 @@ import {
   acquireDaemonLock,
   checkDaemonHealth,
   checkExistingInstance,
+  repairAutostartShortcutsIfNeeded,
   triggerDaemonBurst,
 } from '../../src/autostart/windows-autostart.mjs';
 import { AtelierInjector } from '../../src/cdp/injector.mjs';
@@ -229,6 +230,23 @@ export async function startAtelierDaemon(options = {}) {
             }
             server.broadcast('we-updated');
           });
+        }
+
+        if (!stopped && options.autoRepairShortcuts !== false && process.platform === 'win32') {
+          repairAutostartShortcutsIfNeeded({
+            dataDir: store.paths.dataDir,
+            ...(options.autostartOptions || {}),
+          })
+            .then((repair) => {
+              if (repair?.repaired) {
+                console.log(
+                  `[Antigravity Atelier] Auto-repaired ${repair.afterPatched - repair.beforePatched} Antigravity shortcut(s) after host update`
+                );
+              }
+            })
+            .catch(() => {
+              // Non-fatal shortcut self-heal error
+            });
         }
       } catch {
         // Non-fatal background scan failure

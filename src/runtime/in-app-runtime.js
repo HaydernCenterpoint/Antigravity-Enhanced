@@ -49,7 +49,7 @@
   ];
 
   const MODEL_BRAND_RULES = [
-    { id: 'gemini', label: 'Google Gemini', accent: '#4285F4', ctx: 1000000, re: /\b(?:gemini|gemma|imagen|veo)\b/i },
+    { id: 'gemini', label: 'Google Gemini', accent: '#4285F4', ctx: 1000000, re: /\b(?:gemini|gemma|imagen|veo|lyria)\b|\borchestrator\s*\(\s*(?:neon|carbon|helium|hydrogen|argon)\s*\)/i },
     { id: 'claude', label: 'Anthropic Claude', accent: '#D97757', ctx: 200000, re: /\b(?:claude|opus|sonnet|haiku|anthropic)\b/i },
     { id: 'openai', label: 'OpenAI', accent: '#10A37F', ctx: 200000, re: /\b(?:gpt|openai|chatgpt|codex|o1|o3|o4)(?:-[a-z0-9.]+)?\b/i },
     { id: 'deepseek', label: 'DeepSeek', accent: '#4D6BFE', ctx: 128000, re: /\b(?:deepseek)\b/i },
@@ -3625,9 +3625,9 @@
     }
   }
 
-  const DEFAULT_ORCH_MODELS = ['Gemini 4 Neon', 'Gemini 4 Carbon', 'Gemini 4 Argon', 'Claude Opus 5.5'];
+  const DEFAULT_ORCH_MODELS = ['Gemini 4 Neon', 'Gemini 4 Carbon', 'Gemini 4 Helium', 'Gemini 4 Argon', 'Claude Opus 5.5'];
   const EFFORT_TOKEN_PATTERN =
-    'Extra\\s*High|Extra-High|XHigh|Rất\\s*cao|超高|Muy\\s*alto|Très\\s*élevé|Tres\\s*eleve|अति\\s*उच्च|Max|Medium|Med|Trung\\s*bình|中|Medio|Moyen|मध्यम|High|Cao|高|Alto|Élevé|Eleve|उच्च|Low|Thấp|低|Bajo|Faible|निम्न';
+    'Extra\\s*High|Extra-High|XHigh|Rất\\s*cao|超高|Muy\\s*alto|Très\\s*élevé|Tres\\s*eleve|अति\\s*उच्च|अतिरिक्त|Extra|Max|Medium|Med|Trung\\s*bình|中|Medio|Moyen|मध्यम|High|Cao|高|Alto|Élevé|Eleve|उच्च|Low|Thấp|低|Bajo|Faible|निम्न';
   const EFFORT_LEVEL_RE = new RegExp(`^(?:${EFFORT_TOKEN_PATTERN})$`, 'i');
   const TRAILING_EFFORT_RE = new RegExp(`^(.*?)(\\s+)(${EFFORT_TOKEN_PATTERN})\\s*$`, 'i');
   const EFFORT_ALIAS_MAP = new Map([
@@ -3653,6 +3653,7 @@
     ['उच्च', 'High'],
     ['extra high', 'Extra High'],
     ['extra-high', 'Extra High'],
+    ['extra', 'Extra High'],
     ['xhigh', 'Extra High'],
     ['rất cao', 'Extra High'],
     ['超高', 'Extra High'],
@@ -3660,6 +3661,7 @@
     ['très élevé', 'Extra High'],
     ['tres eleve', 'Extra High'],
     ['अति उच्च', 'Extra High'],
+    ['अतिरिक्त', 'Extra High'],
     ['max', 'Max'],
   ]);
 
@@ -3684,7 +3686,7 @@
   function defaultLevelsForModel(modelBase) {
     const discovered = discoveredEffortLevels.get(modelBase);
     if (Array.isArray(discovered) && discovered.length >= 2) return discovered;
-    if (/\b(?:neon|hydrogen)\b/i.test(String(modelBase || ''))) {
+    if (/\b(?:neon|hydrogen|helium)\b/i.test(String(modelBase || ''))) {
       return ['Low', 'Medium', 'High', 'Extra High'];
     }
     return ['Low', 'Medium', 'High'];
@@ -5418,6 +5420,8 @@
     }
   }
 
+  const TURBO_LABEL_RE = /\b(?:turbo|siêu tốc)\b|极速|टर्बो/i;
+
   function syncAnimatedTurbo() {
     if (state.config?.theme?.animatedAppLogo === false) {
       restoreAnimatedTurbo();
@@ -5431,7 +5435,8 @@
     for (const btn of triggers) {
       if (btn.closest(`#${PANEL_HOST_ID}`) || btn.closest(TERMINAL_ANCESTOR_SEL)) continue;
       const text = cleanElementText(btn);
-      if (!/\bturbo\b/i.test(text)) {
+      const aria = btn.getAttribute('aria-label') || '';
+      if (!TURBO_LABEL_RE.test(text) && !TURBO_LABEL_RE.test(aria)) {
         if (btn.hasAttribute('data-ag-atelier-turbo') || btn.hasAttribute('data-ag-atelier-turbo-speed')) {
           restoreAnimatedTurboForNode(btn);
         }
@@ -5442,7 +5447,7 @@
       if (!labelSpan) {
         const spans = btn.querySelectorAll('span');
         for (const sp of spans) {
-          if (/\bturbo\b/i.test(sp.textContent || '')) {
+          if (TURBO_LABEL_RE.test(sp.textContent || '')) {
             sp.setAttribute('data-ag-atelier-turbo-label', '1');
             labelSpan = sp;
             break;
@@ -5453,7 +5458,7 @@
         const walk = G.document.createTreeWalker(btn, G.NodeFilter.SHOW_TEXT);
         let tn;
         while ((tn = walk.nextNode())) {
-          if (/\bturbo\b/i.test(tn.nodeValue || '') && tn.parentNode) {
+          if (TURBO_LABEL_RE.test(tn.nodeValue || '') && tn.parentNode) {
             const wrapper = el('span', {
               'data-ag-atelier-turbo-label': '1',
               'data-ag-atelier-turbo-wrap': '1',

@@ -1,33 +1,18 @@
 /* Antigravity Atelier - Live Host UI Translator (Zero Deps, React-Safe, Reversible) */
 (function (root) {
   'use strict';
-
-  const G =
-    root ||
-    (typeof globalThis !== 'undefined'
-      ? globalThis
-      : typeof window !== 'undefined'
-        ? window
-        : null);
+  const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
   if (!G) return;
-
-  // Never self-translate Antigravity Enhanced's own Config Studio UI
   if (
     G.document &&
     ((typeof G.document.getElementById === 'function' && G.document.getElementById('atelier-app')) ||
       /\bconfig studio\b/i.test(String(G.document.title || '')))
-  ) {
-    return;
-  }
-
+  ) return;
   if (G.__AG_ATELIER_HOST_I18N__ && typeof G.__AG_ATELIER_HOST_I18N__.destroy === 'function') {
     G.__AG_ATELIER_HOST_I18N__.destroy();
   }
-
   const SUPPORTED_LANGUAGES = Object.freeze(['en', 'vi', 'zh', 'es', 'fr', 'hi']);
   const LANG_INDEX = { vi: 0, zh: 1, es: 2, fr: 3, hi: 4 };
-
-  // Unified dictionary rows: English|vi|zh|es|fr|hi (200 curated Antigravity UI labels)
   const EXACT_ROWS = `
 Workspace|Không gian làm việc|工作区|Espacio de trabajo|Espace de travail|वर्कस्पेस
 View|Hiển thị|视图|Ver|Affichage|दृश्य
@@ -91,9 +76,11 @@ Ask a follow-up...|Hỏi tiếp...|继续追问...|Haz una pregunta adicional...
 Message input|Ô nhập tin nhắn|消息输入框|Entrada de mensaje|Champ de message|संदेश इनपुट
 Typeahead menu|Menu gợi ý|输入联想菜单|Menú de sugerencias|Menu de suggestions|सुझाव मेनू
 Extra High|Rất cao|超高|Muy alto|Très élevé|अति उच्च
+Extra|Rất cao|超高|Extra|Extra|अतिरिक्त
 High|Cao|高|Alto|Élevé|उच्च
 Medium|Trung bình|中|Medio|Moyen|मध्यम
 Low|Thấp|低|Bajo|Faible|निम्न
+Request Review|Yêu cầu duyệt|请求审查|Solicitar revisión|Demander validation|समीक्षा का अनुरोध करें
 Turbo|Siêu tốc|极速|Modo Turbo|Mode Turbo|टर्बो
 Planning|Lập kế hoạch|规划|Planificación|Planification|योजना
 Fast|Nhanh|快速|Rápido|Rapide|तेज़
@@ -225,6 +212,15 @@ New Tab|Thẻ mới|新建标签页|Nueva pestaña|Nouvel onglet|नया ट�
 Close Tab|Đóng thẻ|关闭标签页|Cerrar pestaña|Fermer l’onglet|टैब बंद करें
 Filter|Lọc|筛选|Filtrar|Filtrer|फ़िल्टर
 Sort|Sắp xếp|排序|Ordenar|Trier|क्रमबद्ध करें
+Pinned|Đã ghim|已置顶|Fijados|Épinglés|पिन किए गए
+Customize Sidebar|Tùy chỉnh thanh bên|自定义侧边栏|Personalizar barra lateral|Personnaliser la barre latérale|साइडबार कस्टमाइज़ करें
+Scroll to Top|Cuộn lên đầu|滚动到顶部|Ir arriba|Défiler vers le haut|शीर्ष पर स्क्रॉल करें
+Mute Tab|Tắt tiếng thẻ|静音标签页|Silenciar pestaña|Couper l’onglet|टैब म्यूट करें
+Add to Chat|Thêm vào chat|添加到对话|Añadir al chat|Ajouter au chat|चैट में जोड़ें
+Fork Conversation|Tách hội thoại|分支对话|Bifurcar chat|Dupliquer|बातचीत फ़ोर्क करें
+Needs review|Cần duyệt|需要审核|Revisar|À vérifier|समीक्षा आवश्यक
+API Keys|Khóa API|API 密钥|Claves API|Clés API|API कुंजियाँ
+Run now|Chạy ngay|立即运行|Ejecutar|Lancer|अभी चलाएँ
 `.trim().split('\n');
 
   const EXACT_MAP = new Map();
@@ -238,7 +234,7 @@ Sort|Sắp xếp|排序|Ordenar|Trier|क्रमबद्ध करें
   }
 
   const MODEL_GUARD_RE =
-    /\b(?:gemini|gemma|imagen|veo|claude|opus|sonnet|haiku|anthropic|gpt(?:-[a-z0-9.]+)?|openai|chatgpt|codex|deepseek|qwen|llama|grok|mistral|codestral|devstral|mixtral)\b/i;
+    /\b(?:gemini|gemma|imagen|veo|lyria|claude|opus|sonnet|haiku|anthropic|gpt(?:-[a-z0-9.]+)?|openai|chatgpt|codex|deepseek|qwen|llama|grok|mistral|codestral|devstral|mixtral)\b/i;
   const PATH_OR_URL_RE =
     /^(?:https?:\/\/|file:\/\/|plugin:\/\/|vscode-file:\/\/|[a-zA-Z]:\\|\/(?:Users|home|var|etc|tmp|opt)\b|\.\.?\/)/;
 
@@ -341,7 +337,6 @@ Sort|Sắp xếp|排序|Ordenar|Trier|क्रमबद्ध करें
     return text;
   }
 
-  // ---- DOM Exclusion & Classification ----
   const HARD_SKIP_TAGS = new Set(['PRE', 'CODE', 'SCRIPT', 'STYLE', 'SVG', 'NOSCRIPT', 'CANVAS', 'IFRAME', 'VIDEO', 'AUDIO']);
   const HARD_SKIP_CLASSES = ['monaco-editor', 'xterm', 'prose', 'markdown'];
   const HARD_SKIP_TESTIDS = new Set(['user-message-bubble', 'user-message-content']);
@@ -399,11 +394,8 @@ Sort|Sắp xếp|排序|Ordenar|Trier|क्रमबद्ध करें
     return { hardSkip, skipText: skipText || inAgentProse, inSidebarUserRow, inAgentResponse, inAgentProse };
   }
 
-  // ---- WeakMap Original/Last-Written Tracking + Leak-Free WeakRef Registry ----
-  const origText = new WeakMap();
-  const lastWritten = new WeakMap();
-  const origAttrs = new WeakMap();
-  const lastWrittenAttrs = new WeakMap();
+  const origText = new WeakMap(), lastWritten = new WeakMap();
+  const origAttrs = new WeakMap(), lastWrittenAttrs = new WeakMap();
   const HAS_WEAKREF = typeof WeakRef === 'function';
   const textRefMap = new WeakMap(), textRefs = new Set();
   const attrRefMap = new WeakMap(), attrRefs = new Set();
@@ -701,29 +693,11 @@ Sort|Sắp xếp|排序|Ordenar|Trier|क्रमबद्ध करें
   function setLanguage(lang, enabled) {
     state.lang = normalizeLang(lang);
     state.enabled = enabled === undefined ? true : Boolean(enabled);
-    if (!isActive()) {
-      cancelFlush();
-      disconnectObserver();
-      restoreAll(false);
-      return getState();
-    }
-    ensureObserver();
-    refresh();
-    return getState();
+    if (!isActive()) { cancelFlush(); disconnectObserver(); restoreAll(false); return getState(); }
+    ensureObserver(); refresh(); return getState();
   }
-
-  function getState() {
-    return { lang: state.lang, enabled: state.enabled, translatedNodesCount: isActive() ? countLiveTranslatedNodes() : 0 };
-  }
-
-  function destroy() {
-    cancelFlush();
-    disconnectObserver();
-    restoreAll(true);
-    state.lang = 'en';
-    state.enabled = false;
-  }
-
+  function getState() { return { lang: state.lang, enabled: state.enabled, translatedNodesCount: isActive() ? countLiveTranslatedNodes() : 0 }; }
+  function destroy() { cancelFlush(); disconnectObserver(); restoreAll(true); state.lang = 'en'; state.enabled = false; }
   const api = { version: '1.0.0', SUPPORTED_LANGUAGES, setLanguage, translateText, refresh, getState, destroy };
   G.__AG_ATELIER_HOST_I18N__ = api;
   if (G.window && G.window !== G) G.window.__AG_ATELIER_HOST_I18N__ = api;

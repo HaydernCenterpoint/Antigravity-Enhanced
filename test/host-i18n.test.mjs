@@ -767,3 +767,29 @@ test('Strict user-content exclusion protects Atelier UI, code/pre, Monaco, xterm
   assert.equal(agentWorked.childNodes[0].childNodes[0].nodeValue, 'Worked for 2m');
   assert.deepEqual({ ...api.getState() }, { lang: 'zh', enabled: false, translatedNodesCount: 0 });
 });
+
+test('Antigravity v2.39-v2.42 UI labels translate across all 6 languages', () => {
+  const { api } = createMockEnv();
+  const v44Labels = [
+    'Request Review',
+    'Extra',
+    'Pinned',
+    'Customize Sidebar',
+    'Scroll to Top',
+    'Mute Tab',
+    'Add to Chat',
+    'Fork Conversation',
+    'Needs review',
+    'API Keys',
+    'Run now',
+  ];
+  for (const lang of ['vi', 'zh', 'es', 'fr', 'hi']) {
+    for (const label of v44Labels) {
+      const translated = api.translateText(label, lang);
+      assert.ok(translated && translated.length > 0, `Empty translation for ${label} in ${lang}`);
+      if (!(label === 'Extra' && (lang === 'es' || lang === 'fr'))) {
+        assert.notEqual(translated, label, `Expected ${label} to translate in ${lang}`);
+      }
+    }
+  }
+});
